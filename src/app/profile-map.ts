@@ -3,14 +3,16 @@
  * line from there to where the flight is now expected to pass.
  *
  * A PASS IS SEEN FROM ITS BODY. In a frame that goes with the body, each point is placed at its own time, as the flight's line
- * is, so being late does not look like missing. In any other frame the body has moved on between the two passes, by its
- * whole orbital speed; there the planned pass is put beside the body as it is at the expected pass.
+ * is, so being late does not look like missing. In the frame of what the body goes around too: there the body has moved on between
+ * the two passes, and that is what is to be seen, with a shadow of it at either (body-shadows.ts). In a frame further out it has
+ * moved with everything around it; there the planned pass is put beside the body as it is at the expected pass.
  *
  * THE PLANNED SHIP is what shows being late: where the flight as planned is at the time cursor, in the frame at that same time, with
  * a line from it to the ship. With the cursor at a planned pass it is at the body, and the ship still short of it.
  */
 import * as THREE from 'three';
 import { computeFrame, newFrameState, toFrame, type FrameSpec, type FrameState } from './frames';
+import { parentFrame } from './body-shadows';
 import { MAP } from './palette';
 import { anchorSegments, trajectoryPathJob, type AnchoredSegment, type FrameContext, type FramePath, type SlicedJob } from './paths';
 import type { PassPair } from './profile-view';
@@ -25,7 +27,7 @@ const SLICE_MS = 6;
 export interface PassMark { i: number; at: Float64Array; now: Float64Array | null }
 
 /** Where a pass's closest points are in a frame, the planned one and the one expected (header); null without the bodies' places. */
-export function placePass(ctx: FrameContext, frame: FrameSpec, body: number, p: PassPair): Omit<PassMark, 'i'> | null {
+export function placePass(ctx: FrameContext, frame: FrameSpec, body: number, p: PassPair, parents: readonly (number | null)[]): Omit<PassMark, 'i'> | null {
   const pos = new Float64Array(3 * ctx.count), vel = new Float64Array(3 * ctx.count), fs = newFrameState();
   const put = (at: readonly number[], t: number): Float64Array | null => {
     if (!ctx.evaluate(t, pos, vel)) return null;
@@ -34,8 +36,8 @@ export function placePass(ctx: FrameContext, frame: FrameSpec, body: number, p: 
     toFrame(fs, x, 0, q, 0);
     return q;
   };
-  const withBody = 'center' in frame && frame.center === body;
-  const at = put(p.planned.at, withBody || !p.now ? p.planned.t : p.now.t);
+  const ownTime = ('center' in frame && frame.center === body) || parentFrame(frame, body, parents);
+  const at = put(p.planned.at, ownTime || !p.now ? p.planned.t : p.now.t);
   return at && { at, now: p.now && put(p.now.at, p.now.t) };
 }
 
@@ -68,7 +70,8 @@ export class ProfileMap implements SceneLayer {
   /** Time spent on it, ms, and points in the line (window.sendit). */
   readonly stats = { ms: 0, points: 0, frames: 0 };
 
-  constructor(private readonly unit: number) {
+  /** `parents`: what each body goes around, by number. */
+  constructor(private readonly unit: number, private readonly parents: () => readonly (number | null)[]) {
     this.group.renderOrder = -2; // under every line of the flight
   }
 
@@ -112,7 +115,7 @@ export class ProfileMap implements SceneLayer {
     const markKey = [...key, pairs];
     if (!same(this.markKey, markKey) || (this.lacksMark && this.coverage !== coverage)) {
       this.markKey = markKey;
-      this.marks = pairs.flatMap((p, i) => { const m = placePass(ctx, frame, bodyIndex(p.planned.body), p); return m ? [{ i, ...m }] : []; });
+      this.marks = pairs.flatMap((p, i) => { const m = placePass(ctx, frame, bodyIndex(p.planned.body), p, this.parents()); return m ? [{ i, ...m }] : []; });
       this.lacksMark = this.marks.length < pairs.length || this.marks.some((m) => pairs[m.i].now && !m.now);
       this.ties.set(this.marks.flatMap((m) => (m.now && !pairs[m.i].off?.onPlan ? anchorSegments(Float64Array.of(...m.at, ...m.now), this.unit) : [])));
     }

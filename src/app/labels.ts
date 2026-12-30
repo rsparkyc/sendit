@@ -28,6 +28,8 @@ export interface LabelItem {
   t?: number;
   /** Named before anything else (label-layout.ts). */
   prominent?: boolean;
+  /** Its dot across, px, where it is an outline of something (body-shadows.ts); else style.css says. */
+  size?: number;
   /** Never part of a cluster (label-layout.ts). */
   alone?: boolean;
 }
@@ -204,6 +206,10 @@ export class Labels {
       e.el.style.opacity = p.opacity < 1 && !item.occluded ? p.opacity.toFixed(2) : '';
       e.dot.style.display = item.marker ? '' : 'none';
       e.dot.style.background = item.color;
+      if (item.size !== undefined) {
+        e.dot.style.width = e.dot.style.height = `${item.size.toFixed(1)}px`;
+        e.dot.style.left = e.dot.style.top = `${(-item.size / 2).toFixed(1)}px`;
+      }
       if (e.el.style.getPropertyValue('--mc') !== item.color) e.el.style.setProperty('--mc', item.color); // marker color for rings and boxes (style.css)
       if (e.text.textContent !== p.text) e.text.textContent = p.text;
       e.text.style.display = p.label ? '' : 'none';

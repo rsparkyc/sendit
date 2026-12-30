@@ -33,7 +33,8 @@
  *               diamond; failure: red, bold; maneuver nodes: round dot in the
  *               stage color, boxed bold text; burn ignition ▶ / cutoff ■;
  *               separations: teal ✂ with "S1 → S2"; plane AN / DN: violet
- *               triangles up / down; the target: four violet corners around it.
+ *               triangles up / down; a body where it is passed: its outline in its own color,
+ *               and dashed gray where that was planned (body-shadows.ts); the target: four violet corners around it.
  *  Virtual      orbit and its craft: a thick dashed cyan line (no other line is dashed),
  *               a ring of the same color. Where the map turns the dashes are
  *               its path and the ellipse a thin faint ring; over one place on

@@ -9,7 +9,7 @@
  *
  * In every other frame there is nothing to show: in the body's own it does not move, and in one further out it moves with its parent.
  */
-import { frameCenter, toFrame, type FrameSpec } from './frames';
+import { frameCenter, newFrameState, toFrame, type FrameSpec } from './frames';
 import { frameAt, type FrameContext } from './paths';
 
 /** A pass and where the body is to be shown: absolute times, s; null: no such pass. */
@@ -25,6 +25,9 @@ export interface ShadowPass {
   named: boolean;
 }
 
+/** With one of a body's passes named, only that one: a planet passed again a year later is at nearly the same place, and would be taken for it. */
+export const uncrowded = (passes: readonly ShadowPass[]): ShadowPass[] => passes.filter((p) => p.named || !passes.some((q) => q.named && q.body === p.body));
+
 export interface Shadow extends ShadowPass {
   /** Places in the frame, m. */
   nowAt: Float64Array | null;
@@ -32,7 +35,7 @@ export interface Shadow extends ShadowPass {
 }
 
 /** Smallest outline, px across. */
-export const LEAST_PX = 18;
+export const LEAST_PX = 20;
 
 /** Whether `frame` is centered on what the body goes around. `parents`: each body's, by number; null for the one everything goes around. */
 export function parentFrame(frame: FrameSpec, body: number, parents: readonly (number | null)[]): boolean {
@@ -42,7 +45,7 @@ export function parentFrame(frame: FrameSpec, body: number, parents: readonly (n
 
 /** Where a body is at t in the frame at t; null without the bodies' places then. */
 export function bodyAt(ctx: FrameContext, frame: FrameSpec, body: number, t: number): Float64Array | null {
-  const s = { pos: new Float64Array(3 * ctx.count), vel: new Float64Array(3 * ctx.count) };
+  const s = { pos: new Float64Array(3 * ctx.count), vel: new Float64Array(3 * ctx.count), fs: newFrameState() };
   const f = frameAt(ctx, frame, t, s);
   if (!f) return null;
   const q = new Float64Array(3);

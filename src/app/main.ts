@@ -101,11 +101,12 @@ import { coreReports } from './core-report';
 import { SceneView, UNIT } from './scene';
 import { burnLabel } from './node-names';
 import { markOf, stopOfBurn, tourLine } from './kept-tour';
-import { cleanProfile } from './profile';
+import { cleanProfile, passesOf, type Pass } from './profile';
 import { ProfileKeeper } from './profile-keeper';
+import { BodyShadows, explainShadow, LEAST_PX, oneMark, shadowName, uncrowded, type Outline, type ShadowPass } from './body-shadows';
 import { ProfileMap } from './profile-map';
 import { passTable } from './profile-ui';
-import { atPass, bodyName as passBody, EXPLAIN_SHIP, explainPass, livePairs, nowLabel, pairOf, passAround, passPairs, passShown, plannedLabel, shipAtPassLabel, shipLabel, shipOff } from './profile-view';
+import { atPass, bodyName as passBody, EXPLAIN_SHIP, explainPass, livePairs, nowLabel, pairOf, passAround, passLate, passPairs, passShown, plannedLabel, shipAtPassLabel, shipLabel, shipOff } from './profile-view';
 import { loadSaved, tourFor, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
@@ -336,6 +337,16 @@ function labelPick(key: string): void {
     showTapPop(null, at.x, at.y, explainPass(p), [...(table ? [table] : []), look, ...(p.planned.t > nowT(s) && !p.off?.onPlan ? [go] : [])], `${passBody(p.planned.body)} pass`);
     return;
   }
+  if (key.startsWith('bs:')) {
+    const [, kind, k] = key.split(':'), q = shadows.shown[Number(k)];
+    if (!q) return;
+    if (kind === 'planned' && q.pair !== null) return labelPick(`pp:${q.pair}`);
+    const t = kind === 'planned' ? q.planned : q.now;
+    const look = el('button', { className: 'btn', type: 'button', textContent: 'Look at this time', title: 'Move the time cursor to the ship’s closest approach' });
+    look.onclick = () => { hideTapPop(); if (t !== null) lookAt(t); };
+    showTapPop(null, at.x, at.y, explainShadow(kind as 'now' | 'both', BODIES[q.body].name, q.late), [look], `${BODIES[q.body].name} pass`);
+    return;
+  }
   if (key === 'pship') {
     showTapPop(null, at.x, at.y, EXPLAIN_SHIP, [], 'Planned ship');
     return;
@@ -368,7 +379,10 @@ function labelPick(key: string): void {
     if (!ev) return; // of the flight before an edit: gone in a moment
     store.set({ selectedEvent: i, t: ev.t, paused: true, loadingTarget: ev.t });
     const x = allListed.find((y) => y.index === i);
-    if (x) showTapPop(null, at.x, at.y, eventExplain(x, bodyName), lockButtons(key));
+    // (A pass as high as planned has no ring of its own on the map: from here to when it was to be.)
+    const plan = x && pairOf(pairsShown(), x.ev), look = el('button', { className: 'btn', type: 'button', textContent: 'Look at its planned time', title: 'Move the time cursor to when this pass was planned: the planned ship is here then, and yours where it is at that moment' });
+    if (plan) look.onclick = () => { hideTapPop(); lookAt(plan.planned.t); };
+    if (x) showTapPop(null, at.x, at.y, eventExplain(x, bodyName), [...(plan ? [look] : []), ...lockButtons(key)]);
   } else store.set({ focus: Number(key) });
 }
 /** Screen position of a label's anchor point (for popovers). */
@@ -687,7 +701,7 @@ let virtualNodesAt = 0;
 for (const l of virtual.lines) scene.addLayer(l);
 scene.addLayer(virtual.stand);
 /** The flight as planned (profile.ts), beside the one expected now. */
-const profileMap = new ProfileMap(UNIT), PROFILE_CSS = `#${MAP.profile.toString(16)}`;
+const profileMap = new ProfileMap(UNIT, () => PARENTS), PROFILE_CSS = `#${MAP.profile.toString(16)}`;
 scene.addLayer(profileMap);
 new ProfileKeeper(store);
 store.subscribe((s, p) => { if (s.planned !== p.planned) markersDirty = true; });
@@ -2738,6 +2752,51 @@ function plannedShip(s: AppState): { x: number; y: number; on: boolean; pass: nu
   const to = [0, 1, 2].map((k) => q.state[k] - scState[k]), v = [0, 1, 2].map((k) => scState[3 + k] - (pair ? vel[b + k] : 0));
   return { x, y, on, pass, off: shipOff(to, v, pair), offNamed: shipOff(to, v, pair, true) };
 }
+const shadows = new BodyShadows();
+let expected: { r: ReplayView; passes: Pass[] } | null = null;
+/** The passes of the flight shown; of the one before an edit until the new one is flown. */
+function passesNow(r: ReplayView): Pass[] {
+  if (!expected || (expected.r !== r && !r.kept)) expected = { r, passes: passesOf(r.result.events) };
+  return expected.passes;
+}
+/** The passes whose body gets its shadows: the next or the one picked, the one the cursor is at, and those of the body looked at. */
+function shadowPasses(s: AppState): ShadowPass[] {
+  const r = bestEstimate(s), now = nowT(s);
+  if (!r) return [];
+  if (viewSettings.showProfile && s.planned) {
+    const pairs = r.kept ? passPairs(s) : livePairs(s), shown = passShown(s), around = passAround(pairs, s.t);
+    return uncrowded(pairs.flatMap((p, i) => {
+      const body = bodyIndex(p.planned.body), named = i === shown || i === around;
+      if ((!named && s.focus !== body) || (p.planned.t <= now && s.selectedPass !== i)) return [];
+      return [{ pair: i, body, now: p.now?.t ?? null, planned: p.planned.t, late: passLate(p), named }];
+    }));
+  }
+  const passes = passesNow(r), next = passes.findIndex((p) => p.t > now), picked = s.selectedEvent === null ? undefined : r.result.events[s.selectedEvent]?.t;
+  return uncrowded(passes.flatMap((p, i) => {
+    const body = bodyIndex(p.body), named = i === next || p.t === picked;
+    return (!named && s.focus !== body) || (p.t <= now && p.t !== picked) ? [] : [{ pair: null, body, now: p.t, planned: null, late: null, named }];
+  }));
+}
+/** Where the passed bodies are at the passes, on the map of what they go around. `rings`: the planned passes' marks, which name the planned place already. */
+function shadowMarks(c: FrameContext, frame: FrameSpec, s: AppState, rings: readonly LabelItem[]): LabelItem[] {
+  const out: LabelItem[] = [];
+  shadows.update(c, frame, shadowPasses(s), PARENTS, coverageVersion).forEach((q, k) => {
+    const name = BODIES[q.body].name;
+    const outline = (at: Float64Array | null): (Outline & { on: boolean; at: Float64Array }) | null => {
+      if (!at) return null;
+      const on = scene.project(at, 0, camera.position, proj);
+      return { x: proj.x, y: proj.y, on, at, d: Math.max(LEAST_PX, 2 * scene.pixelRadius(BODIES[q.body].radius, Math.hypot(at[0] - camera.position[0], at[1] - camera.position[1], at[2] - camera.position[2]))) };
+    };
+    const a = outline(q.nowAt), b = outline(q.plannedAt), one = !!a && !!b && a.on && b.on && oneMark(a, b);
+    const put = (o: NonNullable<typeof a>, kind: 'now' | 'planned' | 'both') => {
+      const said = kind === 'planned' && rings.some((x) => x.text && Math.hypot(x.x - o.x, x.y - o.y) < 20);
+      out.push({ key: `bs:${kind}:${k}`, text: said ? '' : shadowName(kind === 'planned' ? kind : 'now', name, q.late), color: kind === 'planned' ? PROFILE_CSS : meta[q.body].color, priority: q.named ? (kind === 'planned' ? 630 : 900) : 24, x: o.x, y: o.y, marker: true, offset: o.d / 2, size: o.d, alone: true, onScreen: o.on, className: `marker body-shadow ${kind === 'now' ? 'expected' : kind}`, title: explainShadow(kind, name, q.late), occluded: o.on && behindBody(o.at, 0, q.body) });
+    };
+    if (a) put(a, one ? 'both' : 'now');
+    if (b && !one) put(b, 'planned');
+  });
+  return out;
+}
 /** Draw the faint line, once per grab and frame of reference. */
 function drawGhost(frame: FrameSpec): void {
   if (!grab?.trajectory || !grab.span || grab.frame === frame) return;
@@ -3599,7 +3658,8 @@ if (burnGone) cutCrossings();
     if (locksDirty) resolveLocks(frame); // which points are locked
     updateApsides(t);
     drawGhost(frame);
-    items.push(...plannedMarks(ctx, frame, s));
+    const rings = plannedMarks(ctx, frame, s);
+    items.push(...rings, ...shadowMarks(ctx, frame, s, rings));
     for (const m of apsisMarkers) {
       const on = scene.project(m.pos, 0, camera.position, proj);
       // The orbit the burn being edited leads to: named first, unless it is all but a point on the screen.
@@ -3784,6 +3844,8 @@ Object.assign(window, {
     /** The flight as planned on the map (profile-map.ts): its marks and what drawing it costs. */
     profileMap,
     plannedShip: () => plannedShip(store.get()),
+    /** The passed bodies' shadows (body-shadows.ts). */
+    shadows: () => shadows.shown,
     pairs: () => passPairs(store.get()),
     lines: {
       hold: (what: 'path' | 'nodes' | null): void => { linesHeld = what; viewDirty = true; },

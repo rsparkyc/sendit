@@ -62,6 +62,9 @@ export const passTime = (t: number): string => (timeMode() === 'met' ? fmtTime(t
 
 export const passHeight = (p: Pass): string => (p.impact && p.altitude < 1000 ? 'hits the surface' : fromSurface(p.altitude, p.body));
 
+/** The same, for the shadows of the body (body-shadows.ts). */
+export const passLate = (p: PassPair): string | null => timeOff(p);
+
 /** "9 h early"; null when it is too little to matter at that body. (An arrival into orbit has its burn, and the moons after it, to be in time for.) */
 function timeOff(p: PassPair): string | null {
   const t = p.off?.t ?? 0;
