@@ -3,17 +3,19 @@
  * what it holds. What the fields hold is in this file's closures; nothing is kept.
  */
 import { ask, showShareLink } from '../app/ask-dialog';
-import { button, checkbox, checkRow, el, fact, fold, foldNote, section, setSummary, setText } from '../app/dom';
+import { button, checkbox, checkRow, el, fact, fillBodySelect, fold, foldNote, section, setSummary, setText } from '../app/dom';
 import { DurationField } from '../app/duration-field';
 import { keptFold, panelFold } from '../app/folds';
 import { aboveZero, NumberField, type NumberFieldOptions } from '../app/number-field';
 import { wrapDegrees } from '../app/number-parts';
 import { GIZMO, MAP, SPACECRAFT_COLOR, stageChip } from '../app/palette';
+import { BODIES } from '../app/physics';
 import { closePopover, showPopover } from '../app/popover';
 import { calendarToTdb, DAY, labelTime } from '../app/time';
 import { TimeField, type TimeFieldOptions } from '../app/time-field';
 import { onTimeMode, setTimeMode, TIME_MODE_LABEL, timeMode, type TimeMode } from '../app/timefmt';
 import { parseDecimal } from '../app/decimal';
+import { openList } from '../app/select-list';
 import { StepChoice, Tuner } from '../app/tuner';
 
 /** 2027-01-10 12:58:50 UTC. */
@@ -332,7 +334,7 @@ function buttons(): HTMLElement[] {
 
 function choices(): HTMLElement[] {
   const seg = held('');
-  const names = ['Auto', 'Show', 'Hide'];
+  const names = ['Fine', 'Medium', 'Coarse'];
   const pick = (k: number) => {
     btns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === k)));
     seg.set(names[k]);
@@ -353,6 +355,13 @@ function choices(): HTMLElement[] {
   };
   const plain = select('ui-input', 'Body'), quiet = select('ui-input quiet', 'Frame'), off = select('ui-input', 'Body, disabled');
   off.s.disabled = true;
+  const long = select('ui-input', 'Body, grouped');
+  fillBodySelect(long.s, (i) => BODIES[i].id);
+  long.s.value = 'europa';
+  long.h.querySelector('b')!.textContent = 'Europa';
+  const some = select('ui-input', 'Body, one not to be had');
+  some.s.options[1].disabled = true;
+  const opens = (s: HTMLSelectElement) => () => openList(s);
 
   const check = (checked: boolean, name = '') => {
     const h = held('');
@@ -367,15 +376,17 @@ function choices(): HTMLElement[] {
     item({
       name: 'Segmented choice', code: '.ui-seg, aria-pressed on the one that is on',
       use: 'Two to four short choices, all in view. The one picked is light.',
-      lines: [{ body: group(el('div', { className: 'ui-seg', role: 'group', ariaLabel: 'Orbit line' }, ...btns)), holds: seg.root }],
+      lines: [{ body: group(el('div', { className: 'ui-seg', role: 'group', ariaLabel: 'Step size' }, ...btns)), holds: seg.root }],
     }),
     item({
-      name: 'Select', code: '<select class="ui-input">',
+      name: 'Dropdown', code: '<select class="ui-input">, and no more · the list: src/app/select-list.ts, .ui-list',
       use: 'One of a longer list. For planets and moons fill it with fillBodySelect (dom.ts).',
-      notes: ['quiet: reads as text until the pointer or the focus is on it.'],
+      notes: ['Opens the app’s own list, never the browser’s. Every <select> does: fill it, set it and listen to change as usual.', 'Keys: up, down, Home, End, or type its name; Enter takes it, Escape does not.', 'quiet: reads as text until the pointer or the focus is on it. In a list, for what is left as it was: what was changed stands out.'],
       lines: [
         { caption: 'Normal', body: plain.s, holds: plain.h },
         { caption: 'Quiet', body: quiet.s, holds: quiet.h },
+        { caption: 'Open: long and in groups', body: long.s, holds: long.h, again: opens(long.s) },
+        { caption: 'Open: one that cannot be chosen', body: some.s, holds: some.h, again: opens(some.s) },
         { caption: 'Disabled', body: off.s, holds: off.h },
       ],
     }),

@@ -28,6 +28,10 @@ export interface LabelItem {
   t?: number;
   /** Named before anything else (label-layout.ts). */
   prominent?: boolean;
+  /** Its dot across, px, where it is an outline of something (body-shadows.ts); else style.css says. */
+  size?: number;
+  /** Never part of a cluster (label-layout.ts). */
+  alone?: boolean;
 }
 
 interface Entry {
@@ -177,7 +181,7 @@ export class Labels {
     this.clusterRadius = ctx.touch ? 22 : 7;
     const layout = layoutLabels(shown.map((i) => ({
       key: i.key, text: i.text, priority: i.priority, x: i.x, y: i.y, marker: i.marker, offset: i.offset, t: i.t,
-      selected: /\bselected\b/.test(i.className ?? ''), keep: /\bfailure\b/.test(i.className ?? ''), occluded: i.occluded, prominent: i.prominent, body: /^\d+$/.test(i.key),
+      selected: /\bselected\b/.test(i.className ?? ''), keep: /\bfailure\b/.test(i.className ?? ''), occluded: i.occluded, prominent: i.prominent, alone: i.alone, body: /^\d+$/.test(i.key),
     })), { width: w, height: h, cursor: ctx.cursor, fadeScale: ctx.fadeScale, discs: ctx.discs, blocked: ctx.blocked, avoid: ctx.avoid, clusterRadius: this.clusterRadius, expanded: this.expanded });
     const byKey = new Map(layout.map((p) => [p.key, p]));
     for (const item of items) {
@@ -202,6 +206,10 @@ export class Labels {
       e.el.style.opacity = p.opacity < 1 && !item.occluded ? p.opacity.toFixed(2) : '';
       e.dot.style.display = item.marker ? '' : 'none';
       e.dot.style.background = item.color;
+      if (item.size !== undefined) {
+        e.dot.style.width = e.dot.style.height = `${item.size.toFixed(1)}px`;
+        e.dot.style.left = e.dot.style.top = `${(-item.size / 2).toFixed(1)}px`;
+      }
       if (e.el.style.getPropertyValue('--mc') !== item.color) e.el.style.setProperty('--mc', item.color); // marker color for rings and boxes (style.css)
       if (e.text.textContent !== p.text) e.text.textContent = p.text;
       e.text.style.display = p.label ? '' : 'none';
