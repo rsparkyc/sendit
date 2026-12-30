@@ -1056,8 +1056,15 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   the core's own rule (a sign change of r · v), so they move with the line. The core's events replace them on release: the same
   ones, within a few hundred meters, or a few kilometers days into a flight low over the Moon, where a preview flies less of its
   gravity (`rough-preview.ts`). Only bodies whose events could be listed are looked at. An escape has no apoapsis, a nearly
-  circular orbit has as many as the core finds. The line past the preview's end is still the last edit's, and the markers on it
-  are faded until the preview gets there. The ± on a marker is left out until release.
+  circular orbit has as many as the core finds. The line past the preview's end is still an earlier edit's, and the markers on it
+  are faded until a preview of this drag gets there. The ± on a marker is left out until release.
+- **The line during a drag** (`replay-worker.ts` runPreview, `main.ts` drawSlices): each edit's first revolutions after the burn, finite burn
+  included, are flown at once and drawn in the next frame, so the orbit there follows the handle, or the grip when it is the burn's time that is dragged. The rest of a long flight is flown in the
+  time between, one edit through to its end and then the newest by then, and drawn in a frame of its own at most eight times a second: far
+  out the line is a few tenths of a second behind. Every slice is put into the line there is, and what is worked out anew is that slice only.
+  Where the line goes over from one edit's flight to another's (`seams.ts`) the stretch between the two samples is left out: not drawn, not smoothed, and no place read or picked there.
+  AN / DN marks, the Events list and the timeline follow a few times a second; the error band is off until the release. After it the last
+  edit's flight is drawn to its end in one go before the full replay, which is what is scored, takes its place.
 - **What a drag changes** (`drag-change.ts`): while a gizmo handle is held, the apoapsis and periapsis after the burn (and locked ones from there
   on) also say how much they have changed since the grab, "Apoapsis 6,197 km alt +485 km", and one revolution of the orbit as it was then
   stays as a faint gray line. When the periapsis goes below the surface or into an atmosphere that ends the flight, the red mark
