@@ -939,7 +939,7 @@ const dragPreview = {
 };
 /** Its lines, and the same as toStride7 has them. */
 const dragLines = new LineBuffers(), dragPoints = new LineBuffers();
-/** Of a long flight's preview the rest is drawn this often (ms): it takes a frame from the orbit after the burn. */
+/** Of a long flight's preview the rest is drawn about this often (ms): sooner in a frame with no new orbit after the burn, later in one that it takes from that. */
 const PREVIEW_REST_MS = 120;
 /** With no new orbit after the burn for this long (ms) the handle rests: the rest is drawn as it comes. */
 const PREVIEW_RESTS_MS = 50;
@@ -1025,6 +1025,23 @@ function splice(base: NonNullable<AppState['replay']>, { run, from, to, done, sa
   dragPreview.reached = Math.max(dragPreview.reached, done ? Infinity : to);
 }
 
+/** Samples of the rest drawn in one frame while the handle moves: more would hold up the next one. */
+const PREVIEW_REST_SAMPLES = 5000;
+/** The first of the rest that is not drawn yet, taken from what waits. */
+function someRest(most: number): Slices {
+  const { rest } = dragPreview, x = rest[0], S = REPLAY_SAMPLE_STRIDE;
+  let k = 0, n = 0;
+  while (k < x.samples.length && n < most) n += x.samples[k++].length / S;
+  const last = x.samples[k - 1];
+  if (k >= x.samples.length || !last?.length) {
+    rest.shift();
+    return x;
+  }
+  const to = last[last.length - S];
+  rest[0] = { ...x, from: to, samples: x.samples.slice(k) };
+  return { ...x, to, done: false, samples: x.samples.slice(0, k) };
+}
+
 /** A line this many samples long after the burn may be made anew whole in a frame. */
 const PREVIEW_SHORT = 4000;
 /**
@@ -1034,10 +1051,10 @@ const PREVIEW_SHORT = 4000;
 function flushPreview(now: number): void {
   const { near, rest: [rest], line, drawn } = dragPreview;
   const short = !!drawn && !!near && drawn.length / REPLAY_SAMPLE_STRIDE - samplesUpTo(drawn, near.from) < PREVIEW_SHORT;
-  if (rest && line && (short || now - dragPreview.restDrawn >= PREVIEW_REST_MS || (!near && now - dragPreview.nearDrawn > PREVIEW_RESTS_MS))) {
-    dragPreview.rest.shift();
+  if (rest && line && (short || now - dragPreview.restDrawn >= (near ? 1.5 : 0.5) * PREVIEW_REST_MS || (!near && now - dragPreview.nearDrawn > PREVIEW_RESTS_MS))) {
     dragPreview.restDrawn = now;
-    if (!short || !near) return drawSlices(null, rest);
+    if (!short || !near) return drawSlices(null, someRest(now - dragPreview.nearDrawn > PREVIEW_RESTS_MS ? Infinity : PREVIEW_REST_SAMPLES));
+    dragPreview.rest.shift();
     dragPreview.near = null;
     if (near.done) dragPreview.rest = []; // (it may end long before the edit they are of)
     return drawSlices(near, near.done ? null : rest);
