@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FrameSpec, Orientation } from './frames';
 import { trajectoryPath, type FrameContext, type FramePath } from './paths';
-import { LineSegments, smoothPath, smoothStale, smoothTrajectoryJob, SMOOTH_TURN, type SmoothPath } from './smooth-path';
-import { trajectoryFrom, type Trajectory } from './trajectory';
+import { LineSegments, sameVertices, sharedSamples, smoothPath, smoothStale, smoothTrajectoryJob, SMOOTH_TURN, type SmoothPath } from './smooth-path';
+import { SAMPLE_STRIDE, trajectoryFrom, type Trajectory } from './trajectory';
 
 /** A planet going round a far Sun at 30 km/s, and a craft in a low circular orbit about it (LEO's numbers). */
 const AU = 1.5e11, YEAR = 3.15e7, W = (2 * Math.PI) / YEAR, R = 6.58e6, RATE = (2 * Math.PI) / 5300, REV = 5300;
@@ -203,5 +203,38 @@ describe('the drawn line between samples', () => {
     }
     segs.begin(false);
     expect(segs.of(b, 0, b.times.length - 1, 1000).some((x) => had.has(x))).toBe(false);
+  });
+});
+
+describe('a preview that has flown a part of a long way', () => {
+  // The flight before, and the same with `n` samples from the 200th on flown anew, in place of 100: the rest is still of the one before.
+  const was = flight(30), S = SAMPLE_STRIDE;
+  const partly = (n: number): Trajectory => trajectoryFrom(Float64Array.from([
+    ...was.data.subarray(0, 200 * S), ...Array.from({ length: n }, (_, i) => orbit(was.data[200 * S] + (i * 100 * REV) / (30 * n), 0.01)).flat(), ...was.data.subarray(300 * S)]));
+
+  it('has the samples at both ends in common with the one before', () => {
+    expect(sharedSamples(was, partly(100))).toEqual({ head: 200, tail: was.n - 300 });
+    expect(sharedSamples(was, partly(40))).toEqual({ head: 200, tail: was.n - 300 });
+    expect(sharedSamples(was, trajectoryFrom(was.data.slice()))).toEqual({ head: was.n, tail: 0 });
+    // Never the same sample twice.
+    const twice = trajectoryFrom(Float64Array.from([...was.data.subarray(0, 300 * S), ...was.data.subarray(200 * S)])), is = sharedSamples(was, twice);
+    expect(is.head + is.tail).toBeLessThanOrEqual(was.n);
+  });
+
+  it('is the line worked out whole, for the price of what is new', () => {
+    for (const spec of FRAMES) for (const n of [100, 40, 130]) {
+      const tr = partly(n), opts = { seeds: [was.data[200 * S]], budget: 0 };
+      let asked = 0;
+      const count = (c: FrameContext): FrameContext => ({ ...c, evaluate: (...a) => { asked++; return c.evaluate(...a); } });
+      const old = smoothPath(ctx, spec, was, opts);
+      const got = smoothPath(count(ctx), spec, tr, { ...opts, before: old }), cost = asked, whole = smoothPath(ctx, spec, tr, opts);
+      expect(got.times).toEqual(whole.times);
+      expect(got.points).toEqual(whole.points);
+      expect(cost, `${spec.kind} ${n}`).toBeLessThanOrEqual(n + 10);
+      // The vertices said to be the same are.
+      const same = sameVertices(old, got, 200);
+      expect(same).toBeGreaterThan(190);
+      expect(got.points.subarray(0, 3 * same)).toEqual(old.points.subarray(0, 3 * same));
+    }
   });
 });
