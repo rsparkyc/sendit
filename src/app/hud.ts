@@ -52,6 +52,8 @@ export interface HudActions {
   togglePlay(): void;
 }
 
+const CHIP_TIP = 'How the flight ends: open Results';
+
 export class Hud {
   readonly timePanel: HTMLElement;
   readonly viewPanel: HTMLElement;
@@ -65,7 +67,7 @@ export class Hud {
   // form whatever the time-display setting is.
   private readonly tbDate = el('span', { className: 'tb-date', dataset: { timeOther: '1' } });
   private readonly tbMet = el('button', { className: 'tb-met', type: 'button' });
-  private readonly chip = el('button', { className: 'chip', type: 'button', title: 'How the flight ends: open Results' });
+  private readonly chip = el('button', { className: 'chip', type: 'button', title: CHIP_TIP });
   private readonly key = el('span', { className: 'tb-key' });
   private readonly warp = el('span', { className: 'warp' });
   private readonly pauseBtn = el('button', { className: 'btn tb-btn', type: 'button' });
@@ -238,6 +240,7 @@ export class Hud {
       const st = this.actions.status(s);
       this.chip.className = `chip tone-${st.tone}`;
       this.chip.textContent = `${st.icon} ${st.text}`;
+      this.chip.title = `${st.text}. ${CHIP_TIP}`;
       this.key.textContent = st.key; this.key.title = st.key;
     }
     if (!p || s.loadingTarget !== p.loadingTarget || s.loadingChunks !== p.loadingChunks) {

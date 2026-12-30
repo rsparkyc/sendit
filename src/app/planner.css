@@ -435,10 +435,15 @@ button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
 .pl-tour-picker[hidden], .pl-next[hidden] { display: none; }
 .pl-tour-said { display: grid; gap: 4px; line-height: 1.4; }
 .pl-next { max-height: 236px; overflow-y: auto; border: 1px solid var(--edge); border-radius: var(--radius); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
-.pl-next-row { width: 100%; display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 74px 58px 50px 38px 62px; gap: 0 5px; align-items: baseline; padding: 3px 6px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; }
+.pl-next-row { width: 100%; display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 74px 64px 50px 38px 62px; gap: 0 5px; align-items: baseline; padding: 3px 6px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; }
 .pl-next-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-next-row > :nth-child(n + 4) { text-align: right; }
 .pl-next-row small { color: var(--text-2); }
+/* In the narrowest windows both lists still show all their columns. */
+@container (max-width: 435px) {
+  .pl-tour-row { grid-template-columns: 12px minmax(0, 1fr) 68px 48px 76px 40px; column-gap: 3px; padding-inline: 2px; }
+  .pl-next-row { grid-template-columns: 8px minmax(0, 1fr) 68px 52px 40px 34px 42px; column-gap: 2px; padding-inline: 3px; }
+}
 .pl-next-row.head { position: sticky; top: 0; align-items: end; font-size: var(--fs-small); color: var(--text-2); background: var(--panel-solid); }
 .pl-next-row.head > span { white-space: normal; }
 .pl-next-row.dead { color: var(--text-2); }

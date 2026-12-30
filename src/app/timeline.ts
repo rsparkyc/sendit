@@ -575,6 +575,12 @@ export class Timeline {
       const x = ((ep + m - w0) / (w1 - w0)) * 100;
       const lab = el('span', { className: 'ax', textContent: axisTime(m, step, axisLabel) });
       lab.style.left = `${x}%`;
+      // (The last one ends before the box at the end of the scale, 21 px on; its mark stays at its time.)
+      const over = (x / 100 - 1) * (W - 16) + (lab.textContent!.length * 7) / 2 - 18;
+      if (over > 0) {
+        lab.style.marginLeft = `${-over}px`;
+        lab.style.setProperty('--in', `${over}px`);
+      }
       labels.push(lab);
       if (labels.length > 60) break;
     }

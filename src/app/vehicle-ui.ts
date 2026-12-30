@@ -506,7 +506,7 @@ export class LaunchFeedback {
     const unit = kind === 'alt' ? (radius ? 'Parking orbit, km radius (from Earth’s center)' : 'Parking orbit, km alt') : 'Azimuth (inclination above)';
     const pending = S.pts.some((p) => p === null);
     box.innerHTML = `<div class="chart-title">Δv left at insertion (m/s) vs ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}${pending ? ' <span class="computing">computing…</span>' : ''}</div>` +
-      `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Delta-v left at insertion on the stage that reaches orbit, against ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}; tap or drag to set">${parts.join('')}<text class="xl" x="${(ml + W - mr) / 2}" y="${H - 2}" text-anchor="middle">${esc(unit)}</text></svg>` +
+      `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Delta-v left at insertion on the stage that reaches orbit, against ${kind === 'alt' ? (radius ? 'parking radius' : 'parking altitude') : 'azimuth'}; tap or drag to set">${parts.join('')}<text class="xl" x="${(ml + W - mr) / 2}" y="${H - 4}" text-anchor="middle">${esc(unit)}</text></svg>` +
       `<div class="chart-read">${this.readout(kind, cur)}</div>`;
   }
 

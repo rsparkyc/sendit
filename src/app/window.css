@@ -226,7 +226,8 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 .ui-duration > .ui-step-label { flex-basis: 86px; }
 .ui-duration[hidden] { display: none; }
 /* A number with its unit (number-field.ts): the same row; or, compact, its box alone. */
-.ui-number > .ui-step-label { flex-basis: 86px; }
+/* (A longer label takes of its box, rather than run into it.) */
+.ui-number > .ui-step-label { flex-basis: auto; min-width: 86px; padding-right: 4px; }
 .ui-number > .ui-step-amount { width: auto; min-width: 42px; }
 .ui-unit { flex: none; padding: 0 5px 0 1px; font: var(--fs-small) system-ui, sans-serif; color: var(--text-2); }
 .ui-unit.tight { padding-left: 0; }
