@@ -1,6 +1,7 @@
 /**
  * The flight as planned beside the one expected now (#351), on a flight under way to Jupiter that misses Venus: worked out from an
- * older link, shown at Venus, switched off and on, handed to Correct course, kept through the correction and a reload.
+ * older link, shown at Venus, switched off and on, handed to Correct course, kept through the correction and a reload. And the planned
+ * ship at the time cursor, which shows being early or late.
  */
 import { CHAIN_LINK, EARLY_LINK } from '../src/app/owner-chain-fixture';
 import { expect, test, type Page } from './test';
@@ -101,4 +102,60 @@ test('a pass at the planned height that comes early and leaves for elsewhere is 
   await unfold(pl, 'The flight as planned');
   await expect(pl.locator('.pl-planlist tbody tr').first()).toContainText('9 h early, leaves');
   await expect(pl.locator('.pl-rest')).toContainText('Correct for Venus again');
+});
+
+test('at the planned time of a pass the planned ship is at the body, and in the Sun\'s frame so is the body\'s planned shadow', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto(`http://localhost:4173/${EARLY_LINK}&v=1~venus~in:venus~884900000~4~1~1.1237~0.7662~20~~`);
+  await ready(page);
+  const view = () => page.evaluate(() => { const s = (window as any).sendit.store.get(); return { frame: s.frame, focus: s.focus, now: s.now, node: s.selectedNode, burns: s.plan.burns.length }; });
+  const cursor = () => page.evaluate(() => { const w = (window as any).sendit; return w.store.get().t - w.pairs()[0].planned.t; });
+  const was = await view();
+  expect(Math.abs(await cursor())).toBeGreaterThan(86400);
+
+  // From the pass to its planned time, and nothing else changes.
+  await page.locator('.label .text', { hasText: /^Venus pass now/ }).click();
+  await page.locator('.tap-pop').getByRole('button', { name: 'Look at its planned time' }).click();
+  await expect(page.locator('.tap-pop')).toBeHidden();
+  expect(await cursor()).toBe(0);
+  expect(await view()).toEqual(was);
+
+  // The planned ship is there, with the time the pass's own label says.
+  const ship = page.locator('.label.planned-ship .text');
+  await expect(ship).toHaveText(/^Planned ship · yours is [\d,]+ km (ahead|away), 9 h early at Venus$/);
+  await expect(page.locator('.label .text', { hasText: /^Venus pass now: .* · 9 h early, leaves/ })).toBeVisible();
+  // (Polled: the ship is placed by the next frame drawn.)
+  const off = () => page.evaluate(() => {
+    const w = (window as any).sendit, s = w.store.get(), n = w.bodies.length, v = w.bodies.indexOf('venus'), p = new Float64Array(3 * n), q = new Float64Array(3 * n);
+    w.eph.evaluate(s.t, p, q);
+    const x = w.profileMap.ship.state;
+    return Math.hypot(x[0] - p[3 * v], x[1] - p[3 * v + 1], x[2] - p[3 * v + 2]) - Math.hypot(...w.pairs()[0].planned.at);
+  });
+  await expect.poll(async () => Math.abs(await off())).toBeLessThan(5e3); // (at its closest point, to 5 km of some 19,000)
+
+  // In the Sun's frame Venus is on its planned shadow, and the expected one is where it was 9 h before.
+  await expect(page.locator('.label.body-shadow')).toHaveCount(0);
+  await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ frame: { kind: 'inertial', center: w.bodies.indexOf('sun') } }); w.camera.setDistance(4e9, true); });
+  await expect(page.locator('.label.body-shadow.expected .text')).toHaveText('Venus when you pass · 9 h early');
+  await expect(page.locator('.label.body-shadow.planned .dot')).toBeVisible();
+  const spot = (key: string) => page.locator(`.label${key}`).evaluate((e) => { const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec((e as HTMLElement).style.transform)!; return [Number(m[1]), Number(m[2])]; });
+  const venus = await page.evaluate(() => (window as any).sendit.bodies.indexOf('venus'));
+  const apart = async (key: string) => { const [a, b] = [await spot(key), await spot(`[data-key="${venus}"]`)]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  await expect.poll(() => apart('.body-shadow.planned')).toBeLessThan(1);
+  await expect.poll(() => apart('.body-shadow.expected')).toBeGreaterThan(60);
+
+  // From far off the two are one mark that says the same.
+  await page.evaluate(() => (window as any).sendit.camera.setDistance(4e11, true));
+  await expect(page.locator('.label.body-shadow')).toHaveCount(1);
+  await expect(page.locator('.label.body-shadow.both .text')).toHaveText('Venus when you pass · 9 h early');
+
+  // What is planned goes with its switch; where the pass is stays.
+  await page.evaluate(() => (window as any).sendit.camera.setDistance(4e9, true));
+  const map = await openWindow(page, 'map');
+  await unfold(map, 'Flight path');
+  await map.locator('#show-profile').setChecked(false);
+  await map.locator('.fw-close').click(); // (names under a window are not drawn)
+  await expect(ship).toHaveCount(0);
+  await expect(page.locator('.label.body-shadow')).toHaveCount(1);
+  await expect(page.locator('.label.body-shadow.expected .text')).toHaveText('Venus when you pass');
 });
