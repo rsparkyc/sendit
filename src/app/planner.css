@@ -388,9 +388,20 @@
 .pl-moons.beside .pl-strip.where { flex-basis: clamp(200px, min(62cqh, 100% - 150px), 620px); }
 .pl-moons.beside .pl-where { contain: strict; flex: 1 1 0; width: auto; border-right: 0; }
 .pl-moons.beside .pl-tour-found { flex: 0 0 clamp(396px, 44cqw, 560px); align-content: start; padding: var(--sp-2) var(--sp-3); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; border-left: 1px solid var(--edge); }
+/* Enlarged as in the Flyby chain tab: all there is above the footer. What is beside it keeps its width and stays where it is scrolled to. */
+.pl-moons .pl-strip.where.big { flex: 1 0 100%; }
+.pl-strip.big ~ .pl-tour-close { display: none; }
+.pl-moons.beside .pl-chain-main { position: relative; }
+.pl-tour-column:has(> .pl-strip.big) + .pl-tour-found { position: absolute; inset: 0 0 0 auto; width: clamp(396px, 44cqw, 560px); visibility: hidden; }
+.pl-tour-pic { position: relative; flex: 1 1 0; min-height: 0; display: flex; }
+/* (The pointer is on the picture, never on a dot of it: a dot is replaced as the map is drawn again, and WebKit then never says that the pointer left.) */
+.pl-tour-pic .pl-where-svg { pointer-events: none; }
+/* (Above the numbers of the axis.) */
+.pl-tour-pic > .pl-map-btns { right: 14px; bottom: 40px; }
 /* (Two lines, whatever they say.) */
 .pl-tour-text { min-height: calc(2 * 1.35 * var(--fs-small) + 6px); }
 .pl-tour-text > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-tour-text > :only-child { white-space: normal; }
 .pl-tour-result, .pl-tour-numbers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; line-height: 1.4; }
 .pl-tour-sums td { font-variant-numeric: tabular-nums; }
 .pl-tour-sums :is(th, td):not(:first-child) { text-align: right; padding-right: 0; padding-left: var(--sp-2); white-space: nowrap; }

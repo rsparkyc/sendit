@@ -10,7 +10,7 @@
  * has changed (waitForFunction), however fast the machine is.
  */
 import { expect, test, type Page } from './test';
-import { holdResults, installHold, releaseResults } from './hold-results';
+import { holdResults, installHold, releaseOne, releaseResults } from './hold-results';
 import { gesture, line } from './touch';
 
 const BASE = 'http://localhost:4173';
@@ -668,7 +668,7 @@ test.describe('maneuver gizmo, a slow time drag close up', () => {
       return { far, next: Math.hypot(c.x - b.x, c.y - b.y), x: (b.x - a.x) / far, y: (b.y - a.y) / far };
     }, before.t);
     expect(Math.min(line.far, line.next), 'the samples are drawn far apart').toBeGreaterThan(50);
-    await holdResults(page);
+    await holdResults(page, true);
     await page.mouse.move(g.x, g.y);
     await page.mouse.down();
     let t = before.t;
@@ -678,6 +678,11 @@ test.describe('maneuver gizmo, a slow time drag close up', () => {
       if (k % 10) continue;
       const grip = (await page.getByTestId('gizmo-time').boundingBox())!;
       expect(Math.hypot(grip.x + grip.width / 2 - g.x - k * line.x, grip.y + grip.height / 2 - g.y - k * line.y), `after ${k} px: from the pointer to the grip`).toBeLessThan(8);
+      // The flight of an earlier time comes in: the burn's marker is on that line, not gone until the one of the newest time is there (it would
+      // blink all through a drag).
+      await releaseOne(page);
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+      expect(await page.locator('.label[data-key="node:0"]').count(), `after ${k} px: the burn's marker is on the map`).toBe(1);
       const now = (await node0(page)).t;
       expect(now, `after ${k} px: the burn is later`).toBeGreaterThan(t);
       t = now;

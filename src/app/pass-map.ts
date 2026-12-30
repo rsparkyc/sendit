@@ -9,7 +9,7 @@
  * first stop, before there is any flyby, the line is what the launch can give.
  */
 import { el, esc } from './dom';
-import { drawer, roomy, writer } from './chain-views';
+import { drawer, enlarger, roomy, writer } from './chain-views';
 import { distance, graph, graphSvg, isLarge, mapFrame, mapScale, meets, onLook, passInfo, passMapSvg, passScene, pointed, reachOf, type Graph, type MapBody, type MapFrame, type Meet, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
 import { legChoices, type LegChoice } from './leg-choice';
 import type { Box } from './flyby-view';
@@ -69,7 +69,7 @@ export class PassMap {
   private readonly stopSel = el('select', { className: 'ui-input', title: 'Pass to look at' });
   private readonly legSel = el('select', { className: 'ui-input', title: 'Leg on the orbit chosen' });
   private readonly planBtn = el('button', { className: 'ui-btn small', type: 'button', textContent: 'Plan this leg', title: 'Plan this leg: put it in the chain and find dates with these v∞' });
-  private readonly bigBtn = el('button', { className: 'ui-btn small', type: 'button', textContent: 'Enlarge', title: 'Enlarge the map' });
+  private readonly big = enlarger((on) => this.host.enlarge(on));
   readonly root: HTMLElement;
   private readonly paint = drawer(this.svg);
   private readonly room: string[][];
@@ -87,7 +87,6 @@ export class PassMap {
   private answer: Answer = 'now';
   /** The chain has changed since what is drawn: its stop numbers may be another stop's, so nothing is taken from it. */
   private stale = false;
-  private big = false;
   private size = { w: 0, h: 0 };
 
   constructor(private readonly host: PassMapHost) {
@@ -97,7 +96,7 @@ export class PassMap {
     // (Its room from the start: the picture would change its size once it has been drawn.)
     this.say(['']);
     this.root = el('div', { className: 'pl-where', hidden: true },
-      el('div', { className: 'pl-where-head' }, el('label', {}, 'Leaving ', this.stopSel), this.bigBtn),
+      el('div', { className: 'pl-where-head' }, el('label', {}, 'Leaving ', this.stopSel), this.big.btn),
       this.pic, this.text, el('div', { className: 'pl-where-leg' }, this.legSel, this.planBtn), this.note);
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
@@ -108,12 +107,6 @@ export class PassMap {
       this.refresh();
     };
     this.planBtn.onclick = () => this.plan();
-    this.bigBtn.onclick = () => {
-      this.big = !this.big;
-      this.bigBtn.textContent = this.big ? 'Smaller' : 'Enlarge';
-      this.bigBtn.title = this.big ? 'Make the map smaller again' : 'Enlarge the map';
-      this.host.enlarge(this.big);
-    };
     this.pic.addEventListener('pointermove', (e) => this.point(this.spotAt(e)));
     this.pic.addEventListener('pointerleave', () => this.point(null));
     this.pic.addEventListener('blur', () => this.point(null));

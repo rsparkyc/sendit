@@ -91,7 +91,7 @@ describe('joinShown (the first look at a flight after an edit, #254, #321)', () 
     expect(v.replay.kept!.from).toBe(1450);
     expect(v.ahead).toEqual({ plan: now, k: 0, coast: null });
     // Everything numbers are read from is the first look's own.
-    expect({ ...v.replay, kept: undefined }).toEqual({ ...r, kept: undefined });
+    expect({ ...v.replay, kept: undefined, seams: undefined }).toEqual({ ...r, kept: undefined, seams: undefined });
     expect(drawnOf(v.replay)).toBe(v.replay.kept);
     expect(drawnOf(r)).toMatchObject({ samples: r.samples, events: r.result.events, from: 1450 });
     expect(drawnOf(shown).from).toBe(Infinity);
@@ -104,6 +104,15 @@ describe('joinShown (the first look at a flight after an edit, #254, #321)', () 
     expect(joinShown({ ...look({}, undefined, late), tracking: {} } as any, shown, null)!.replay.kept!.from).toBe(1450);
     // Shown was itself a preview (a drag's): what it had not flown was older still.
     expect(joinShown(look({}, undefined, late), { ...shown, preview: 600 }, null)!.replay.kept!.from).toBe(1600);
+  });
+
+  it('says where it goes over to another flight: at its end if the plans part before, and where the line drawn did already', () => {
+    expect(joinShown(look(), shown, null)!.replay.seams).toEqual([1450]);
+    // The same flight up to the second burn: nothing to see at the end of the first look.
+    const late = plan([100, 950]);
+    expect(joinShown(look({}, undefined, late), shown, null)!.replay.seams).toEqual([]);
+    expect(joinShown(look({}, undefined, late), { ...shown, seams: [1200, 1500, 1600] }, null)!.replay.seams).toEqual([1500, 1600]);
+    expect(joinShown({ ...look({}, undefined, late), tracking: {} } as any, shown, null)!.replay.seams).toEqual([1450]);
   });
 
   it('keeps on through several edits, and nothing of it once a burn is deleted', () => {

@@ -307,9 +307,9 @@ test.describe('end to end', () => {
     expect(await dv()).toBeCloseTo(3094, 6); // 75 px = 6 medium steps of 1 m/s
     const size = (n: string) => page.locator('.node-detail').getByRole('button', { name: n, exact: true }).tap();
     const bump = (n: string) => prograde.getByRole('button', { name: `Prograde: +${n} m/s`, exact: true });
-    await size('Coarse');
+    await size('10');
     for (let k = 0; k < 6; k++) await bump('10').tap();
-    await size('Medium');
+    await size('1');
     await bump('1').tap();
     await settled(page);
     expect(await dv()).toBeCloseTo(3155, 6);

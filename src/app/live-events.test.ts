@@ -12,10 +12,12 @@ import { BODIES, sourcedEphemeris } from './physics';
 
 const bodies = BODIES.map((b) => ({ id: b.id, refRadius: b.refRadius, atmosphere: ATMOSPHERE_HEIGHT[b.id] ?? 0 }));
 
-it('keeps the flight before the burn, then what is found, then the older line’s beyond the preview’s end', () => {
+it('keeps the events of the line before and after the part that is drawn anew', () => {
   const e = (t: number, distance: number) => ({ t, distance }) as TrajectoryEvent;
-  const got = previewEvents([e(1, 0), e(5, 0), e(9, 0)], 5, [e(6, 1), e(8, 1)], 10, [e(7, 2), e(11, 2)]);
-  expect(got.map((x) => [x.t, x.distance])).toEqual([[1, 0], [5, 0], [6, 1], [8, 1], [11, 2]]);
+  const shown = [e(1, 0), e(5, 0), e(7, 0), e(9, 0), e(11, 0)], at = (x: TrajectoryEvent[]) => x.map((y) => [y.t, y.distance]);
+  expect(at(previewEvents(shown, 5, [e(6, 1), e(8, 1)], 10))).toEqual([[1, 0], [5, 0], [6, 1], [8, 1], [11, 0]]);
+  // Of a flight whose first part is not drawn (a newer one's is), and one that is flown to its end.
+  expect(at(previewEvents(shown, 7, [e(6, 1), e(8, 1)], Infinity))).toEqual([[1, 0], [5, 0], [7, 0], [8, 1]]);
 });
 
 const engine = await loadTestCore();
