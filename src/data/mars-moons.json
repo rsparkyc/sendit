@@ -1,0 +1,53 @@
+{
+ "source": "scripts/fit-mars-moons.py: JPL Horizons (mar099), NAIF mar099.cmt, IAU WGCCRE 2015, pck00011",
+ "bodies": [
+  {
+   "id": "phobos",
+   "name": "Phobos",
+   "parent": "mars",
+   "onPath": true,
+   "gm": 708754.6067,
+   "gmSource": "NAIF mar099.cmt, Bodies on the File",
+   "radius": 11080.0,
+   "referenceRadius": 11080.0,
+   "radiusSource": "mean radius, IAU WGCCRE 2015 (Archinal et al. 2018)",
+   "pole": [
+    0.43747068328547734,
+    -0.3937224150492656,
+    0.8084565920032513
+   ],
+   "state": [
+    206978444858.5229,
+    -195160171.66242987,
+    -5670409759.175682,
+    3015.167356193171,
+    23863.711165463308,
+    9915.593796761248
+   ]
+  },
+  {
+   "id": "deimos",
+   "name": "Deimos",
+   "parent": "mars",
+   "onPath": true,
+   "gm": 96155.69648,
+   "gmSource": "NAIF mar099.cmt, Bodies on the File",
+   "radius": 6200.0,
+   "referenceRadius": 6200.0,
+   "radiusSource": "mean radius, IAU WGCCRE 2015 (Archinal et al. 2018)",
+   "pole": [
+    0.4600796118064394,
+    -0.3994178302816783,
+    0.792964152817208
+   ],
+   "state": [
+    206990800276.74,
+    -202164675.1447111,
+    -5681172843.603351,
+    2212.841475406864,
+    24750.24265834942,
+    10755.033027015425
+   ]
+  }
+ ]
+}
