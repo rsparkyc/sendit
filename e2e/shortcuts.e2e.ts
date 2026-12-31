@@ -310,8 +310,8 @@ test.describe('timeline marks', () => {
     await page.locator('.scrub-ticks .tick.event:not(.many), .scrub-ticks .tick.closest:not(.many)').first().click();
     await settled(page);
     expect(await page.evaluate(() => (window as any).sendit.store.get().t)).toBeCloseTo(times[0], 3);
-    // Drag along the scrubber (through the marks' strip and on the handle): time follows.
-    const rb = (await page.locator('input.scrub').boundingBox())!;
+    // Drag along the scrubber (on the ruler, below the marks): time follows.
+    const rb = (await page.locator('.tl-ruler').boundingBox())!;
     const y = rb.y + rb.height / 2;
     await page.mouse.move(rb.x + 4, y);
     await page.mouse.down();

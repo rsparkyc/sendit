@@ -172,7 +172,9 @@ test.describe('sliders', () => {
     await drag(page, time, 0.1, 0.6);
     const t1 = await t();
     expect(t1).not.toBe(t0);
-    expect((await value(time)) / 1e5).toBeCloseTo(0.6, 1);
+    // (The timeline's playhead, not a range input: timeline.ts. It says where it is along the flight.)
+    const along = () => time.evaluate((e) => Number(e.getAttribute('aria-valuenow')) / Number(e.getAttribute('aria-valuemax')));
+    expect(await along()).toBeCloseTo(0.6, 1);
     await time.focus();
     await page.keyboard.press('ArrowRight');
     expect(await t()).toBeGreaterThan(t1);

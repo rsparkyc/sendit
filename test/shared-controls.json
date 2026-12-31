@@ -102,7 +102,7 @@
       "role": { "n": 1, "why": "a time anywhere in a text: a click shows it on the next clock" }
     },
     "src/app/timeline.ts": {
-      "role": { "n": 3, "why": "the marks on the timeline" },
+      "role": { "n": 2, "why": "the marks on the timeline, and its playhead: a line through them, dragged on the ruler" },
       "wheel": { "n": 1, "why": "zooms the timeline" }
     },
     "src/app/vehicle-ui.ts": {
