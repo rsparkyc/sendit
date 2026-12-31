@@ -10,7 +10,7 @@
  */
 import { el, esc } from './dom';
 import { drawer, enlarger, roomy, writer } from './chain-views';
-import { distance, graph, graphSvg, isLarge, mapFrame, mapScale, meets, onLook, passInfo, passMapSvg, passScene, pointed, reachOf, type Graph, type MapBody, type MapFrame, type Meet, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
+import { distance, graph, graphSvg, isLarge, legsOver, mapFrame, mapScale, meets, onLook, passInfo, passMapSvg, passScene, pointed, reachOf, type Graph, type MapBody, type MapFrame, type Meet, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
 import { legChoices, type LegChoice } from './leg-choice';
 import type { Box } from './flyby-view';
 import { orbitPeriod, type ChainResult, type LegAim, type Orbit, type Ratio } from './planning-layer';
@@ -79,6 +79,8 @@ export class PassMap {
   private stop: number | null = null;
   private shown: { d: PassMapData; s: PassScene } | null = null;
   private graph: { of: string; g: Graph } | null = null;
+  /** The planets' lines with their texts where they are best, and what is drawn of them. */
+  private plain: { of: string; svg: string; taken: Box[] } = { of: '', svg: '', taken: [] };
   private drawn: { of: string; taken: Box[] } = { of: '', taken: [] };
   private at: Spot | null = null;
   private chosen: Extract<Spot, { orbit: Orbit }> | null = null;
@@ -203,10 +205,14 @@ export class PassMap {
     const f = this.frame();
     const strong = this.strong();
     const of = [w, h, ...[...strong].sort()].join();
-    if (this.drawn.of !== of) {
-      const { svg, taken } = graphSvg(this.graphNow(), f, strong);
+    if (this.plain.of !== of) this.plain = { of, ...graphSvg(this.graphNow(), f, strong) };
+    // The numbers on the planets' lines make way for the legs' circles.
+    const keep = legsOver(s, f, this.plain.taken);
+    const now = [of, ...keep.map((b) => `${b.x} ${b.y}`)].join();
+    if (this.drawn.of !== now) {
+      const { svg, taken } = keep.length ? graphSvg(this.graphNow(), f, strong, keep) : this.plain;
       this.lines.innerHTML = svg;
-      this.drawn = { of, taken };
+      this.drawn = { of: now, taken };
     }
     const here = d.stops[d.stop].name;
     const { at } = this;

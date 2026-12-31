@@ -232,13 +232,16 @@ const fx = (v: number) => v.toFixed(1);
 const DARK = '#0b0f18';
 const open = (cls: string, f: MapFrame, more: string) => `<svg class="${cls}" viewBox="0 0 ${f.w} ${f.h}" width="${f.w}" height="${f.h}" ${more} xmlns="http://www.w3.org/2000/svg">`;
 const label = (px: number, py: number, t: string, cls = '', more = '') => `<text x="${fx(px)}" y="${fx(py)}" class="lbl ${cls}" ${more}>${t}</text>`;
+const overlaps = (b: Box, all: readonly Box[]): boolean => all.some((t) => b.x < t.x + t.w && t.x < b.x + b.w && b.y < t.y + t.h && t.y < b.y + b.h);
+/** Radius of a leg's circled number, and the room around its center that the planets' lines keep their numbers out of, px. */
+const LEG_R = 7.5, LEG_ROOM = 10;
 const clipFor = (f: MapFrame) => `<rect x="${f.l}" y="${f.t}" width="${fx(f.r - f.l)}" height="${fx(f.b - f.t)}"/>`;
 
 /**
  * What does not move while a dot is dragged: the axes and the planets' lines, those of `strong` clear and with their v∞ written
- * on them, the others faint. `taken`: where its texts are, for the labels over it.
+ * on them, the others faint. `taken`: where its texts are, for the labels over it; `keep`: where none may be.
  */
-export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>): { svg: string; taken: Box[] } {
+export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>, keep: readonly Box[] = []): { svg: string; taken: Box[] } {
   const { x, y } = mapScale(f);
   const { axes: AXES, unit, ticks, about } = f.look;
   const out = [open('pl-graph', f, 'aria-hidden="true"')];
@@ -280,7 +283,7 @@ export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>): { 
   const spots: Box[] = [];
   const free = (b: Box): boolean => {
     if (b.x < f.l + 1 || b.x + b.w > f.r - 1 || b.y < f.t + 1 || b.y + b.h > f.b - 1) return false;
-    if (spots.some((t) => b.x < t.x + t.w && t.x < b.x + b.w && b.y < t.y + t.h && t.y < b.y + b.h)) return false;
+    if (overlaps(b, spots) || overlaps(b, keep)) return false;
     spots.push(b);
     return true;
   };
@@ -311,6 +314,13 @@ export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>): { 
   }
   out.push('</svg>');
   return { svg: out.join(''), taken: spots };
+}
+
+/** The room of the legs' circled numbers, if one of them lies over a text of the graph; else none. (In whole pixels: while a dot is dragged the graph is drawn again only for these.) */
+export function legsOver(s: PassScene, f: MapFrame, taken: readonly Box[]): Box[] {
+  const { x, y } = mapScale(f);
+  const all = s.legs.flatMap((o) => (o && onLook(o, f.look) ? [{ x: Math.round(x(o.rp)) - LEG_ROOM, y: Math.round(y(o.ra)) - LEG_ROOM, w: 2 * LEG_ROOM, h: 2 * LEG_ROOM }] : []));
+  return all.some((b) => overlaps(b, taken)) ? all : [];
 }
 
 /** What is pointed at or chosen: a place on the pass's line (its pump angle), or any orbit, `ids` where two planets' lines cross. */
@@ -370,7 +380,7 @@ export function passMapSvg(s: PassScene, d: PassMapData, f: MapFrame, at: Spot |
     out.push(`<path class="pl-target" data-body="${t.id}" data-passes="${t.passes}" d="M${fx(px)},${fx(py - k)}l${k},${k}l${-k},${k}l${-k},${-k}z" fill="${one ? bodyColor(t.id) : DARK}" stroke="${one ? '#fff' : bodyColor(t.id)}" stroke-width="1.5"><title>${t.name}</title></path>`);
   }
   for (const { i, at: [px, py] } of legs) {
-    out.push(`<g class="pl-map-leg" data-leg="${i + 1}"><title>Leg ${i + 1}, as flown</title><circle cx="${fx(px)}" cy="${fx(py)}" r="7.5" fill="#1b2233" stroke="#fff" stroke-width="1.5"/><text x="${fx(px)}" y="${fx(py + 4)}" text-anchor="middle" class="lbl leg">${i + 1}</text></g>`);
+    out.push(`<g class="pl-map-leg" data-leg="${i + 1}"><title>Leg ${i + 1}, as flown</title><circle cx="${fx(px)}" cy="${fx(py)}" r="${LEG_R}" fill="#1b2233" stroke="#fff" stroke-width="1.5"/><text x="${fx(px)}" y="${fx(py + 4)}" text-anchor="middle" class="lbl leg">${i + 1}</text></g>`);
   }
   const ring = (cls: string, o: Orbit, r: number, more = '') => out.push(`<circle class="${cls}" ${more} cx="${fx(x(o.rp))}" cy="${fx(y(o.ra))}" r="${r}" fill="none" stroke="#ff7ac8" stroke-width="2.5"/>`);
   if (chosen && onLook(chosen, f.look)) ring('pl-chosen', chosen, 11);

@@ -124,6 +124,102 @@ test('Orbit, Δv, Launch, the number fields, the status bar and the timeline: no
   expect(await problems(page.locator('.topbar'))).toEqual([]);
 });
 
+test('Burns: a burn that was flown has no note, the times are whole at 388 px, and what 300 px cuts off is in the tooltips', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto(`${BASE}/${CHAIN_LINK}`);
+  await settled(page);
+  await clock(page, 'utc');
+  const win = await openWindow(page, 'burn');
+  const cut = (what: string) => win.locator(what).evaluateAll((all) => all.filter((e) => e.checkVisibility() && e.scrollWidth > e.clientWidth).map((e) => (e as HTMLInputElement).value ?? e.textContent));
+  const first = win.locator('.node-row').first();
+  await expect(first).toHaveClass(/flown/);
+  await expect(first).toHaveAttribute('aria-label', /, flown, actual Δv$/);
+  await expect(first).toHaveAttribute('title', /Flown: its Δv is the actual one/);
+  await resize(page, 'burn', win, 420);
+  // The note is there for a screen reader, and takes no room: the delta-v ends where the crosses begin.
+  await expect(first.locator('.nstate')).toHaveText('actual');
+  const at = (l: Locator) => l.evaluate((e) => { const { left, right } = e.getBoundingClientRect(); return { left, right }; });
+  expect((await at(win.locator('.node-row .ndel').nth(2))).left - (await at(win.locator('.node-row .ndv').nth(2))).right).toBeLessThan(8);
+  expect(await cut('.node-row :is(.nname, .nmet, .ndv)')).toEqual([]);
+  await resize(page, 'burn', win, 388);
+  expect(await cut('.node-row :is(.nmet, .ndv)')).toEqual([]);
+  await expect(win.locator('.sep-row')).toHaveAttribute('title', /^S2 → SC: drops /);
+  // At its narrowest.
+  await resize(page, 'burn', win, 300);
+  const times = win.locator('.node-row .nmet');
+  expect((await cut('.node-row .nmet')).length).toBeGreaterThan(0);
+  for (const t of await times.all()) expect((await t.getAttribute('title'))!.startsWith(`${await t.textContent()} · T+`)).toBe(true);
+  await win.locator('.node-row:not(.sep-row) .nidx').nth(1).click();
+  await win.locator('.node-detail details').evaluateAll((all) => all.forEach((d) => { (d as HTMLDetailsElement).open = true; }));
+  const field = win.locator('.node-detail .met-input');
+  expect(await cut('.node-detail .met-input')).toHaveLength(1);
+  await field.hover();
+  const value = await field.inputValue();
+  expect((await field.getAttribute('title'))!.startsWith(`${value} · `), 'the time field').toBe(true);
+  const prop = win.locator('.node-readout .ui-kv', { hasText: /^Propellant\d/ }).locator('b');
+  await expect(prop).toHaveAttribute('title', (await prop.textContent())!);
+});
+
+test('Dates break at no hyphen in the narrowest Orbit and in Suggest routes; Where next? enlarged says which planet it leaves, and a flyby its two numbers', async ({ page }) => {
+  test.setTimeout(240_000);
+  await fly(page, 150, 0);
+  await clock(page, 'utc');
+  /** The dates under `l` that take two lines, of how many. */
+  const broken = (l: Locator) => l.evaluate((root) => {
+    const out: string[] = [];
+    let n = 0;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode(); t; t = w.nextNode()) for (const m of t.nodeValue!.matchAll(/\d{4}-\d\d-\d\d/g)) {
+      const r = document.createRange();
+      r.setStart(t, m.index);
+      r.setEnd(t, m.index + m[0].length);
+      n++;
+      if (new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size > 1) out.push(m[0]);
+    }
+    return { n, out };
+  });
+  const orbit = await openWindow(page, 'orbit');
+  await resize(page, 'orbit', orbit, 200);
+  const next = await broken(orbit.locator('.orbit-grid'));
+  expect(next.n).toBeGreaterThan(1);
+  expect(next.out).toEqual([]);
+  expect(await problems(orbit.locator('.orbit-grid'))).toEqual([]);
+  await orbit.locator('.fw-close').click();
+
+  await page.evaluate(() => (window as any).sendit.planner.open('chain'));
+  const pl = page.locator('.planner');
+  const notes = pl.locator('.pl-flyby-card .ui-fold-note');
+  await expect(notes.first()).toHaveText(/^turn [\d.]+°\nmax [\d.]+°$/, { useInnerText: true, timeout: 60_000 });
+  for (const width of [340, 460, 620, 900]) {
+    await pl.evaluate((e, w) => { (e as HTMLElement).style.width = `${w}px`; }, width);
+    expect(await notes.evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight).length), `${width} px`).toBe(0);
+  }
+  await pl.evaluate((e) => { (e as HTMLElement).style.width = '340px'; });
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await pl.getByRole('button', { name: /^Enlarge/ }).click();
+  const leaving = pl.locator('.pl-where-head select');
+  await expect(leaving.locator('option:checked')).toHaveText(/^\d\. [A-Z]/);
+  expect(await leaving.evaluate((e) => { // as wide as it would like to be
+    const now = e.getBoundingClientRect().width;
+    const free = document.body.appendChild(e.cloneNode(true)) as HTMLElement;
+    Object.assign(free.style, { position: 'absolute', width: 'max-content', font: getComputedStyle(e).font });
+    const all = free.getBoundingClientRect().width;
+    free.remove();
+    return all - now;
+  })).toBeLessThan(1);
+  await pl.getByRole('button', { name: /^Smaller/ }).click();
+  await pl.getByRole('tab', { name: /^Routes/ }).click();
+  const routes = pl.locator('.pl-routes');
+  await expect(routes.locator('.pl-route-more').filter({ hasText: 'Leaves' }).first()).toBeVisible({ timeout: 90_000 });
+  // (Where a line ends depends on the width.)
+  for (let width = 340; width <= 460; width += 8) {
+    await pl.evaluate((e, w) => { (e as HTMLElement).style.width = `${w}px`; }, width);
+    const { n, out } = await broken(routes);
+    expect(n).toBeGreaterThan(1);
+    expect(out, `${width} px`).toEqual([]);
+  }
+});
+
 test('A pass as planned and as expected now: its two dates stay in the popup of its mark, and in a narrow Correct course', async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto(`${BASE}/${CHAIN_LINK}&v=1~venus~in:venus~884092232.252~6~1~1.1837~1.1891~27.2568~0~`);

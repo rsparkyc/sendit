@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { graph, graphSvg, mapFrame, mapScale, meets, onMap, passInfo, passMapSvg, passScene, pointed, reachOf, type MapBody, type PassMapData } from './pass-map-view';
+import { graph, graphSvg, legsOver, mapFrame, mapScale, meets, onMap, passInfo, passMapSvg, passScene, pointed, reachOf, type MapBody, type PassMapData } from './pass-map-view';
 import { arrivalLeast, type ChainResult, type Orbit } from './planning-layer';
 
 const MU = 1.32712440018e20;
@@ -72,6 +72,27 @@ describe('Where next? map', () => {
       const { x } = mapScale(q);
       expect((x(MARS.orbit.ra) - x(MERCURY.orbit.rp)) / (q.r - q.l)).toBeGreaterThan(0.45);
     }
+  });
+
+  it('the numbers on the lines make way for the circled numbers of the legs, and only for those', () => {
+    let over = 0;
+    for (const [w, h] of [[290, 240], [430, 380], [900, 300]]) for (const pump of [0.8, 1.1, 1.4, 1.7, 2]) {
+      const q = mapFrame(w, h), lines = graph(ALL, MU, q), strong = new Set(['earth', 'venus', 'mercury']);
+      const scene = passScene(chain(8e3, pump));
+      const { x, y } = mapScale(q);
+      const legs = scene.legs.filter((o) => o && onMap(o)).map((o) => [x(o!.rp), y(o!.ra)]);
+      /** Px from the middle of a circle (r 7.5 and its edge) to the nearest text. */
+      const gap = (all: { x: number; y: number; w: number; h: number }[]) => Math.min(...all.flatMap((b) => legs.map(([px, py]) => Math.hypot(Math.max(b.x - px, 0, px - b.x - b.w), Math.max(b.y - py, 0, py - b.y - b.h)))));
+      const plain = graphSvg(lines, q, strong).taken;
+      const keep = legsOver(scene, q, plain);
+      if (gap(plain) < 8.25) expect(keep).toHaveLength(legs.length);
+      if (!keep.length) continue;
+      over++;
+      const { svg, taken } = graphSvg(lines, q, strong, keep);
+      expect(gap(taken)).toBeGreaterThan(8.25);
+      for (const b of ALL) expect(svg.includes(`>${b.name}</text>`)).toBe(true);
+    }
+    expect(over).toBeGreaterThan(2);
   });
 
   it('where two lines cross, the orbit meets both planets at the v∞ written on them', () => {
