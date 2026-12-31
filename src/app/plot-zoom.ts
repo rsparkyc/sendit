@@ -63,6 +63,8 @@ export class WheelTurn {
 
 /** The range moved, not resized, to lie within the limits (from the low end, if it is longer than they are). */
 function within([a, b]: Span, L: AxisLimits): Span {
+  // (All there is, to rounding: exactly that, or a drag of the whole plot, which cannot move, would count as one.)
+  if (Math.abs(b - a - (L.hi - L.lo)) <= 1e-9 * (L.hi - L.lo)) return [L.lo, L.hi];
   const d = a < L.lo || b - a > L.hi - L.lo ? L.lo - a : b > L.hi ? L.hi - b : 0;
   return d === 0 ? [a, b] : [a + d, b + d];
 }
@@ -144,6 +146,25 @@ export function revealView(v: PlotView, p: PlotPoint, L: PlotLimits): PlotView {
   };
   const x = axis(v.x, p.x, L.x);
   const y = axis(v.y, p.y, L.y);
+  return x === v.x && y === v.y ? v : { x, y };
+}
+
+/** Axes with all these points in them; the same object when they are. Each axis moves no farther than needed, and gets longer only when they do not fit. */
+export function fitView(v: PlotView, points: readonly PlotPoint[], L: PlotLimits): PlotView {
+  const axis = (r: Span, at: readonly number[], l: AxisLimits): Span => {
+    const lo = Math.min(...at), hi = Math.max(...at);
+    if (!at.length || (lo >= r[0] && hi <= r[1])) return r;
+    const size = Math.min(l.max, Math.max(r[1] - r[0], (hi - lo) / (1 - 2 * MARGIN)));
+    // (Exactly: it is then not zoomed.)
+    if (size >= l.max) return [l.lo, l.hi];
+    const m = size * MARGIN;
+    // (The place nearest to where it was, of those that have them all clear of the ends.)
+    const from = Math.max(hi + m - size, Math.min(lo - m, (r[0] + r[1] - size) / 2));
+    const start = Math.max(l.lo, Math.min(l.hi - size, from));
+    return [start, start + size];
+  };
+  const x = axis(v.x, points.map((p) => p.x), L.x);
+  const y = axis(v.y, points.map((p) => p.y), L.y);
   return x === v.x && y === v.y ? v : { x, y };
 }
 

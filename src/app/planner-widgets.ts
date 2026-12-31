@@ -239,7 +239,7 @@ export class PassSidePicker {
  * The line of a tab's footer that keeps room for the progress bar: `first`, which is always there, gives way to it, and nothing
  * else changes its size or its place when a job starts or ends.
  */
-export const busyLine = (...first: HTMLElement[]): HTMLElement => el('div', { className: 'pl-line' }, ...first);
+export const busyLine = (...first: HTMLElement[]): HTMLElement => el('div', { className: 'pl-busy-line' }, ...first);
 
 export class Progress {
   readonly root = el('div', { className: 'pl-progress' });

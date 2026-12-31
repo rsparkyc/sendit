@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boxView, glide, labelSpot, panSpan, REST_MS, revealView, snapStep, wheelFactor, WheelTurn, ZoomHistory, zoomSpan, type AxisLimits, type PlotView, type Span } from './plot-zoom';
+import { boxView, fitView, glide, labelSpot, panSpan, REST_MS, revealView, snapStep, wheelFactor, WheelTurn, ZoomHistory, zoomSpan, type AxisLimits, type PlotView, type Span } from './plot-zoom';
 
 const L: AxisLimits = { lo: 0, hi: 1000, min: 10, max: 600 };
 const turn = (deltaY: number, deltaMode = 0, ctrlKey = false) => wheelFactor({ deltaY, deltaMode, ctrlKey });
@@ -158,6 +158,35 @@ describe('axes for a box, a point, a step back', () => {
     expect(revealView(v, { x: 999, y: 130 }, LL).x[1]).toBe(1000);
     const end = view([937, 1000], [100, 163]);
     expect(revealView(end, { x: 999, y: 130 }, LL)).toBe(end);
+  });
+
+  it('the whole of an axis cannot be moved, not by a rounding error either', () => {
+    const [lo, hi] = [-0.000005781257269084488, -3.5853835548141324e-7];
+    const L = { lo, hi, min: (hi - lo) / 40, max: hi - lo };
+    for (const d of [1, -1, 0.3, -0.07, 1e-3].map((k) => k * (hi - lo))) expect(panSpan([lo, hi], d, L)).toEqual([lo, hi]);
+  });
+
+  it('has all points in view: it stays when they are, moves when they fit, and shows more only when they do not', () => {
+    const L = { x: { lo: 0, hi: 1000, min: 10, max: 1000 }, y: { lo: 0, hi: 1000, min: 10, max: 1000 } };
+    const v: PlotView = { x: [400, 600], y: [400, 600] };
+    expect(fitView(v, [], L)).toBe(v);
+    expect(fitView(v, [{ x: 400, y: 600 }, { x: 500, y: 500 }], L)).toBe(v);
+    // Moved across, as far as it was wide; up it stays.
+    const moved = fitView(v, [{ x: 650, y: 500 }, { x: 550, y: 410 }], L);
+    expect(moved.x[1] - moved.x[0]).toBeCloseTo(200, 9);
+    expect(moved.x[0]).toBeLessThan(550);
+    expect(moved.x[1]).toBeGreaterThan(650);
+    expect(moved.x[1]).toBeLessThan(680);
+    expect(moved.y).toBe(v.y);
+    // More of it, with room at both ends, and never past what there is.
+    const wide = fitView(v, [{ x: 300, y: 500 }, { x: 800, y: 500 }], L);
+    expect(wide.x[0]).toBeLessThan(300);
+    expect(wide.x[1]).toBeGreaterThan(800);
+    expect(wide.x[1] - wide.x[0]).toBeLessThan(650);
+    expect(fitView(v, [{ x: 1, y: 500 }, { x: 999, y: 500 }], L).x).toEqual([0, 1000]);
+    const odd = { x: { lo: -1.6903, hi: -0.1414, min: 0.01, max: -0.1414 + 1.6903 }, y: L.y };
+    expect(fitView({ x: [-1.2, -1.1], y: v.y }, [{ x: -1.68, y: 500 }, { x: -0.15, y: 500 }], odd).x).toEqual([-1.6903, -0.1414]);
+    expect(fitView(v, [{ x: 995, y: 500 }], L).x).toEqual([800, 1000]);
   });
 
   it('snaps to the steps there are on the axis', () => {

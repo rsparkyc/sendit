@@ -39,16 +39,16 @@
 
 .pl-progress { display: flex; align-items: center; gap: var(--sp-2); }
 /* The footer's line with room for it (planner-widgets.ts busyLine), beside what is always there. */
-.pl-line { display: flex; align-items: center; gap: var(--sp-3); min-height: 22px; }
-.pl-line > .ui-btn { flex: none; }
-.pl-line > .pl-chain-sum { flex: 1 1 0; }
-.pl-line > .pl-progress { flex: 0 1 460px; margin-left: auto; }
+.pl-busy-line { display: flex; align-items: center; gap: var(--sp-3); min-height: 22px; }
+.pl-busy-line > .ui-btn { flex: none; }
+.pl-busy-line > .pl-chain-sum { flex: 1 1 0; }
+.pl-busy-line > .pl-progress { flex: 0 1 460px; margin-left: auto; }
 .pl-track { flex: 1 1 6rem; height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
 .pl-bar { height: 100%; background: var(--text); transition: width 0.1s; }
 .pl-ptext { flex: 2 1 10rem; font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @container (max-width: 699.98px) {
-  .pl-line > .pl-progress { flex-basis: 150px; }
-  .pl-line > .pl-progress > .pl-ptext { display: none; }
+  .pl-busy-line > .pl-progress { flex-basis: 150px; }
+  .pl-busy-line > .pl-progress > .pl-ptext { display: none; }
 }
 
 /* Transfer: the plot takes the room there is. */
@@ -215,20 +215,25 @@
 .pl-chain > .pl-foot > *, .pl-chain .pl-outcome { flex: none; }
 .pl-chain > .pl-foot > .pl-apply-out:not(:empty) { display: contents; }
 .pl-chain .pl-apply-rest { flex: 0 1 auto; min-height: 0; }
-.pl-apply-out:not(:empty) ~ .pl-line > .pl-chain-status { display: none; }
+.pl-apply-out:not(:empty) ~ .pl-busy-line > .pl-chain-status { display: none; }
 /* Its room is always there: a line of its own over the sum, or in a wide window beside that. While a search runs it takes no more (all of it is in the tooltip). */
-.pl-line:has(> .pl-chain-status) { flex-wrap: wrap; row-gap: 6px; }
+.pl-busy-line:has(> .pl-chain-status) { flex-wrap: wrap; row-gap: 6px; }
 .pl-chain-status { order: -1; flex: 1 0 100%; min-height: 1lh; }
 .pl-chain-status:empty::before { content: 'Search dates looks for the cheapest dates that can be flown.'; }
 @container (min-width: 900px) {
-  .pl-line:has(> .pl-chain-status) { flex-wrap: nowrap; }
+  .pl-busy-line:has(> .pl-chain-status) { flex-wrap: nowrap; }
   /* (The status begins at the same place with the bar and without.) */
-  .pl-line:has(> .pl-chain-status) > .pl-chain-sum { flex: 0 0 36%; }
-  .pl-line:has(> .pl-chain-status) > .pl-progress { flex-basis: min(460px, 34%); }
+  .pl-busy-line:has(> .pl-chain-status) > .pl-chain-sum { flex: 0 0 36%; }
+  .pl-busy-line:has(> .pl-chain-status) > .pl-progress { flex-basis: min(460px, 34%); }
   .pl-chain-status { order: 0; flex: 1 1 0; }
   .pl-chain-status:empty::before { content: none; }
 }
 .pl-chain-status[data-search="busy"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+/* (A narrow window has the status on a line of its own: the footer is close there, and gives that height back to the map.) */
+@container (max-width: 560px) {
+  .pl-chain > .pl-foot { gap: 4px; padding-block: 4px; }
+  .pl-busy-line:has(> .pl-chain-status) { row-gap: 0; }
+}
 @container (max-width: 439.98px) {
   .pl-chain-status { min-height: 2lh; }
   .pl-chain-status[data-search="busy"] { -webkit-line-clamp: 2; }
@@ -244,11 +249,12 @@
 /* A map of orbits (pass-map.ts), where the next pass can go or a tour of moons: a picture, and under it room for its longest texts. The Tisserand Graph is in the map's place, taller and just as wide, so that the results beside it stay as they are. */
 .pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
 .pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(147px, min(66cqh + 27px, 100% - 170px), 507px); }
-/* Enlarged, it has all there is above the footer but for the first stop, which says that there is more: the map scrolls away with the rest, and the results are there too (chain-editor.ts arrange). */
-.pl-chain-main:has(> .pl-strip.big) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
-.pl-chain-main > .pl-strip.where.big { flex: none; min-height: calc(100% - 44px); }
-.pl-chain-main > .pl-strip.big ~ .pl-scroll { flex: none; overflow: visible; }
-.pl-strip.big > .pl-views > .pl-where { flex: 1 0 auto; overflow: visible; }
+/* Enlarged, it has all there is above the footer but for the start of what follows, which says that there is more: the map scrolls away with the rest, and what was found is there too (map-room.ts, which also keeps the place scrolled to, not the browser by its own way). */
+:is(.pl-chain-main, .pl-tour-column):has(> .pl-strip.big) { overflow: hidden auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+:is(.pl-chain-main, .pl-tour-column) > .pl-strip.where.big { flex: none; min-height: calc(100% - 44px); }
+:is(.pl-chain-main, .pl-tour-column) > .pl-strip.big ~ .pl-scroll { flex: none; box-sizing: border-box; overflow: visible; }
+.pl-strip.big > .pl-views > .pl-where { flex: 1 0 auto; }
+.pl-strip.big .pl-where { overflow: visible; }
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
 .beside .pl-views { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
 /* A name of two words stays on one line, small and enlarged. */
@@ -260,8 +266,21 @@
 .pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
 :is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 :is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }
-.pl-where-pic { position: relative; flex: 1 1 0; min-height: 130px; outline-offset: -2px; }
+/* The map's own row is one line, close together: in a narrow window's strip there is hardly room for all of it, and fonts differ in width. Its zoom buttons keep their room in it while there is nothing to take back; where it gets narrow, the word before the choice goes (up a line of its own, out of sight), then the choice gets shorter. */
+.pl-where-head { flex-wrap: nowrap; column-gap: 3px; padding-inline: 4px; }
+.pl-where-head > :not(.ui-btn, .pl-plot-zoom) { flex: 0 1 auto; min-width: 0; }
+.pl-where-head > label { flex-wrap: wrap; align-content: flex-end; box-sizing: border-box; height: calc(var(--ctl-h) + 4px); margin: -2px; padding: 2px; overflow: hidden; }
+.pl-where-head > label > select { width: auto; min-width: 0; max-width: 100%; }
+.pl-where-head > .ui-btn { flex: none; }
+.pl-where-head > .pl-plot-zoom { position: static; flex: 0 0 46px; height: 22px; align-items: center; justify-content: flex-end; gap: 2px; margin-left: auto; }
+.pl-where-head > .pl-plot-zoom > .ui-btn { min-width: 22px; }
+.pl-where-head > .pl-plot-zoom ~ .ui-btn { margin-left: 0; }
+.pl-where-plot { position: relative; flex: 1 1 0; min-height: 130px; display: flex; }
+.pl-where-pic { position: relative; flex: 1 1 0; outline-offset: -2px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pl-zoom-box { position: absolute; box-sizing: border-box; border: 1.5px solid #fff; outline: 1px solid #0b0f18; background: rgb(255 255 255 / 0.14); pointer-events: none; }
 .pl-where-pic.can { cursor: pointer; }
+.plot-pan .pl-where-pic { cursor: grab; }
+.pl-where-plot.grabbing .pl-where-pic { cursor: grabbing; }
 /* (The pointer is on the picture, never on a dot of it: a dot is replaced as the map is drawn again, and WebKit then never says that the pointer left.) */
 .pl-where-svg { position: absolute; inset: 0; pointer-events: none; }
 .pl-where-svg > svg { display: block; }
@@ -272,14 +291,24 @@
 .pl-where-said > .pl-map-note { inset: 2px 6px auto; }
 .pl-where.noted .pl-where-text { visibility: hidden; }
 .pl-where-caveat { color: var(--text-2); }
-/* Too narrow for both on one line: the tabs, and the controls under them. */
-@container (max-width: 450px) {
+/* Too narrow for both on one line: the tabs, and the controls close under them, no higher than they need to be: the height is the map's. */
+@container (max-width: 560px) {
   .pl-strip.big .pl-view-tabs { right: 0; width: auto; border-right: 0; }
-  .pl-strip.big > .pl-views .pl-where-head { padding: 31px 6px 4px; }
+  .pl-strip.big > .pl-views .pl-where-head { --ctl-h: 24px; padding: 28px 6px 0; }
+  .pl-strip.big .pl-where-text { padding-block: 0 2px; }
+  .pl-strip.big :is(.pl-where-leg, .pl-explore-foot) { padding-bottom: 3px; }
+  .pl-strip.big .pl-explore-foot { min-height: calc(var(--ctl-h) + 3px); }
 }
 /* The legs that the orbit chosen can be. */
 .pl-where-leg { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 0 6px 6px; font-size: var(--fs-small); }
 .pl-where-leg > .ui-btn { white-space: nowrap; }
+/* Exploring (explore-map.ts): the steps so far, on one line that goes on to the left, and what is done with them. */
+.pl-explore-foot { flex: none; box-sizing: border-box; min-height: calc(var(--ctl-h) + 6px); display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px; padding: 0 6px 6px; font-size: var(--fs-small); }
+.pl-explore-foot > .ui-btn, .pl-explore-trail > * { flex: none; white-space: nowrap; }
+.pl-explore-trail { display: flex; align-items: center; gap: 3px; overflow: auto hidden; scrollbar-width: none; }
+:is(.pl-where-head > label, .pl-where-leg, .pl-explore-foot)[hidden] { display: none; }
+/* ("Explore" is beside the choice, the others at the end of the row.) */
+.pl-where-head > .ui-btn:has(+ .pl-plot-zoom) { margin-left: 0; }
 /* Suggested routes (route-list.ts), in the same place. */
 .pl-routes-from { flex: none; white-space: pre; }
 .pl-routes-head > label { white-space: pre; }
@@ -297,7 +326,7 @@
 .pl-route-row > .pl-route-more { flex-basis: 100%; min-height: 2lh; }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
 .pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
-.waiting > :is(.pl-map-pic, .pl-where-pic, .pl-pass-pic, .ui-fold, .pl-result-body), .waiting .pl-where-text { opacity: 0.35; transition-delay: 0.1s; }
+.waiting > :is(.pl-map-pic, .pl-pass-pic, .ui-fold, .pl-result-body), .waiting :is(.pl-where-pic, .pl-where-text) { opacity: 0.35; transition-delay: 0.1s; }
 .pl-card-title { font-weight: 600; }
 .pl-verdict { font-weight: 600; }
 /* A flyby's numbers: a longer number must not leave its label less room, which could then take another line. */
@@ -401,12 +430,6 @@
 .pl-moons.beside .pl-strip.where { flex-basis: clamp(200px, min(62cqh, 100% - 150px), 620px); }
 .pl-moons.beside .pl-where { contain: strict; flex: 1 1 0; width: auto; border-right: 0; }
 .pl-moons.beside .pl-tour-found { flex: 0 0 clamp(396px, 44cqw, 560px); align-content: start; padding: var(--sp-2) var(--sp-3); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; border-left: 1px solid var(--edge); }
-/* Enlarged, it has all there is above the footer. What is beside it keeps its width and stays where it is scrolled to. */
-.pl-moons .pl-strip.where.big { flex: 1 0 100%; border-bottom: 0; }
-.pl-moons .pl-strip.big ~ .pl-scroll { visibility: hidden; }
-.pl-strip.big ~ .pl-tour-close { display: none; }
-.pl-moons.beside .pl-chain-main { position: relative; }
-.pl-tour-column:has(> .pl-strip.big) + .pl-tour-found { position: absolute; inset: 0 0 0 auto; width: clamp(396px, 44cqw, 560px); visibility: hidden; }
 .pl-tour-result, .pl-tour-numbers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; line-height: 1.4; }
 .pl-tour-sums td { font-variant-numeric: tabular-nums; }
 .pl-tour-sums :is(th, td):not(:first-child) { text-align: right; padding-right: 0; padding-left: var(--sp-2); white-space: nowrap; }
@@ -435,7 +458,7 @@
 .pl-course .pl-scroll > * { max-width: 40rem; }
 @container (min-width: 440px) { .pl-waiting td:not(:first-child) { white-space: nowrap; } }
 
-/* The pass looked at or being picked, under the map: always in view, whatever is scrolled. */
+/* The pass looked at or being picked, under the map: always in view, whatever is scrolled (but with the map enlarged, which scrolls too). */
 .pl-tour-close { flex: none; display: flex; gap: var(--sp-2); height: 100px; padding: 6px; border-bottom: 1px solid var(--edge); background: #0b0f18; font-size: var(--fs-small); line-height: 1.35; font-variant-numeric: tabular-nums; }
 .pl-tour-close[hidden], .pl-tour-close > [hidden] { display: none; }
 .pl-tour-close > .pl-pass-pic { flex: none; height: 100%; }
@@ -445,6 +468,7 @@
 .pl-tour-picker[hidden], .pl-next[hidden] { display: none; }
 .pl-tour-said { display: grid; gap: 4px; line-height: 1.4; }
 .pl-next { max-height: 236px; overflow-y: auto; border: 1px solid var(--edge); border-radius: var(--radius); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.pl-strip.big ~ .pl-scroll .pl-next { max-height: none; overflow: visible; }
 /* Off while something is worked out, and dimmed only when that takes a moment: most of it is done in less, and the list would flash. */
 :is(.pl-next, .pl-tour-others) .ui-entry:disabled { transition: opacity 0s 0.3s; }
 .pl-next-row { display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 77px 67px 53px 41px 65px; gap: 0 2px; align-items: baseline; }

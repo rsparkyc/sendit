@@ -44,7 +44,7 @@ import { AimTool } from './aim-tool';
 import type { Aim } from './aims';
 import { commanded } from './profile';
 import { argMin, nearestSample, porkchopRequest, QUANTITIES, transferAt, transferPicture, transferType, vInfVector, type Grid, type Quantity, type Transfer } from './porkchop-view';
-import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Preview } from './porkchop-plot';
+import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotAxes, type PlotDot, type Preview } from './porkchop-plot';
 import { inView, snapStep, WheelTurn, type AxisLimits, type PlotLimits, type PlotPoint, type PlotView, type Span } from './plot-zoom';
 import type { FromPlanner, StageReport } from './protocol';
 import { bestEstimate } from './ahead';
@@ -259,10 +259,15 @@ export class PlannerWindow {
     this.tabs.show('transfer');
   }
 
+  /** What the wheel zooms, and Escape gives up a drag of. */
+  private get zoomable(): (PorkchopPlot | PlotAxes)[] {
+    return [this.chart, ...this.chainUi.zoomable, this.moonUi.axes];
+  }
+
   /** The wheel anywhere in the window: scrolls it, or with Ctrl or ⌘ (or a pinch) zooms the plot under the pointer. */
   private readonly wheelTurn = new WheelTurn();
   private onWheel(e: WheelEvent): void {
-    const plot = [this.chart, ...this.chainUi.plots].find((p) => p.view && p.root.contains(e.target as Node));
+    const plot = this.zoomable.find((p) => p.view && p.root.contains(e.target as Node));
     const use = this.wheelTurn.use(e, !!plot);
     if (use === 'scroll') {
       if (this.wheelTurn.began) plot?.hint();
@@ -322,7 +327,7 @@ export class PlannerWindow {
   /** Escape in the window: a drag on a plot is given up, a text field is left, else the window closes. */
   private escape(e: KeyboardEvent): void {
     e.stopPropagation(); // not also the map's Escape (clear the selection)
-    if ([this.chart, ...this.chainUi.plots].some((p) => p.cancel())) return;
+    if (this.zoomable.some((p) => p.cancel())) return;
     if ((e.target as HTMLElement).matches('input:not([type="range"], [type="checkbox"])')) this.win.root.focus({ preventScroll: true });
     else this.close();
   }
@@ -357,13 +362,16 @@ export class PlannerWindow {
     const moons = id === 'chain' && this.atMoons;
     // (In the page only while it shows: its parts go by the names the chain's have.)
     if (moons !== this.moonUi.root.isConnected) {
-      if (moons) this.chainUi.root.after(this.moonUi.root);
+      if (moons) {
+        this.chainUi.root.after(this.moonUi.root);
+        this.moonUi.shown();
+      }
       else this.moonUi.root.remove();
     }
     this.chainUi.root.hidden = moons;
     // One bar for the jobs of all tabs, in the footer of the one that shows.
     const shown = id === 'chain' ? (moons ? this.moonUi : this.chainUi).root : id === 'course' ? this.course.root : this.readout.parentElement!;
-    shown.querySelector('.pl-line')!.append(this.progress.root);
+    shown.querySelector('.pl-busy-line')!.append(this.progress.root);
     if (id === 'transfer') this.chart.draw();
     if (id === 'course') this.course.show();
     if (id === 'chain' && this.isOpen && !moons) {

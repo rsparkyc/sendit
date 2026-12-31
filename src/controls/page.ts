@@ -335,10 +335,10 @@ function buttons(): HTMLElement[] {
   return [item({
     name: 'Button', code: 'button(text, onClick, \'primary\', { title, ariaLabel }) · src/app/dom.ts, .ui-btn',
     use: 'Buttons are dark, and light when they are on. The bold one with a brighter edge does what the window is for; a part of a window has at most one.',
-    notes: ['aria-pressed: "true" is on, "false" is off. Light means on, never “press me”.', 'primary: the main action.', 'small: beside a field, in a table or a title bar.', 'icon: quiet, for a sign alone. Give it an aria-label and a title.', 'icon grip: what something is dragged by. It takes the arrow keys too.', 'buttonHtml: the same as a string, for a panel that writes itself anew.'],
+    notes: ['aria-pressed: "true" is on, "false" is off. Light means on, never “press me”.', 'primary: the main action.', 'small: beside a field, in a table or a title bar; small tight: in a narrow row with others.', 'icon: quiet, for a sign alone. Give it an aria-label and a title.', 'icon grip: what something is dragged by. It takes the arrow keys too.', 'buttonHtml: the same as a string, for a panel that writes itself anew.'],
     lines: [
       { caption: 'Primary and normal', body: group(press('Insert burn', 'primary'), press('Refine')), holds: last.root },
-      { caption: 'Small', body: group(press('Small primary', 'primary small'), press('Small', 'small'), press('Small, disabled', 'small', true)) },
+      { caption: 'Small', body: group(press('Small primary', 'primary small'), press('Small', 'small'), press('Tight', 'small tight'), press('Small, disabled', 'small', true)) },
       { caption: 'Icon, and a grip', body: group(cross, grip) },
       { caption: 'In a text, made as HTML', body: asText },
       { caption: 'On, off, and beside them a primary and a normal one', body: group(toggle, second, press('Insert burn', 'primary'), press('Refine')), holds: toggled.root },
@@ -674,7 +674,7 @@ function charts(): HTMLElement[] {
   return [el('article', { className: 'cx-wide', ariaLabel: 'Map of orbits' },
     about('Map of orbits', 'Every orbit about a body as a point, with each planet’s or moon’s lines of equal v∞ (a Tisserand graph). The Flyby chain’s “Tisserand Graph” and the tour of moons are both this one.',
       'new OrbitMap(host, { head, foot }), update(system, layers) · src/app/pass-map.ts, drawn by src/app/pass-map-view.ts',
-      ['The host says what lies on it (points, lines, ways, a goal), what is said of a place, and what a click does.', 'Pointing, the keys, Enlarge, the waiting state and the steady height of the text are the map’s own.']),
+      ['The host says what lies on it (points, lines, ways, a goal), what is said of a place, and what a click does.', 'Pointing, the keys, Enlarge, zooming, the waiting state and the steady height of the text are the map’s own.', 'It zooms as a porkchop does (PlotAxes in src/app/porkchop-plot.ts): drag a box, or drag with ⌘, Ctrl or Shift to move along. In the planner also with ⌘ or Ctrl and the wheel: its window hands the wheel on.']),
     box, taken.root)];
 }
 

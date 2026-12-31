@@ -50,6 +50,36 @@ describe.skipIf(!realEphemeris)('dates for a flyby chain', () => {
     }
   });
 
+  it('stay within the planet positions there are, also when the chain begun with does not', () => {
+    const short = { from: range.from, to: at(2030, 1) };
+    const seed = { times: [at(2027, 9), at(2030, 6), at(2040, 1)], legs: [auto, auto] };
+    const r = search('earth venus mercury', at(2027, 9), 1, { range: short, seed });
+    expect(r.flyable).toBe(true);
+    expect(r.times[2]).toBeLessThanOrEqual(short.to);
+    // Room for the shortest flights only, and none of those any good: it still has an answer, within them.
+    const tight = { from: range.from, to: at(2027, 9) + 80 * DAY };
+    const none = search('earth venus mercury', at(2027, 9), 0, { range: tight, seed });
+    expect(none.times[2]).toBeLessThanOrEqual(tight.to);
+  });
+
+  it('are found up to the end of the planet positions, and none are asked for there or after', () => {
+    // (As the page's workers have them: a chunk that was not sent cannot be had. The range ends where a chunk does, a date that is looked at: Earth's are 8 days apart, chunks 128.)
+    const e = realEphemeris! as unknown as { layout: { chunkSpan: number }; t0: number; chunkIndex(t: number): number; chunk(k: number): Float64Array };
+    const last = e.chunkIndex(at(2028, 9)), end = e.t0 + (last + 1) * e.layout.chunkSpan;
+    const real = e.chunk;
+    e.chunk = (k) => {
+      if (k > last) throw new Error(`no planet positions for chunk ${k}`);
+      return real.call(e, k);
+    };
+    try {
+      const r = search('earth venus earth', at(2027, 9), 1, { range: { from: range.from, to: end } });
+      expect(r.flyable).toBe(true);
+      expect(r.times[2]).toBeLessThan(end);
+    } finally {
+      delete (e as Partial<typeof e>).chunk;
+    }
+  });
+
   it('end within a time limit, also when the chain begun with does not', () => {
     const free = search('earth venus mercury', at(2027, 9), 1.5);
     const until = free.times[2] - 30 * DAY;

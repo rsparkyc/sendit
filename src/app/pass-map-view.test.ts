@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { passLayers } from './pass-map';
-import { badgesOver, bodyLine, graph, graphSvg, mapFrame, mapScale, meets, onMap, orbitSize, overlaySvg, passInfo, passScene, pointed, reachOf, speedsText, spotOf, type MapBody, type MapPoint, type PassMapData, type Spot } from './pass-map-view';
+import { badgesOver, bodyLine, graph, graphSvg, inFrame, mapFrame, mapLimits, mapScale, meets, onMap, orbitSize, overlaySvg, passInfo, passLines, passScene, placeOf, pointed, reachOf, speedsText, spotOf, ticksFor, wholeView, zoomOf, type MapBody, type MapPoint, type PassMapData, type Spot } from './pass-map-view';
 import { arrivalLeast, vInfAt, type ChainResult, type Orbit } from './planning-layer';
 import { tourLook } from './moon-view';
+import { panSpan, zoomSpan, type PlotView } from './plot-zoom';
 import { systemView } from './system-view';
 
 const MU = 1.32712440018e20;
@@ -75,6 +76,20 @@ describe('Tisserand Graph', () => {
     const i = passInfo(p, m.pump, MU)!;
     expect(i.mark).toBe(m);
     expect(i.period / 86400).toBeCloseTo(0.75 * 224.7, 0);
+  });
+
+  it('where the player is lies under all else, and crossings can be left out', () => {
+    const { x, y } = mapScale(f);
+    const { points } = layers(d);
+    const [dot] = points;
+    const here: MapPoint = { key: 'leg:9', orbit: dot.orbit, shape: 'badge', color: '#fff', size: 7.5, cls: 'pl-map-leg', label: '9' };
+    const at = (p: MapPoint[]) => pointed({ points: p }, g, f, x(dot.orbit.rp), y(dot.orbit.ra))!.key;
+    expect(at([dot, here])).toBe('leg:9');
+    expect(at([dot, { ...here, under: true }])).toBe(dot.key);
+    expect(at([{ ...here, under: true }])).toBe('leg:9');
+    const [c] = g.crosses;
+    expect(pointed({ points: [] }, g, f, x(c.orbit.rp), y(c.orbit.ra))!.ids).toBeDefined();
+    expect(pointed({ points: [], crosses: false }, g, f, x(c.orbit.rp), y(c.orbit.ra))!.ids).toBeUndefined();
   });
 
   it('every planet from Mercury to Pluto has its lines and its name, at both sizes, and the inner ones most of the room', () => {
@@ -299,5 +314,103 @@ describe('Tisserand Graph', () => {
     (e.result.flybys[0] as { vInfInMag: number }).vInfInMag = NaN;
     expect(passScene(e).pass).toBeNull();
     expect(draw(e, f, null)).not.toContain('NaN');
+  });
+});
+
+describe('the map of orbits zoomed', () => {
+  const look = systemView().look;
+  const all = wholeView(look), limits = mapLimits(look);
+  /** Zoomed `k` times about an orbit, which stays where it is. */
+  const about = (o: Orbit, k: number, v: PlotView = all): PlotView => {
+    const p = placeOf(o);
+    return { x: zoomSpan(v.x, p.x, 1 / k, limits.x), y: zoomSpan(v.y, p.y, 1 / k, limits.y) };
+  };
+  const at = (view: PlotView, w = 700, h = 500) => mapFrame(w, h, look, view);
+  /** By Venus and Earth, and far out by Jupiter and Saturn. */
+  const RETURN = { rp: 0.6 * AU, ra: 1.1 * AU }, FAR = { rp: 4.8 * AU, ra: 9.8 * AU };
+
+  it('a place and its orbit go both ways, and what is zoomed about stays where it is', () => {
+    for (const o of [RETURN, FAR]) for (const k of [1, 3, 12, 40]) {
+      const [f, was] = [at(about(o, k)), at(all)];
+      const [now, before] = [mapScale(f), mapScale(was)];
+      expect(now.x(o.rp)).toBeCloseTo(before.x(o.rp), 6);
+      expect(now.y(o.ra)).toBeCloseTo(before.y(o.ra), 6);
+      for (const [px, py] of [[f.l + 3, f.t + 5], [300, 200]]) {
+        const q = now.orbit(px, py);
+        if (q) expect([now.x(q.rp), now.y(q.ra)].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([px, py]);
+      }
+    }
+  });
+
+  it('goes no farther out than the whole map and no closer than 40 times, and a move stops at its edge', () => {
+    expect(about(RETURN, 1e-3)).toEqual(all);
+    expect(zoomOf({ look, view: about(RETURN, 1e6) })).toBeCloseTo(40, 6);
+    const near = about(RETURN, 5);
+    expect(panSpan(near.x, -1, limits.x)[0]).toBeCloseTo(all.x[0], 15);
+    expect(panSpan(near.y, 1, limits.y)[1]).toBeCloseTo(all.y[1], 15);
+    // What is on the map at all is not what is in view.
+    expect(onMap(FAR)).toBe(true);
+    expect(inFrame(FAR, at(near))).toBe(false);
+    expect(inFrame(RETURN, at(near))).toBe(true);
+  });
+
+  it('has marks on both axes wherever it is zoomed to, in round steps, each with its number', () => {
+    expect(ticksFor(at(all), 'x')).toBe(look.ticks);
+    for (const o of [RETURN, FAR]) for (const k of [2, 5, 12, 25, 40]) for (const axis of ['x', 'y'] as const) {
+      const f = at(about(o, k));
+      const [lo, hi] = f.view[axis].map((s) => 1 / s ** 2 / look.unit.size);
+      const seen = ticksFor(f, axis).filter((v) => v >= lo * (1 - 1e-9) && v <= hi * (1 + 1e-9));
+      expect(seen.length, `${axis}, ${k} times`).toBeGreaterThanOrEqual(3);
+      expect(seen.length, `${axis}, ${k} times`).toBeLessThanOrEqual(14);
+      for (const v of seen) expect(String(v).length).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it('has more lines the closer it is, those there were among them, and never many', () => {
+    const lines = (v: PlotView) => new Map(graph(ALL, MU, at(v)).planets.map((p) => [p.id, p.lines.filter((l) => l.pts.some((o) => inFrame(o, at(v)))).map((l) => l.level)]));
+    for (const o of [RETURN, FAR]) for (const k of [2, 4, 10, 40]) {
+      const v = about(o, k);
+      const [now, usual] = [lines(v), new Map(graph(ALL, MU, at(all)).planets.map((p) => [p.id, p.lines]))];
+      let more = 0;
+      for (const [id, levels] of now) {
+        expect(levels.length).toBeLessThanOrEqual(18);
+        const there = usual.get(id)!.filter((l) => l.pts.filter((q) => inFrame(q, at(v))).length > 2).map((l) => l.level);
+        expect(levels, `${id}, ${k} times`).toEqual(expect.arrayContaining(there));
+        more += levels.length - there.length;
+      }
+      expect(more, `${k} times`).toBeGreaterThan(0);
+    }
+  });
+
+  it('is smooth however close: the lines, and what the pass can do', () => {
+    const d = chain(8e3, 1.4);
+    const pass = passScene(d).pass!;
+    const o = pass.near[30];
+    const f = at(about(o, 40));
+    const { x, y } = mapScale(f);
+    const turns = (pts: readonly Orbit[]) => {
+      const p = pts.filter((q) => inFrame(q, f)).map((q) => [x(q.rp), y(q.ra)]);
+      return Math.max(0, ...p.slice(2).map((c, i) => { const [a, b] = [p[i], p[i + 1]]; return Math.abs(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0])); }));
+    };
+    const fine = passLines(pass, MU, f);
+    expect(fine.near.filter((q) => inFrame(q, f)).length).toBeGreaterThan(10);
+    expect(turns(fine.near)).toBeLessThan(0.05);
+    for (const p of graph(ALL, MU, f).planets) for (const l of p.lines) expect(turns(l.pts), `${p.id} ${l.level}`).toBeLessThan(0.15);
+    // The line can be pointed at all along, not only where it had its points.
+    const [a, b] = [fine.near.find((q) => inFrame(q, f))!, pass.near[30]];
+    const mid = (a.pump + b.pump) / 2, there = passInfo(pass, mid, MU)!.orbit;
+    expect(pointed({ points: [], main: pass }, { ...graph(ALL, MU, f), crosses: [] }, f, x(there.rp), y(there.ra))!.pump).toBeCloseTo(mid, 2);
+  });
+
+  it('writes the name of a planet that has lines in view, on one of them, and nothing outside the picture', () => {
+    const f = at(about(RETURN, 10));
+    const { svg } = graphSvg(graph(ALL, MU, f), f, new Set(['venus', 'earth']));
+    expect(svg).not.toMatch(/NaN|Infinity/);
+    for (const name of ['Venus', 'Earth']) expect(svg).toContain(`>${name}</text>`);
+    for (const [, px, py] of svg.matchAll(/<text x="([\d.-]+)" y="([\d.-]+)"/g)) {
+      expect(Number(px)).toBeGreaterThanOrEqual(0);
+      expect(Number(px)).toBeLessThan(700);
+      expect(Number(py)).toBeLessThanOrEqual(500);
+    }
   });
 });

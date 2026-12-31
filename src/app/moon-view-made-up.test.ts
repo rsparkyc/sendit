@@ -19,3 +19,21 @@ it('finds the giant and its moons, with goals, axes and words of its own', async
   expect(v.firstLongest('brenn')).toBeGreaterThan(10);
   expect(orbitSize(v.tourLook('brenn'), { rp: 1e8, ra: 3e9 })).toBe('0.10 × 3.00 million km');
 });
+
+it('zooms the map of a system nobody knows: finer lines and closer marks, by its own sizes', async () => {
+  const v = await import('./moon-view');
+  const { graph, inFrame, mapFrame, mapLimits, placeOf, ticksFor, wholeView } = await import('./pass-map-view');
+  const { zoomSpan } = await import('./plot-zoom');
+  const { systemView } = await import('./system-view');
+  const { bodies, mu } = systemView('brenn');
+  const look = v.tourLook('brenn'), all = wholeView(look), L = mapLimits(look);
+  const [near, far] = v.usefulMoons(systemView('brenn').system).map((m) => m.a);
+  const p = placeOf({ rp: near * 0.8, ra: far * 1.05 });
+  const f = mapFrame(700, 500, look, { x: zoomSpan(all.x, p.x, 1 / 8, L.x), y: zoomSpan(all.y, p.y, 1 / 8, L.y) });
+  const count = (g: ReturnType<typeof graph>) => g.planets.flatMap((q) => q.lines).filter((l) => l.pts.filter((o) => inFrame(o, f)).length > 1).length;
+  expect(count(graph(bodies, mu, f))).toBeGreaterThan(count(graph(bodies, mu, mapFrame(700, 500, look))));
+  for (const axis of ['x', 'y'] as const) {
+    const [lo, hi] = f.view[axis].map((s) => 1 / s ** 2 / look.unit.size);
+    expect(ticksFor(f, axis).filter((t) => t >= lo && t <= hi).length).toBeGreaterThan(2);
+  }
+});

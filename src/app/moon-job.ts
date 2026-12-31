@@ -37,9 +37,8 @@ const LOWER = [1, 0.7, 0.5, 0.35, 0.25, 0.15, 0.1];
 /** The next passes are looked for this long after one, s, and this many of them are told. */
 const SOON = 300 * DAY;
 const OPTIONS = 60;
-/** Of those, this many are followed a pass further, for at most this long, ms. */
+/** Of those, this many are followed a pass further. All of them however long it takes: a slow computer has the same answer as a fast one. */
 const AHEAD = 12;
-const SPENT = 400;
 /** Lowest points tried for an orbit that is to last, in lowest safe radii of the planet. */
 const LIFTS = [1.05, 1.2, 1.5, 2, 3];
 /** When a burn of a plan ignites. */
@@ -209,7 +208,7 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     done({ ok: found.length > 0, message: none, ask, tours: found.map((c) => tourOf(s, ask, c, ship)), alone, refused: refusals(refused, ask), ...(longer ? { longer } : {}) });
   }
 
-  function next(m: Extract<ToPlanner, { type: 'moon-next' }>): void {
+  async function next(m: Extract<ToPlanner, { type: 'moon-next' }>): Promise<void> {
     const t0 = host.now();
     const done = (a: Partial<MoonNextAnswer> & { message: string }) => host.post({ type: 'moon-next', id: m.id, ms: host.now() - t0, ok: false, options: [], ...a });
     const ask = m.tour ? m.ask : arriving(m.plan, m.ask);
@@ -259,10 +258,12 @@ export function moonJobs(ephem: Ephemeris, host: MoonHost, memory: MoonMemory) {
     // A step further for those that sort first: where all that can follow leads nowhere, the pass does not either.
     const wanted = (a: Arrival) => ask.goal.kind === 'moon' && ask.goal.moon === s.moons[a.moon].id;
     for (const q of ranked.filter((z) => !z.deadEnd).slice(0, AHEAD)) {
-      if (host.now() - t0 > SPENT) break;
+      await host.pause();
       const a = arrivalAt(q.tour.capture);
       const then = new TourSearch(ephem, s, { goal: { kind: 'capture' }, price, each: SEARCHED, latest: Math.min(ask.t + input.longest, a.t + 2 * SOON), highest, beam: 1 }, a.t);
-      if (wanted(a) || then.onward(a).some((l) => { const b = { moon: l.to, t: l.t1, v: l.v1 }; return wanted(b) || then.goesOn(b); })) continue;
+      // (Up to the first that goes on: all of them would take seconds.)
+      const leads = () => { for (const l of then.legsOn(a)) { const b = { moon: l.to, t: l.t1, v: l.v1 }; if (wanted(b) || then.goesOn(b)) return true; } return false; };
+      if (wanted(a) || leads()) continue;
       q.deadEnd = true;
       q.order += 2 * NEVER;
     }

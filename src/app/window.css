@@ -82,6 +82,8 @@ input.ui-range.fw-opacity { width: 36px; margin-inline: 2px; }
 .ui-btn.primary:enabled:hover { background: rgba(255, 255, 255, 0.28); border-color: var(--text); }
 .ui-btn.primary:enabled:active { background: var(--surface-2); }
 .ui-btn.small { min-height: 22px; padding: 1px 8px; font-size: var(--fs-small); }
+/* In a row with hardly any room to spare. */
+.ui-btn.small.tight { min-width: 22px; padding: 1px 5px; }
 .fw-bar .ui-btn.small { flex: none; padding: 1px 6px; }
 .ui-btn.icon { flex: none; min-width: 26px; min-height: 26px; padding: 0; color: var(--text-2); background: none; border-color: transparent; }
 .ui-btn.icon:hover { color: var(--text); background: var(--surface-2); }

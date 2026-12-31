@@ -48,7 +48,7 @@ export interface DateSearch {
   until?: number;
   /** Come as close as possible to these speeds, before being cheap. */
   aim?: LegAim | null;
-  /** A chain to begin from as well (its dates and legs): the answer is never worse. Not used when it ends after `until`. */
+  /** A chain to begin from as well (its dates and legs): the answer is never worse. Not used when it ends after `until` or `range`. */
   seed?: { times: readonly number[]; legs: readonly LegSpec[] };
   /** Try other crank angles of resonant returns than those set. */
   cranks?: boolean;
@@ -219,7 +219,8 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   const all: { ways: Ways; from: Int32Array; dep: number[]; arr: number[]; angles: number[][] }[] = [];
   let dep = grid(search.from, search.to, step[0]);
   if (!dep.length) dep = [(search.from + search.to) / 2];
-  const latest = Math.min(search.range.to, search.until ?? Infinity);
+  // (The end itself is where the next chunk of planet positions begins, which there may not be.)
+  const latest = Math.min(search.range.to - 1, search.until ?? Infinity);
   let evaluations = 0;
   segments.forEach(({ at: i, returns }, k) => {
     const spec = legs[i];
@@ -452,7 +453,8 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     }
   }
   // (The chain begun with is one more place to start from, with the crank angles it has.)
-  const seed = search.seed && search.seed.times[n - 1] <= (search.until ?? Infinity) ? { times: [...search.seed.times], legs: search.seed.legs.map((l) => ({ ...l })) } : null;
+  // (Not one that ends after the planet positions do: it cannot be worked out.)
+  const seed = search.seed && search.seed.times[n - 1] <= latest ? { times: [...search.seed.times], legs: search.seed.legs.map((l) => ({ ...l })) } : null;
   if (seed) starts.push({ x: free.map((i) => (i < 0 ? seed.times[0] / tick : legs[i].resonance ? 10 * (seed.legs[i].crank ?? 0) : (seed.times[i + 1] - seed.times[i]) / tick)), legs: seed.legs, c: Infinity });
   const polish = (s: Start, size: number, most: number): Start => {
     const at = (x: readonly number[]) => {
@@ -482,7 +484,11 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   const score = (a: DateSearchResult) => (a.flyable ? 0 : 1e9) + cost(a.result);
   const best = found.filter((s) => Number.isFinite(s.c)).map((s) => answer(build(s.x, s.legs)));
   if (seed) best.push(answer(seed));
-  if (!best.length) best.push(answer(build(free.map((_, q) => (q === 0 ? (search.from + search.to) / 2 / tick : (bounds[q][0] + bounds[q][1]) / 2)), legs)));
+  if (!best.length) {
+    const middle = build(free.map((_, q) => (q === 0 ? (search.from + search.to) / 2 / tick : (bounds[q][0] + bounds[q][1]) / 2)), legs);
+    // (In the middle of what was looked at, or where that is after the planet positions end, as early as can be.)
+    best.push(answer(middle.times[n - 1] <= latest ? middle : build(free.map((i, q) => (i >= 0 && legs[i].resonance ? 10 * (legs[i].crank ?? 0) : bounds[q][0])), legs)));
+  }
   return { ...best.reduce((a, b) => (score(b) < score(a) ? b : a)), evaluations };
 }
 

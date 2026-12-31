@@ -4,6 +4,7 @@
  * On it the orbits the tour goes through, joined in order and in the color of the moon that turned the ship; what the pass
  * looked at could have done; and the goal. Pointing says what an orbit is, a click on one of the tour's looks at that pass, and one on a pass that can come next takes it.
  */
+import type { PlotAxes } from './porkchop-plot';
 import { el } from './dom';
 import { bodyColor } from './flyby-view';
 import type { MoonGoalAsked, MoonNext, MoonStop } from './moon-types';
@@ -22,7 +23,7 @@ export interface TourOnMap {
   /** The passes that can come next, the best first, and the one looked at. */
   next?: readonly MoonNext[];
   aimed?: number | null;
-  /** Why there is nothing to click, or no tour: said under the map, as the list is hidden while that is enlarged. */
+  /** Why there is nothing to click, or no tour: said under the map too, as the list is out of view while that is enlarged. */
   say?: string;
   /** What comes next is still being worked out: this is said of it. */
   wait?: string;
@@ -130,7 +131,7 @@ export class MoonMap {
         if (i >= 0) this.next.aim(i);
       },
       enlarge,
-    }, { head: this.title });
+    }, { head: [this.title] });
     this.root = this.map.root;
   }
 
@@ -140,6 +141,10 @@ export class MoonMap {
     this.title.textContent = `Orbits about ${view.about}`;
     this.map.wait(d.wait ?? '');
     this.map.update(tourSystem(view), tourLayers(view, d));
+  }
+
+  get axes(): PlotAxes {
+    return this.map.axes;
   }
 
   /** Back to the size it has beside the rest. */

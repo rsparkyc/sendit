@@ -3,7 +3,7 @@
  * by one, put in the plan as burns, and what the scoring replay makes of them. The planning math by itself, about a made-up
  * planet, is in test/planning-moon-capture.test.ts.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CoreEngine } from './core-engine';
 import { loadTestCore } from './core-test-module';
 import { WORLD_FINGERPRINT, type MissionPlan } from './mission-layer';
@@ -71,6 +71,24 @@ describe.skipIf(!engine)('a tour of moons picked by hand and flown', () => {
     expect(options[0].t).toBeGreaterThan(pick.t);
     expect(options[0].tour.stops.map((z) => z.body).slice(0, 2)).toEqual(['jupiter', pick.body]);
   });
+
+  it('marks the passes that lead only to dead ends, on a computer however slow', async () => {
+    const short = { ...read, longest: 300 };
+    const after = async (tour: MoonNext['tour'] | null) => {
+      await run.moonNext({ type: 'moon-next', id: 6, plan: null, ask: short, tour: tour?.capture ?? null });
+      return (answer('moon-next') as MoonNextAnswer).options;
+    };
+    const { tour } = (await after(null)).find((q) => !q.deadEnd)!;
+    const usual = await after(tour);
+    // (Each look at the clock finds a minute gone.)
+    let t = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (t += 60_000));
+    try {
+      expect(await after(tour)).toEqual(usual);
+    } finally {
+      clock.mockRestore();
+    }
+  }, 30_000);
 
   it('flies them: the replay passes the moons picked, when and as high as the result says', async () => {
     await run.moonNext({ type: 'moon-next', id: 4, plan: null, ask: read, tour: pick.tour.capture });
