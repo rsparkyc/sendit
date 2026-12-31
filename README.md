@@ -756,12 +756,13 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - The tab opens with Earth, Venus, Earth on the first dates after the mission's start on which that can be flown
     (`opening-chain.ts`: five launch windows that come back every 8 years less 2.4 days; looked at over 1950 to 2100, every one can be flown).
   - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and Tisserand Graph.
-    "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls.
+    "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls,
+    and it scrolls away with the rest of the tab, which is under it: the stops, the plots and the results.
   - The Tisserand Graph tab, over the pinned map (`PassMap` in `pass-map.ts`, math in `src/planning/tisserand.ts`)
     puts a map of orbits in its place: closest to the Sun across, farthest up. Every planet from Mercury to Pluto has its
     lines there, in its color: all orbits on one line meet that planet at the same v∞, the number on it. The planets of the chain, and those the pass can
     reach, are clear, the others faint. The axes go by orbital speed (−1/√r), so that the inner planets get two thirds of the map and Pluto is still on it,
-    and they never change. "Enlarge" gives the map the room of the results and the plots, and twice as many lines.
+    and they never change. "Enlarge" makes the map as large as the tab, with twice as many lines; the results and the plots are then a scroll down.
     The legs are points, from their real solutions. The thick line is every orbit the flyby looked at can leave on, as a pass keeps v∞: from the
     planet's real position and velocity then, so a leg flown and a return are exactly on it (`test/planning-tisserand.test.ts`); as far as one
     pass at the lowest safe altitude turns, and thin beyond. White dots are returns to that planet; a click adds the pass and its resonant leg.

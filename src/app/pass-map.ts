@@ -4,7 +4,7 @@
  *
  * The Tisserand Graph in the Flyby chain tab: every planet's lines of constant v∞ on one map of orbits (pass-map-view.ts draws it), and
  * which orbits the next pass of a planet can give. It takes the top-down map's place while it is wanted, so it is in view while a plot's dot is
- * dragged and costs nobody else any room; "Enlarge" gives it the results' and the plots' room too.
+ * dragged and costs nobody else any room; "Enlarge" makes it as large as the tab, and the rest is under it, a scroll away.
  *
  * Pointing anywhere says what the orbit there is and how fast it meets each planet. A click on a return or a planet of the
  * pass's line adds that stop to the chain. A click anywhere else chooses the orbit, and the row below offers the legs it can be:

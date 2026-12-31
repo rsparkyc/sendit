@@ -195,6 +195,8 @@ interface Panel {
 export class ChainEditor {
   readonly root: HTMLElement;
   private readonly results: ChainResults;
+  /** What the results stand before where they are not beside the map. */
+  private after!: Element;
   /** What stays over the part that scrolls: the map, and beside it, in a wide window, the results. */
   private readonly strip = el('div', { className: 'pl-strip' });
   /** The tabs of the three views in one place. */
@@ -202,6 +204,12 @@ export class ChainEditor {
   private readonly map = new ChainMap();
   /** The Tisserand Graph is enlarged: it stays so while another view, which never is, is looked at. */
   private enlarged = false;
+  /** There is room for the results beside the map. */
+  private roomy = false;
+  /** Where the part under the map was scrolled to when that was enlarged. */
+  private under = 0;
+  /** Where the map enlarged and all under it was last scrolled to. */
+  private scrolled = 0;
   private readonly where: PassMap;
   private readonly routes: RouteList;
   /** The flybys' close-ups, by stop (0-based), and where leg 1 starts: the launch. */
@@ -310,7 +318,7 @@ export class ChainEditor {
       plan: (leg, orbit) => this.planLeg(leg, orbit),
       enlarge: (on) => {
         this.enlarged = on;
-        this.strip.classList.toggle('big', on);
+        this.enlarge(on);
         this.draw();
       },
     });
@@ -434,26 +442,53 @@ export class ChainEditor {
     this.strip.append(el('div', { className: 'pl-views' }, this.views.root, this.map.root, this.routes.root, this.where.root));
     this.views.show('map');
     main.append(this.strip, body);
-    const after = this.results.root.nextElementSibling!;
+    main.addEventListener('scroll', () => { if (this.visible) this.scrolled = main.scrollTop; }, { passive: true });
+    this.after = this.results.root.nextElementSibling!;
     new ResizeObserver(([e]) => {
       const { width, height } = e.contentRect;
       // (0: another tab is shown.)
-      if (width > 0) this.arrange(width >= BESIDE_W && height > BESIDE_H, after);
+      if (width === 0) return;
+      this.roomy = width >= BESIDE_W && height > BESIDE_H;
+      this.arrange();
     }).observe(this.root);
     this.useBtn.disabled = true;
   }
 
-  /** The results beside the map, or at the end of what scrolls: one element, moved, with its scroll position and focus. */
-  private arrange(beside: boolean, after: Element): void {
+  /**
+   * The results beside the map, or at the end of what scrolls (in a narrow window, or with the map enlarged): one element,
+   * moved, with its scroll position and focus.
+   */
+  private arrange(): void {
     const { root } = this.results;
+    const beside = this.roomy && !this.strip.classList.contains('big');
     if (beside === (root.parentElement === this.strip)) return;
     const focus = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const top = root.scrollTop;
     this.root.classList.toggle('beside', beside);
     if (beside) this.strip.append(root);
-    else after.before(root);
+    else this.after.before(root);
     root.scrollTop = top;
     focus?.focus({ preventScroll: true });
+  }
+
+  /**
+   * The Tisserand Graph as large as the tab, or in its usual place. Large, it scrolls away with all the rest under it
+   * (planner.css), from its top; then the rest is back where it was scrolled to.
+   */
+  private enlarge(on: boolean): void {
+    if (on === this.strip.classList.contains('big')) return;
+    const body = this.legsBox.parentElement!;
+    if (on) this.under = body.scrollTop;
+    this.strip.classList.toggle('big', on);
+    this.arrange();
+    body.parentElement!.scrollTop = 0;
+    body.scrollTop = on ? 0 : this.under;
+  }
+
+  /** What scrolls the legs: the part under the map, or the map with it (enlarged, or in a very low window). */
+  private get scroller(): HTMLElement | null {
+    const body = this.legsBox.parentElement;
+    return body && getComputedStyle(body).overflowY === 'visible' ? body.parentElement : body;
   }
 
   // -- Sequence -------------------------------------------------------------------
@@ -768,7 +803,7 @@ export class ChainEditor {
   /** What is in the map's place now: the top-down map, suggested routes, or where the next pass can go. */
   private inPlace(what: InPlace): void {
     this.strip.classList.toggle('where', what !== 'map');
-    this.strip.classList.toggle('big', what === 'where' && this.enlarged);
+    this.enlarge(what === 'where' && this.enlarged);
     this.draw();
   }
 
@@ -935,7 +970,7 @@ export class ChainEditor {
   private renderStops(): void {
     const n = this.stops.length;
     // (Safari lets go of the scroll position while the legs are replaced.)
-    const scroll = this.legsBox.parentElement;
+    const scroll = this.scroller;
     const top = scroll?.scrollTop ?? 0;
     this.dates = [];
     this.grips = [];
@@ -1340,6 +1375,8 @@ export class ChainEditor {
   /** The tab is shown: hold the ephemeris the plots need and draw them. */
   show(): void {
     this.visible = true;
+    // (Chromium comes back from another tab up to some lines off, with what is above laid out anew.)
+    if (this.strip.classList.contains('big')) this.strip.parentElement!.scrollTop = this.scrolled;
     this.reopen();
     // A first result for the starting chain, unless that would cancel a job started in another tab.
     if (!this.last && !this.host.plannerBusy()) this.request();
@@ -1591,7 +1628,7 @@ export class ChainEditor {
   /** Puts it back there: when a row above grows by a line, Safari loses the scroll position by whole screens. */
   private steady(at: number | null): void {
     const now = this.heldAt();
-    if (at !== null && now !== null && Math.abs(now - at) >= 1) this.legsBox.parentElement!.scrollTop += now - at;
+    if (at !== null && now !== null && Math.abs(now - at) >= 1) this.scroller!.scrollTop += now - at;
   }
 
   /**
