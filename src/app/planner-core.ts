@@ -1292,7 +1292,7 @@ async function moonJob(id: number, run: (jobs: ReturnType<typeof moonJobs>) => P
   }
 }
 const moonSearch = (m: Extract<ToPlanner, { type: 'moon-search' }>) => moonJob(m.id, (j) => j.search(m));
-const moonNext = (m: Extract<ToPlanner, { type: 'moon-next' }>) => moonJob(m.id, async (j) => j.next(m));
+const moonNext = (m: Extract<ToPlanner, { type: 'moon-next' }>) => moonJob(m.id, (j) => j.next(m));
 const moonFly = (m: Extract<ToPlanner, { type: 'moon-fly' }>) => moonJob(m.id, (j) => j.fly(m));
 
   return { moonSearch, moonNext, moonFly, addChunks, porkchop, departure, correct, correction, leg, split, chain, capture, setTracking, aborts };
