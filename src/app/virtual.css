@@ -52,3 +52,5 @@
 /* (The ship, nearly standing still over the ground: the color of the flight ahead, palette.ts MAP.coast.) */
 .label.over-ground .text { color: color-mix(in srgb, #ff4fd8 60%, #fff); }
 .label.vcraft .text { color: color-mix(in srgb, var(--vo) 60%, #fff); }
+
+/* temporary: proves that the Rust jobs are skipped */
