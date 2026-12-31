@@ -12,7 +12,7 @@
 import { bestEstimate } from './ahead';
 import { metersPerSecond, readout, span, type ReadoutSource } from './readouts';
 import { timeEl } from './time-el';
-import { el, section, setText } from './dom';
+import { button, el, section, setText } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { latLon, osculating, planeBasis, type OrbitState } from './orbit-elements';
 import { BODIES, bodyIndex } from './physics';
@@ -107,8 +107,7 @@ export class OrbitPanel {
     this.pin.append(el('option', { value: '', textContent: 'Auto (dominant body)' }));
     for (const b of BODIES) this.pin.append(el('option', { value: b.id, textContent: b.name }));
     this.pin.onchange = () => { this.pinned = this.pin.value; this.schedule(); };
-    const det = el('button', { className: 'btn small os-more', type: 'button', textContent: 'Details', title: 'Open the full Orbit readout' });
-    det.onclick = () => this.onDetails();
+    const det = button('Details', () => this.onDetails(), 'small os-more', { title: 'Open the full Orbit readout' });
     this.strip.append(el('span', { className: 'os-label', textContent: 'At cursor' }), this.stripText, det);
     this.root = section('Orbit', 'orbit', el('div', { className: 'row wrap' }, this.titleEl, this.pin), this.grid, this.note);
     store.subscribe((s, p) => { if (s.t !== p.t || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt) this.schedule(); });

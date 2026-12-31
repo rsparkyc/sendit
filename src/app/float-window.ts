@@ -15,7 +15,7 @@
  * A window that fits (`state.fit`) is as tall as its content, up to `state.h`
  * and the viewport, until the player drags its lower edge.
  */
-import { el } from './dom';
+import { el, slider } from './dom';
 import { onTap } from './tap';
 import { DEFAULT_OPACITY, EDGE, FLOAT_MIN, OPACITY_MIN, clampRect, type FloatState, type MinSize, type Rect } from './float-geom';
 
@@ -44,7 +44,7 @@ export class FloatWindow {
     const titleId = `fw-title-${key}`;
     const grip = el('button', { className: 'ui-btn icon fw-move', type: 'button', textContent: '⠿', title: 'Drag the title bar to move; arrow keys move (Shift: faster)' });
     grip.setAttribute('aria-label', `Move the ${label} window (arrow keys)`);
-    this.opacityIn = el('input', { className: 'fw-opacity', type: 'range', min: String(OPACITY_MIN * 100), max: '100', step: '5', title: 'Background opacity' });
+    this.opacityIn = slider({ className: 'small fw-opacity', min: String(OPACITY_MIN * 100), max: '100', step: '5', title: 'Background opacity' });
     this.opacityIn.setAttribute('aria-label', `${label} window background opacity`);
     this.collapseBtn = el('button', { className: 'ui-btn icon fw-collapse', type: 'button' });
     const close = el('button', { className: 'ui-btn icon fw-close', type: 'button', textContent: '✕', title: 'Close (Esc)' });

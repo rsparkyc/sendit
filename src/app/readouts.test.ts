@@ -46,6 +46,7 @@ describe('the choice', () => {
     expect(ids('apoapsis')).toEqual(['ap', 'toapo']);
     expect(ids('vehicle left')).toEqual(['dvleft', 'propleft']);
     expect(ids('delta-v left')).toEqual(['dvleft']);
+    expect(readout('dvleft').name).toBe('Δv left at end'); // (the burn's own “Δv left” is another number: nodes.ts dvLeft)
     expect(ids('zzz')).toEqual([]);
   });
 });

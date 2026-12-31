@@ -6,13 +6,11 @@
  * Unlike the browser's boxes these do not stop the page, so the flight's clock is held while one is open
  * (asking(), main.ts): a flight must not run into a burn behind a question about its plan.
  */
-import { el, modalBehavior } from './dom';
+import { button, el, modalBehavior } from './dom';
 
 let current: HTMLDialogElement | null = null;
 /** Is a question open? */
 export const asking = (): boolean => current !== null;
-
-const button = (text: string, primary = false) => el('button', { className: `ui-btn${primary ? ' primary' : ''}`, type: 'button', textContent: text });
 
 /** Show a modal on top of whatever is open; resolves with what it was closed with ('' unless a button said otherwise). */
 function openModal(title: string, content: Node[], actions: HTMLElement[], focus: HTMLElement, opener: HTMLElement | null): { root: HTMLDialogElement; closed: Promise<string> } {
@@ -52,13 +50,11 @@ export interface Question {
 /** Ask before something is lost. The page runs on meanwhile: read what may have changed after the await. */
 export async function ask(q: Question): Promise<boolean> {
   if (current) return false;
-  const no = button('Cancel'), yes = button(q.action, true);
+  const no = button('Cancel', () => root.close()), yes = button(q.action, () => root.close('yes'), 'primary');
   const text = el('p', { id: 'ask-text', textContent: q.text });
   const { root, closed } = openModal(q.title, [text], [no, yes], yes, q.opener ?? null);
   root.setAttribute('role', 'alertdialog');
   root.setAttribute('aria-describedby', 'ask-text');
-  no.onclick = () => root.close();
-  yes.onclick = () => root.close('yes');
   return (await closed) === 'yes';
 }
 
@@ -67,11 +63,10 @@ export async function showShareLink(url: string, opener?: HTMLElement): Promise<
   if (current) return;
   const field = el('input', { className: 'ui-input', type: 'text', readOnly: true, value: url, ariaLabel: 'Share link', spellcheck: false });
   const note = el('p', { className: 'ask-note', role: 'status', textContent: 'The browser did not let the app copy it.' });
-  const close = button('Close'), copy = button('Copy', true);
+  const close = button('Close', () => root.close()), copy = button('Copy', () => void copyLink(), 'primary');
   const { root, closed } = openModal('Share link', [field, note], [close, copy], field, opener ?? null);
   field.select();
-  close.onclick = () => root.close();
-  copy.onclick = async () => {
+  const copyLink = async () => {
     field.focus();
     field.select();
     let ok = true;

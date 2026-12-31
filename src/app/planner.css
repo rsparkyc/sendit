@@ -21,9 +21,7 @@
 .pl-status:empty, .pl-chain-status:empty { display: none; }
 .pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-2); }
-.pl-days .ui-step-label { flex-basis: 72px; }
-.pl-days > .ui-duration > .ui-step-label { flex-basis: 80px; }
-.pl-days { display: grid; grid-template-columns: minmax(0, 340px); gap: 2px; }
+.pl-days { --label-w: 90px; max-width: 350px; row-gap: 2px; }
 .pl-field { display: grid; gap: 2px; font-size: var(--fs-small); color: var(--text-2); }
 .pl-root .ui-fold > :not(summary) { margin-bottom: var(--sp-2); }
 
@@ -117,6 +115,7 @@
 .pl-stop-date .ui-time-box > .ui-input { flex: 1 0 auto; width: calc(11ch + 2 * var(--sp-1)); }
 /* "1 day", where there is room for all of it: otherwise it wraps to a second line, which is not shown. */
 .pl-stop .ui-step-amount { flex: 0 1 42px; min-width: 0; height: 1.4em; line-height: 1.4; display: flex; flex-wrap: wrap; justify-content: center; overflow: hidden; }
+.pl-stop .ui-step-amount::after { content: none; }
 .pl-stop .ui-step-amount::before { content: ''; flex: 0 0 1px; height: 100%; }
 .pl-stop .pl-rm { order: 1; min-height: 24px; padding: 0; background: none; border-color: transparent; color: var(--text-2); }
 .pl-stop .ui-input { padding-inline: var(--sp-1); }
@@ -160,9 +159,7 @@
 .pl-chips > .pl-chips { flex: 1 1 260px; }
 .pl-chip { min-height: 22px; padding: 1px 7px; font-size: var(--fs-small); border-radius: 11px; }
 .pl-choice { flex: 1 1 auto; }
-.pl-budget-out { min-width: 5.5em; font-variant-numeric: tabular-nums; color: var(--text); }
-.pl-slider-row { display: flex; gap: var(--sp-2); align-items: center; }
-.pl-range { flex: 1; min-height: 20px; padding: 0; background: none; border: 0; accent-color: var(--text-2); touch-action: none; }
+.pl-budget-out { min-width: 5.5em; }
 /* (One line of one height, whatever it says: it changes while a dot is dragged.) */
 .pl-chain-sum { height: calc(var(--fs-strong) * 1.6); line-height: calc(var(--fs-strong) * 1.6); font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-chain-sum b { line-height: 1; font-size: var(--fs-strong); font-weight: 600; color: var(--text); }
@@ -199,7 +196,7 @@
 /* A resonant leg's choices are long sentences: one per line. */
 .pl-legplot-card[data-kind="resonant"] .pl-leg-controls select { flex-basis: 100%; }
 .pl-crank-row { min-width: 12rem; flex: 1 1 100%; }
-.pl-crank-out { min-width: 6.5em; font-variant-numeric: tabular-nums; }
+.pl-crank-out { min-width: 6.5em; }
 .pl-flyby-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px var(--sp-2); align-content: start; }
 .pl-flyby-card > .pl-card-title > span { white-space: nowrap; }
 .pl-pass-name { display: none; font-weight: 600; }

@@ -62,7 +62,7 @@ import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
 import { autoPaths, resolvePaths } from './orbit-lines';
-import { formatMet, el } from './dom';
+import { button, el, formatMet } from './dom';
 import { setBurnCountdown } from './burn-countdown';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { Labels, type LabelItem } from './labels';
@@ -337,10 +337,8 @@ function labelPick(key: string): void {
     const i = Number(key.slice(3)), s = store.get(), p = passPairs(s)[i];
     if (!p) return;
     store.set({ selectedPass: i });
-    const go = el('button', { className: 'btn tp-correct', type: 'button', textContent: 'Correct course for this pass…' });
-    go.onclick = () => { hideTapPop(); planner.correctPass(i); };
-    const look = el('button', { className: 'btn', type: 'button', textContent: 'Look at this time', title: 'Move the time cursor to the planned time of this pass: the planned ship is here then, and yours where it is at that moment' });
-    look.onclick = () => { hideTapPop(); lookAt(p.planned.t); };
+    const go = button('Correct course for this pass…', () => { hideTapPop(); planner.correctPass(i); }, 'tp-correct');
+    const look = button('Look at this time', () => { hideTapPop(); lookAt(p.planned.t); }, '', { title: 'Move the time cursor to the planned time of this pass: the planned ship is here then, and yours where it is at that moment' });
     const table = passTable(s, i);
     showTapPop(null, at.x, at.y, explainPass(p), [...(table ? [table] : []), look, ...(p.planned.t > nowT(s) && !p.off?.onPlan ? [go] : [])], `${passBody(p.planned.body)} pass`);
     return;
@@ -350,8 +348,7 @@ function labelPick(key: string): void {
     if (!q) return;
     if (kind === 'planned' && q.pair !== null) return labelPick(`pp:${q.pair}`);
     const t = kind === 'planned' ? q.planned : q.now;
-    const look = el('button', { className: 'btn', type: 'button', textContent: 'Look at this time', title: 'Move the time cursor to the ship’s closest approach' });
-    look.onclick = () => { hideTapPop(); if (t !== null) lookAt(t); };
+    const look = button('Look at this time', () => { hideTapPop(); if (t !== null) lookAt(t); }, '', { title: 'Move the time cursor to the ship’s closest approach' });
     showTapPop(null, at.x, at.y, explainShadow(kind as 'now' | 'both', BODIES[q.body].name, q.late), [look], `${BODIES[q.body].name} pass`);
     return;
   }
@@ -388,7 +385,7 @@ function labelPick(key: string): void {
     store.set({ selectedEvent: i, t: ev.t, paused: true, loadingTarget: ev.t });
     const x = allListed.find((y) => y.index === i);
     // (A pass as high as planned has no ring of its own on the map: from here to when it was to be.)
-    const plan = x && pairOf(pairsShown(), x.ev), look = el('button', { className: 'btn', type: 'button', textContent: 'Look at its planned time', title: 'Move the time cursor to when this pass was planned: the planned ship is here then, and yours where it is at that moment' });
+    const plan = x && pairOf(pairsShown(), x.ev), look = button('Look at its planned time', null, '', { title: 'Move the time cursor to when this pass was planned: the planned ship is here then, and yours where it is at that moment' });
     if (plan) look.onclick = () => { hideTapPop(); lookAt(plan.planned.t); };
     if (x) showTapPop(null, at.x, at.y, eventExplain(x, bodyName), [...(plan ? [look] : []), ...lockButtons(key)]);
   } else store.set({ focus: Number(key) });
@@ -867,10 +864,10 @@ layout.addWindow('mission', 'Mission', missionPanel.root, {
   fit: true, side: 'right', tools: [missionPanel.resetBtn],
 });
 store.subscribe((s, p) => { if (s.missionId !== p.missionId) layout.arrange(); });
-layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 370, h: 760 }, fit: true });
+layout.addWindow('launch', 'Launch', startPanel.root, { size: { w: 398, h: 760 }, fit: true });
 layout.addWindow('vehicle', 'Vehicle', page(new VehiclePanel(ui).root, panelFold('vehicle-craft', new CraftPanel(ui).root, true)), { size: { w: 360, h: 760 }, fit: true });
 nodesPanel.onTourFold = () => { markersDirty = true; };
-layout.addWindow('burn', 'Burns', nodesPanel.root, { size: { w: 388, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
+layout.addWindow('burn', 'Burns', nodesPanel.root, { size: { w: 420, h: 2000 }, min: { w: 300, h: 140 }, fit: true });
 layout.addWindow('readouts', 'My readouts', readouts.root, { size: { w: 280, h: 560 }, fit: true, side: 'right', tools: [readouts.chooseBtn], opened: () => readouts.opened() });
 readouts.onResize = () => layout.arrange(); // (the windows below make room)
 layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, fit: true, side: 'right' });
@@ -1448,23 +1445,21 @@ function showTapPop(t: number | null, x: number, y: number, text?: string, extra
     const past = t < nowMet(store.get()) - 0.06;
     if (past) {
       kids.push(el('div', { className: 'tp-text', textContent: 'Already flown: a burn can only be planned ahead of now.' }));
-      const rw = el('button', { className: 'btn tp-rewind', type: 'button', textContent: 'Rewind to here', title: REWIND_HINT });
-      rw.onclick = () => {
+      const rw = button('Rewind to here', () => {
         hideTapPop();
         rewindTo(t);
-      };
+      }, 'tp-rewind', { title: REWIND_HINT });
       if (!isHistorical(store.get().missionId)) kids.push(rw);
     }
-    const add = el('button', { className: 'btn primary tp-add', type: 'button', ariaLabel: 'Add node here' });
+    const add = button('', () => {
+      const p = tapPick;
+      hideTapPop();
+      if (p) addNodeAt(p.t);
+    }, 'primary tp-add', { ariaLabel: 'Add node here' });
     add.append(el('span', { textContent: 'Add node here' }));
     const kbd = el('kbd', { className: 'tp-kbd', textContent: 'N' });
     kbd.setAttribute('aria-hidden', 'true');
     add.append(kbd);
-    add.onclick = () => {
-      const p = tapPick;
-      hideTapPop();
-      if (p) addNodeAt(p.t);
-    };
     if (!past) kids.push(add);
   }
   kids.push(...extra);
@@ -3455,11 +3450,10 @@ function bodyMenu(i: number): void {
   const d = bodyDisc(i);
   if (!d) return;
   const { id, name } = BODIES[i], on = viewSettings.target === id;
-  const b = el('button', { className: 'btn tp-target', type: 'button', textContent: on ? 'Clear target' : 'Set as target', title: on ? '' : `Compare your orbit with ${name}'s: the Target window has the numbers` });
-  b.onclick = () => {
+  const b = button(on ? 'Clear target' : 'Set as target', () => {
     hideTapPop();
     setTarget(on ? '' : id);
-  };
+  }, 'tp-target', { title: on ? '' : `Compare your orbit with ${name}'s: the Target window has the numbers` });
   popKey = null;
   showTapPop(null, d.x, d.y - (d.r < 200 ? d.r : 0), undefined, [b], name); // (above its disc, unless that fills the map)
 }
@@ -3468,11 +3462,7 @@ function virtualMenu(): void {
   const c = virtual.craft();
   if (!c) return;
   const rc = canvas.getBoundingClientRect();
-  const act = (text: string, f: () => void) => {
-    const b = el('button', { className: 'btn tp-target', type: 'button', textContent: text });
-    b.onclick = () => { hideTapPop(); f(); };
-    return b;
-  };
+  const act = (text: string, f: () => void) => button(text, () => { hideTapPop(); f(); }, 'tp-target');
   popKey = null;
   showTapPop(null, c.x + rc.left, c.y + rc.top, undefined, [act(c.kind === 'carrier' ? 'Shape the ships\' orbit' : 'Shape its orbit', () => virtual.edit(true)), act('Clear target', () => setTarget(''))], c.kind === 'carrier' ? 'Phasing orbit' : c.slot ? `Slot ${c.slot}` : 'Virtual craft');
 }
@@ -3497,10 +3487,8 @@ function toggleLock(key: string): void {
 /** The popup's lock buttons for a marker. */
 function lockButtons(key: string): HTMLElement[] {
   popKey = key;
-  const b = el('button', { className: 'btn tp-lock', type: 'button', textContent: lockedAs(key) ? 'Unlock label' : 'Lock label', title: 'A locked label stays where it is on the screen and points at the spot (right-click a marker, or L)' });
-  b.onclick = () => toggleLock(key);
-  const all = el('button', { className: 'btn tp-unlock-all', type: 'button', textContent: 'Unlock all' });
-  all.onclick = unlockAll;
+  const b = button(lockedAs(key) ? 'Unlock label' : 'Lock label', () => toggleLock(key), 'tp-lock', { title: 'A locked label stays where it is on the screen and points at the spot (right-click a marker, or L)' });
+  const all = button('Unlock all', unlockAll, 'tp-unlock-all');
   return [el('div', { className: 'tp-locks' }, b, ...(locks.length ? [all] : []))];
 }
 
