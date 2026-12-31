@@ -1,15 +1,20 @@
 /**
  * The optional glow that travels along the drawn orbit lines ("Animate orbits", Map window). Display only.
  *
- * Each line gets one sweep of a soft comet in the direction of motion, then a pause, then the next sweep. The
- * sweep lasts the real orbital period, compressed: LEO 1.5 s, the Moon 3.7 s, Earth 5.5 s, Neptune 12 s, so
- * farther orbits are always slower and none is imperceptible. Within a sweep the glow moves evenly in orbital
- * TIME (quick through periapsis, slow at apoapsis), so it follows the samples' times along the line and never
- * assumes that the line closes, which it does not in most plotting frames.
+ * A head with a crisp front runs along each line in the direction of motion, and what it has passed fades slowly.
+ *  - A body's orbit: one sweep from the body around, the tail a quarter of a lap, then a pause. A sweep lasts the real
+ *    orbital period, compressed: LEO 1.5 s, the Moon 3.7 s, Earth 5.5 s, Neptune 12 s, so farther orbits are always slower.
+ *  - The trajectory: one head runs the whole flight, 0.3 s per low orbit, with a tail over the 10 orbits behind it, so
+ *    that the lit bundle moves with the precession; a transfer is swept at a body orbit's pace. On a flight longer than
+ *    100 low orbits' time (30 s) another head follows at that distance, so a pass never takes longer than that.
+ * Within an orbit the glow moves evenly in orbital TIME (quick through periapsis, slow at apoapsis): it follows the
+ * samples' times along the line and never assumes that the line closes, which it does not in most plotting frames.
  *
- * Every vertex carries (phase in laps, sweep seconds, weight), computed in float64 and handed to the GPU once
- * per path build; a frame of the animation only changes a uniform. The clock is wall time: warp, scrubbing and
- * path rebuilds do not move the glow. Pure apart from patching a material's shader.
+ * Every vertex carries (arrival: s into the pass at which the head gets there, pace: s per orbit, tail: s it takes to
+ * fade), computed in float64 and handed to the GPU once per path build; a frame of the animation only changes a uniform.
+ * A vertex's numbers depend on the flight before it only, never on what comes after. The clock is wall time: warp,
+ * scrubbing and path rebuilds do not move the glow. While it runs the trajectory is drawn dimmer (GLOW_DIM), or a lit
+ * orbit would be lost among its neighbors. Pure apart from patching a material's shader.
  */
 import type { LineBasicMaterial } from 'three';
 import type { FramePath } from './paths';
@@ -21,18 +26,28 @@ export const GLOW_BASE_SWEEP = 1.5;
 export const GLOW_REF_PERIOD = 90 * 60;
 /** How strongly the period shows in the sweep time: 0 all alike, 1 true proportions. */
 export const GLOW_EXPONENT = 0.15;
-/** Seconds without any glow between one sweep's tail fading out and the next head appearing. */
+/** Seconds the head takes for one of the trajectory's orbits of GLOW_REF_PERIOD (others by the same exponent). */
+export const GLOW_ORBIT = 0.3;
+/** Length of the trajectory's tail, in orbits. */
+export const GLOW_SPAN = 10;
+/** Heads on one line are this many low orbits' time apart: the longest a pass takes. */
+export const GLOW_REPEAT = 100;
+/** Seconds without any glow between one pass's tail fading out and the next head appearing. */
 export const GLOW_PAUSE = 3;
-/** Length of the tail, as a share of the lap. */
-export const GLOW_TAIL = 0.18;
-/** Length of the soft front of the head, as a share of the lap. */
-export const GLOW_HEAD = 0.03;
-/** The glow eases in and out over this share of the lap at a sweep's two ends. */
+/** Length of the tail on a body's orbit, as a share of the lap. */
+export const GLOW_TAIL = 0.25;
+/** Length of the soft front, as a share of the lap. */
+export const GLOW_HEAD = 0.039;
+/** The glow eases in and out over this share of the lap where a pass starts and ends. */
 export const GLOW_EDGE = 0.06;
 /** At the head: the line's opacity rises by this factor (to 1 at most) and its color moves this far to white. */
 export const GLOW_OPACITY_GAIN = 0.9;
-export const GLOW_WHITEN = 0.35;
-/** Sweeps shorter than this (s) are drawn at about 60 fps, longer ones at about 30. */
+export const GLOW_WHITEN = 0.8;
+/** The trajectory's opacity is multiplied by this while the animation is on (its 0.9 becomes 0.4). */
+export const GLOW_DIM = 0.4 / 0.9;
+/** Opacity of the glow at its head on the faint revolutions, which it is drawn over (scene.ts). */
+export const GLOW_FAINT = 0.5;
+/** While a head moves faster than this (s per orbit), frames are drawn at about 60 fps, else at about 30. */
 export const GLOW_QUICK = 2.5;
 // ----------------------------------------------------------------------------
 
@@ -46,41 +61,59 @@ export function sweepSeconds(period: number): number {
   return GLOW_BASE_SWEEP * (period / GLOW_REF_PERIOD) ** GLOW_EXPONENT;
 }
 
-/** Seconds from the head appearing to the tail having faded out. */
-export function litSeconds(sweep: number): number {
-  return sweep * (1 + GLOW_HEAD + GLOW_TAIL);
+/** Seconds the trajectory's head takes for one orbit with this period (s). */
+export function orbitSeconds(period: number): number {
+  return GLOW_ORBIT * (period / GLOW_REF_PERIOD) ** GLOW_EXPONENT;
 }
-
-/** Seconds from one head appearing to the next. */
-export function cycleSeconds(sweep: number): number {
-  return litSeconds(sweep) + GLOW_PAUSE;
-}
+const REPEAT_SECONDS = GLOW_REPEAT * GLOW_ORBIT;
 
 const smooth = (x: number): number => {
   const c = Math.min(1, Math.max(0, x));
   return c * c * (3 - 2 * c);
 };
 
-/** Brightness 0..1 at lap phase u (0 start, 1 end), `elapsed` seconds into the cycle. The shader below is the same formula. */
-export function glowAt(u: number, elapsed: number, sweep: number): number {
-  const d = elapsed / sweep - GLOW_HEAD - u; // how far the head is past this point, laps
-  const body = d < 0 ? smooth(1 + d / GLOW_HEAD) : Math.max(0, 1 - d / GLOW_TAIL) ** 2;
-  return body * smooth(u / GLOW_EDGE) * smooth((1 - u) / GLOW_EDGE);
+/** Where a line's pass stands (the shader's uniform): s since it began, the arrival it began from, s between heads, and whether arrivals count modulo that. */
+export interface GlowClock { readonly elapsed: number; readonly start: number; readonly repeat: number; readonly wrap: boolean }
+
+/** Brightness 0..1 of a vertex's (arrival, pace, tail). The shader below is the same formula. */
+export function glowAt(arrival: number, pace: number, tail: number, c: GlowClock): number {
+  let a = arrival - c.start;
+  if (c.wrap) a -= c.repeat * Math.floor(a / c.repeat);
+  const front = GLOW_HEAD * pace, edge = GLOW_EDGE * pace;
+  const x = c.elapsed - a; // s since the front got here
+  const body = x < front ? smooth(x / front) : Math.max(0, 1 - (x - front) / tail) ** 2;
+  return body * smooth(a / edge) * smooth((c.repeat - a) / edge);
 }
 
-/** One drawn line's glow: 3 numbers per sample (phase in laps, sweep seconds, weight 0..1) and how to run it. */
+/** One drawn line's glow: 3 numbers per sample (arrival, pace, tail, all s) and how to run it. */
 export interface LineGlow {
   readonly data: Float32Array;
-  /** The longest sweep on the line, s: it sets the line's cycle. */
-  readonly sweep: number;
-  /** Phase counts modulo one lap (closed orbits, many revolutions); else the glow shows in laps 0..1 only. */
+  /** Seconds the head runs: a lap, the whole line, or the distance between heads on a longer one. */
+  readonly repeat: number;
+  /** Arrivals count modulo `repeat` (closed orbits, several heads); else what lies outside 0..repeat stays dark. */
   readonly wrap: boolean;
-  /** Where a sweep starts: the body's position at the time cursor, the line's first sample, or phase 0 as given. */
+  /** The line's quickest pace, s per orbit, and its longest front and tail together, s. */
+  readonly pace: number;
+  readonly fade: number;
+  /** Where a pass starts: the body's position at the time cursor, the line's first sample, or arrival 0 as given. */
   readonly from: 'cursor' | 'start' | 'zero';
-  /** Time of phase 0 and length of a lap, s: the sweep's start time becomes a phase with these. */
+  /** Time of arrival 0 (s), and s of the pass per s of time there: a start time becomes an arrival with these. */
   readonly t0: number;
-  readonly lap: number;
+  readonly rate: number;
 }
+
+/** Seconds from the head appearing to the tail having faded out. */
+export function litSeconds(g: Pick<LineGlow, 'repeat' | 'fade'>): number {
+  return g.repeat + g.fade;
+}
+
+/** Seconds from one pass's start to the next one's. */
+export function cycleSeconds(g: Pick<LineGlow, 'repeat' | 'fade'>): number {
+  return litSeconds(g) + GLOW_PAUSE;
+}
+
+/** A line of `total` s from end to end: one head, or several where that would take too long. */
+const passOf = (total: number): { repeat: number; wrap: boolean } => ({ repeat: Math.min(total, REPEAT_SECONDS), wrap: total > REPEAT_SECONDS });
 
 /** Whether the path is back where it started one `lap` after its first sample, relative to its own extent. */
 export function pathCloses(p: FramePath, lap: number): boolean {
@@ -105,8 +138,7 @@ export function pathCloses(p: FramePath, lap: number): boolean {
  * The glow of a body's path. `period` is the body's true orbital period: it sets the pace in every frame. A lap
  * is one period, or the whole drawn window when that is shorter (a surface frame draws one rotation).
  *  - Ends meet: from the body at the time cursor once around and back to it.
- *  - They don't, over less than 1.5 periods: one sweep from the line's start to its end.
- *  - They don't, over more: a sweep per period, all in step, like the trajectory's.
+ *  - They don't: one head from the line's start to its end, a sweep per period (or for all of it, if that is less than 1.5).
  */
 export function bodyGlow(p: FramePath, period: number): LineGlow | null {
   const ts = p.times, n = ts.length;
@@ -114,18 +146,15 @@ export function bodyGlow(p: FramePath, period: number): LineGlow | null {
   const t0 = ts[0], window = ts[n - 1] - t0;
   if (!(window > 0)) return null;
   const closed = pathCloses(p, Math.min(period, window));
-  const wrap = closed || window >= 1.5 * period;
-  const lap = wrap ? Math.min(period, window) : window;
-  const sweep = sweepSeconds(period);
+  const lap = closed || window >= 1.5 * period ? Math.min(period, window) : window;
+  const pace = sweepSeconds(period), tail = GLOW_TAIL * pace, rate = pace / lap;
   const data = new Float32Array(3 * n);
-  const end = window / lap;
   for (let i = 0; i < n; i++) {
-    const a = (ts[i] - t0) / lap;
-    data[3 * i] = a;
-    data[3 * i + 1] = sweep;
-    data[3 * i + 2] = closed ? 1 : smooth(a / GLOW_EDGE) * smooth((end - a) / GLOW_EDGE);
+    data[3 * i] = (ts[i] - t0) * rate;
+    data[3 * i + 1] = pace;
+    data[3 * i + 2] = tail;
   }
-  return { data, sweep, wrap, from: closed ? 'cursor' : 'start', t0, lap };
+  return { data, ...(closed ? { repeat: pace, wrap: true } : passOf(window * rate)), pace, fade: GLOW_HEAD * pace + tail, from: closed ? 'cursor' : 'start', t0, rate };
 }
 
 /** The craft's orbit at some of its sample times: period (NaN when unbound) about the dominant body. */
@@ -135,19 +164,32 @@ export interface OrbitSamples {
   readonly body: ArrayLike<number>;
 }
 
-/** A stretch of the flight that pulses once per `period`, starting at t0; the last revolution may be cut short at t1. */
+/**
+ * A stretch of the flight from t0: revolutions of `period`, the last one cut short at t1, or one arc that lasts `period`
+ * (less if cut at t1). The head takes `pace` s per period, and what it has passed fades in `tail` s.
+ */
 export interface GlowPart {
   readonly t0: number;
   readonly t1: number;
   readonly period: number;
+  readonly pace: number;
+  readonly tail: number;
+}
+
+/**
+ * Orbits go by GLOW_ORBIT, with GLOW_SPAN of them in the tail. An arc, or a stretch of so few orbits that it would flash
+ * by, takes a body's sweep in all, and fades as low orbits do.
+ */
+function part(t0: number, t1: number, period: number): GlowPart {
+  const orbit = orbitSeconds(period), slow = sweepSeconds(period) / Math.max(1, (t1 - t0) / period);
+  return slow > orbit ? { t0, t1, period, pace: slow, tail: GLOW_SPAN * GLOW_ORBIT } : { t0, t1, period, pace: orbit, tail: GLOW_SPAN * orbit };
 }
 
 /**
  * Split a flight (up to `end`) into stretches of revolutions and the arcs between them.
- *  - Where the craft completes at least one revolution about one body with a steady period, that stretch pulses
- *    once per revolution.
- *  - Everything between (transfers, escapes, flybys, burns) is one arc swept once, with its own duration as the
- *    period. An arc shorter than a quarter of the following period (an ascent, a burn) joins that stretch.
+ *  - Where the craft completes at least one revolution about one body with a steady period, that is a stretch
+ *    of orbits.
+ *  - Everything between (transfers, escapes, flybys, burns) is one arc, with its own duration as the period. An arc shorter than a quarter of the following period (an ascent, a burn) joins that stretch.
  */
 export function glowParts(s: OrbitSamples, end: number): GlowPart[] {
   let n = s.t.length;
@@ -168,57 +210,58 @@ export function glowParts(s: OrbitSamples, end: number): GlowPart[] {
       let t0 = s.t[i];
       if (arc >= 0) {
         if (t0 - s.t[arc] < 0.25 * period) t0 = s.t[arc];
-        else out.push({ t0: s.t[arc], t1: t0, period: t0 - s.t[arc] });
+        else out.push(part(s.t[arc], t0, t0 - s.t[arc]));
         arc = -1;
       }
-      out.push({ t0, t1, period });
+      out.push(part(t0, t1, period));
       i = j;
     } else {
       if (arc < 0) arc = i;
       i++;
     }
   }
-  if (arc >= 0 && stop > s.t[arc]) out.push({ t0: s.t[arc], t1: stop, period: stop - s.t[arc] });
+  if (arc >= 0 && stop > s.t[arc]) out.push(part(s.t[arc], stop, stop - s.t[arc]));
   return out;
 }
 
 /**
- * The glow of the spacecraft's trajectory: a pulse per revolution, all starting together, each at its own
- * stretch's pace. Phase counts laps along the whole flight; each stretch starts on a whole lap. A revolution
- * cut short (a burn, the end of the flight) fades out at the cut. `head`: the numbers of the first vertices, when they are there already.
+ * The glow of the spacecraft's trajectory: one head through all its parts in order, each at its own pace. A part's tail
+ * goes over to its own length from the part before's within the first lap, so that it has no step where two meet. `head`: the numbers of the first vertices,
+ * when they are there already (they stay true, as they depend on nothing after them).
  */
 export function trajectoryGlow(times: ArrayLike<number>, parts: readonly GlowPart[], head?: Float32Array): LineGlow | null {
   if (!parts.length || times.length < 2) return null;
   const n = times.length;
   const data = new Float32Array(3 * n);
-  const sweeps = parts.map((p) => sweepSeconds(p.period));
-  const last = parts[parts.length - 1];
-  let k = 0, base = 0;
+  // Per part: arrival at its start, pace, and its tail there and once settled.
+  let total = 0, tail = 0, longest = 0;
+  const runs = parts.map((p, i) => {
+    const { pace, tail: own } = p;
+    const run = { base: total, pace, from: i ? tail : own, own };
+    const laps = (p.t1 - p.t0) / p.period;
+    total += laps * pace;
+    tail = run.from + (own - run.from) * smooth(laps);
+    longest = Math.max(longest, GLOW_HEAD * pace + Math.max(run.from, own));
+    return run;
+  });
+  if (!(total > 0)) return null;
   if (head) data.set(head);
+  let k = 0;
   for (let i = head ? head.length / 3 : 0; i < n; i++) {
     const t = times[i];
-    const k0 = k;
-    while (k < parts.length - 1 && t >= parts[k].t1) {
-      base += Math.ceil((parts[k].t1 - parts[k].t0) / parts[k].period - 1e-6);
-      k++;
-    }
-    const p = parts[k];
-    const len = (p.t1 - p.t0) / p.period;
-    const a = Math.min(len, Math.max(0, (t - p.t0) / p.period));
-    data[3 * i] = base + a;
-    data[3 * i + 1] = sweeps[k];
-    // At a whole number of laps the formula itself fades out; only a cut lap needs the weight.
-    const whole = Math.abs(len - Math.round(len)) < 1e-6;
-    data[3 * i + 2] = t > last.t1 ? 0 : whole ? 1 : smooth((len - a) / GLOW_EDGE);
-    // The segment across a boundary would squeeze the rest of a cut lap into itself: keep it dark.
-    if (k !== k0) data[3 * i + 2] = data[3 * i - 1] = 0;
+    while (k < parts.length - 1 && t >= parts[k].t1) k++;
+    const p = parts[k], r = runs[k];
+    const laps = Math.max(0, (Math.min(t, p.t1) - p.t0) / p.period);
+    data[3 * i] = r.base + laps * r.pace;
+    data[3 * i + 1] = r.pace;
+    data[3 * i + 2] = r.from + (r.own - r.from) * smooth(laps);
   }
-  return { data, sweep: Math.max(...sweeps), wrap: true, from: 'zero', t0: parts[0].t0, lap: 1 };
+  return { data, ...passOf(total), pace: Math.min(...runs.map((r) => r.pace)), fade: longest, from: 'zero', t0: parts[0].t0, rate: 1 };
 }
 
-/** elapsed s into the cycle, start phase (laps), wrap (1 / 0). */
-export interface GlowUniform { value: { x: number; y: number; z: number } }
-export const glowUniform = (): GlowUniform => ({ value: { x: 1e9, y: 0, z: 0 } });
+/** GlowClock for the shader: elapsed, start, repeat (s), wrap (1 / 0). */
+export interface GlowUniform { value: { x: number; y: number; z: number; w: number } }
+export const glowUniform = (): GlowUniform => ({ value: { x: 1e9, y: 0, z: 1, w: 0 } });
 
 /** The running sweeps of all drawn lines, by line index. Times are wall-clock seconds given by the caller. */
 export class OrbitGlow {
@@ -237,13 +280,16 @@ export class OrbitGlow {
     for (const u of this.uniforms) u.value.x = 1e9;
   }
 
-  /** Advance to wall time `now` (s) with the time cursor at `t`; the shortest sweep now showing, or 0 if none is. */
+  /**
+   * Advance to wall time `now` (s) with the time cursor at `t`; the quickest pace now showing (s per orbit), or 0 if nothing is lit.
+   * Tails that only fade, their heads gone, count as GLOW_QUICK: slow.
+   */
   update(now: number, t: number): number {
     let fastest = 0;
     this.lines.forEach((l, i) => {
       const g = l?.glow;
       if (!l || !g) return;
-      const cycle = cycleSeconds(g.sweep);
+      const cycle = cycleSeconds(g);
       if (!(now >= l.start && now < l.start + cycle)) {
         // The next cycle follows on the last one, or starts now after a break (hidden tab, newly drawn line).
         l.start = now >= l.start && now < l.start + 2 * cycle ? l.start + cycle : now;
@@ -253,39 +299,59 @@ export class OrbitGlow {
       const elapsed = now - l.start;
       const v = this.uniforms[i].value;
       v.x = elapsed;
-      v.y = g.from === 'zero' ? 0 : ((g.from === 'cursor' ? l.cursor : l.first) - g.t0) / g.lap;
-      v.z = g.wrap ? 1 : 0;
-      if (elapsed < litSeconds(g.sweep) && (!fastest || g.sweep < fastest)) fastest = g.sweep;
+      v.y = g.from === 'zero' ? 0 : ((g.from === 'cursor' ? l.cursor : l.first) - g.t0) * g.rate;
+      v.z = g.repeat;
+      v.w = g.wrap ? 1 : 0;
+      const pace = elapsed < g.repeat + GLOW_HEAD * g.pace ? g.pace : GLOW_QUICK;
+      if (elapsed < litSeconds(g) && (!fastest || pace < fastest)) fastest = pace;
     });
     return fastest;
   }
 }
 
+/** What a piece of a line needs for `mayShine`: its first and last arrival and its longest front and tail together, s. */
+export interface GlowSpan { readonly from: number; readonly to: number; readonly fade: number }
+export function glowSpan(data: Float32Array): GlowSpan {
+  let fade = 0;
+  for (let i = 0; i < data.length; i += 3) fade = Math.max(fade, GLOW_HEAD * data[i + 1] + data[i + 2]);
+  return { from: data[0], to: data[data.length - 3], fade };
+}
+/** Whether any of a piece can be lit now: the rest need not be drawn where only the glow is. */
+export function mayShine(s: GlowSpan, { x: elapsed, y: start, z: repeat, w: wrap }: GlowUniform['value']): boolean {
+  const lo = Math.max(0, elapsed - s.fade), hi = Math.min(elapsed, repeat);
+  if (hi < lo) return false;
+  const a = s.from - start - hi, b = s.to - start - lo;
+  return wrap ? Math.floor(b / repeat) >= Math.ceil(a / repeat) : a <= 0 && b >= 0;
+}
+
 const f = (x: number) => x.toFixed(6);
 const VERTEX_DECL = 'attribute vec3 glow;\nvarying vec3 vGlow;\n';
-const FRAGMENT_DECL = 'uniform vec3 uGlow;\nvarying vec3 vGlow;\n';
-// glowAt, per pixel: phase is continuous along the line, so a lap's wrap never falls between two vertices.
-const FRAGMENT = `
-{
-  float u = vGlow.x - uGlow.y;
-  if (uGlow.z > 0.5) u = fract(u);
-  float d = uGlow.x / max(vGlow.y, 1e-3) - ${f(GLOW_HEAD)} - u;
-  float tail = max(0.0, 1.0 - d / ${f(GLOW_TAIL)});
-  float g = d < 0.0 ? smoothstep(0.0, 1.0, 1.0 + d / ${f(GLOW_HEAD)}) : tail * tail;
-  g *= smoothstep(0.0, ${f(GLOW_EDGE)}, u) * smoothstep(0.0, ${f(GLOW_EDGE)}, 1.0 - u) * vGlow.z;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), ${f(GLOW_WHITEN)} * g);
-  diffuseColor.a = min(1.0, diffuseColor.a * (1.0 + ${f(GLOW_OPACITY_GAIN)} * g));
-}
-`;
+const FRAGMENT_DECL = 'uniform vec4 uGlow;\nvarying vec3 vGlow;\n';
+// glowAt, per pixel: arrivals are continuous along the line, so where they wrap never falls between two vertices.
+const BRIGHTNESS = `
+  float a = vGlow.x - uGlow.y;
+  if (uGlow.w > 0.5) a -= uGlow.z * floor(a / uGlow.z);
+  float pace = max(vGlow.y, 1e-3);
+  float front = ${f(GLOW_HEAD)} * pace, edge = ${f(GLOW_EDGE)} * pace;
+  float x = uGlow.x - a;
+  float tail = max(0.0, 1.0 - (x - front) / max(vGlow.z, 1e-3));
+  float g = x < front ? smoothstep(0.0, 1.0, x / front) : tail * tail;
+  g *= smoothstep(0.0, 1.0, a / edge) * smoothstep(0.0, 1.0, (uGlow.z - a) / edge);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), ${f(GLOW_WHITEN)} * g);`;
+/** The line itself with the glow on it, or only the glow, to be drawn over a faint line. */
+const FRAGMENT = {
+  line: `\n{${BRIGHTNESS}\n  diffuseColor.a = min(1.0, diffuseColor.a * (1.0 + ${f(GLOW_OPACITY_GAIN)} * g));\n}\n`,
+  over: `\n{${BRIGHTNESS}\n  if (g < 0.004) discard;\n  diffuseColor.a *= g;\n}\n`,
+};
 
-/** Add the glow to a line material's shader, or give it back three.js's own shader. */
-export function patchGlow(m: LineBasicMaterial, u: GlowUniform | null): void {
-  m.customProgramCacheKey = () => (u ? 'orbit-glow' : '');
+/** Add the glow to a line material's shader (`over`: draw nothing but the glow), or give it back three.js's own shader. */
+export function patchGlow(m: LineBasicMaterial, u: GlowUniform | null, kind: keyof typeof FRAGMENT = 'line'): void {
+  m.customProgramCacheKey = () => (u ? `orbit-glow-${kind}` : '');
   m.onBeforeCompile = u
     ? (s) => {
         s.uniforms.uGlow = u;
         s.vertexShader = VERTEX_DECL + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGlow = glow;');
-        s.fragmentShader = FRAGMENT_DECL + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>${FRAGMENT}`);
+        s.fragmentShader = FRAGMENT_DECL + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>${FRAGMENT[kind]}`);
       }
     : () => {};
   m.needsUpdate = true;
