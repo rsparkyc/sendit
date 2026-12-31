@@ -883,6 +883,12 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the same frame as the plots, so they follow a drag. Their scales go in steps (`steadyExtent`), so a planet keeps its
     size while its pass moves; a very distant pass is off the picture and says so. While planet positions load they
     show the earlier dates dimmed.
+  - A close-up is in the pass's own plane (the one of v∞ in and out), to scale, turned so that the planet's motion about the
+    Sun (or whatever the chain goes around) is up, and seen from the side that has the Sun on the left (`passFrame`). So passes
+    can be compared: a closest approach in the upper half is ahead of the planet and takes speed off, one in the lower half is
+    behind it and adds some, which for a pass without a burn is the sign of *Speed vs Sun*. The dashed line is the planet's
+    orbit. Its motion is mostly not in that plane: the arrow is as long as the part that is, and the angle is under
+    *Numbers*. A motion straight through the picture has no arrow, and north is up. A tour of moons uses the same pictures.
   - Cost is always burns: the departure, each flyby's burn at periapsis, and the arrival (`totalDv`). The table's Total, the
     footer's *Whole chain*, the plots, the search and the budget are all that one sum.
   - A flyby has two numbers, under the same names in the burns table and the close-up: its *periapsis burn*

@@ -74,6 +74,9 @@ test('a tour of moons by hand: picked on the map and in the list, taken back, an
   await expect(rows).toHaveCount(2); // the capture and the first pass
   await next.nth(1).hover();
   await expect(tour.locator('.pl-tour-close svg')).toBeVisible();
+  // (That picture is turned by the moon's motion about the planet, not about the Sun.)
+  await expect(tour.locator('.pl-tour-close svg .pl-pass-motion')).toHaveCount(1);
+  await expect(tour.locator('.pl-tour-close svg title')).toContainText('its orbit around Jupiter');
 
   // The next one from the map, then back.
   const [dot] = await measure(tour.locator('.pl-where'), ['circle.pl-next-dot[data-next="0"]']);
