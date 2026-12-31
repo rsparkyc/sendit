@@ -520,7 +520,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Sharing** (`share.ts`): `#m=<mission>&p=<plan>` with the plan encoder; the working
   plan is also kept in local storage. Both carry the flight's clock and the seeds of the burns flown, so a reload or
   a link in mid-flight is the same flight, with no new draw (the save is written at each ignition and rewind, while
-  playing, and when the page is hidden). The replay digest is shown under the flight panel
+  playing, and when the page is hidden; a reload opens the address as it was before the page's last write to it, so
+  `left-address.ts` brings that one back). The replay digest is shown under the flight panel
   once every burn flown is known.
 - Panels: `editor-ui.ts` (plain DOM, built once and updated in place from the store;
   helpers in `dom.ts`), events filtering in `events-view.ts`, editing actions in `editor.ts`.

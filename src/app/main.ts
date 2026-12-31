@@ -111,6 +111,7 @@ import { BodyShadows, explainShadow, LEAST_PX, oneMark, shadowName, uncrowded, t
 import { ProfileMap } from './profile-map';
 import { passTable } from './profile-ui';
 import { atPass, bodyName as passBody, EXPLAIN_SHIP, explainPass, livePairs, nowLabel, pairOf, passAround, passLate, passPairs, passShown, plannedLabel, shipAtPassLabel, shipLabel, shipOff } from './profile-view';
+import { noteLeft, takeLeft } from './left-address';
 import { loadSaved, tourFor, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
@@ -174,6 +175,14 @@ const soi = new Map<string, number>();
 // ---------------------------------------------------------------------------
 // Initial state: shared link (#m=..&p=..) > saved work > sandbox. View params (#t=, frame=, ...) still apply.
 
+// A reload opens the address from before what the page wrote as it was left (left-address.ts).
+try {
+  const [nav] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+  const left = takeLeft(sessionStorage, location.hash, nav?.type);
+  if (left !== location.hash) history.replaceState(null, '', left);
+} catch {
+  // Storage blocked: the address as it is.
+}
 const params = new URLSearchParams(location.hash.slice(1));
 /** The whole view from a link's `v=` (view-hash.ts); it wins over the loose view params. Null without one or if malformed. */
 const urlView = decodeView(params.get('v'));
@@ -1300,7 +1309,15 @@ function saveNow(): void {
   save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile, st.tour);
   writeHash();
 }
-addEventListener('pagehide', saveNow);
+addEventListener('pagehide', () => {
+  const from = location.hash;
+  saveNow();
+  try {
+    noteLeft(sessionStorage, from, location.hash);
+  } catch {
+    // Storage full or blocked: a reload opens the address last written before.
+  }
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
 /** Put the plan and the current view in the address bar (no history entry); nothing while the plan is invalid. */
