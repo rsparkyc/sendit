@@ -28,7 +28,7 @@ import { bestEstimate } from './ahead';
 import { cursorText } from './clock-ui';
 import { burnsIgnited, nowT } from './flight';
 import { earlyEnd, FlightEnd, type EndEditor } from './flight-end';
-import { button, el, formatMet, setText } from './dom';
+import { button, clockButton, el, formatMet, setText } from './dom';
 import { axisTime, fmtTime, otherTime, parseTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { stopOfBurn, tourLine } from './kept-tour';
 import { nodesOf } from './nodes';
@@ -142,7 +142,7 @@ export function tipText(marks: readonly { words: string; t: number }[], when: (t
 
 export class Timeline {
   readonly root: HTMLElement;
-  private readonly met = el('button', { className: 'scrub-met', type: 'button', onclick: () => setTimeMode(nextTimeMode(timeMode())) });
+  private readonly met = clockButton('', () => setTimeMode(nextTimeMode(timeMode())), 'scrub-met');
   private readonly track = el('div', { className: 'scrub-track' });
   /** The marks above, the ruler below, and the lines through both. */
   private readonly lanes = el('div', { className: 'tl-lanes' });
@@ -186,7 +186,7 @@ export class Timeline {
     const zin = b('+', 'Zoom the timeline in (about the cursor)', () => this.zoom(0.25), 'tl-zin');
     const zout = b('−', 'Zoom the timeline out', () => this.zoom(4), 'tl-zout');
     const fit = b('⤢', 'Fit the whole flight', () => this.setWindow(null), 'tl-fit');
-    const presets = el('select', { className: 'tl-presets', title: 'Fit the timeline to…' });
+    const presets = el('select', { className: 'ui-input tl-presets', title: 'Fit the timeline to…' });
     for (const [v, t] of [['', 'Fit…'], ['in', 'Zoom in ×4'], ['out', 'Zoom out ×4'], ['all', 'Whole flight'], ['burn', 'Selected burn'], ['event', 'Selected event'], ['rev', 'Current revolution']]) presets.append(el('option', { value: v, textContent: t }));
     presets.onchange = () => {
       this.preset(presets.value);
@@ -298,7 +298,7 @@ export class Timeline {
     }
     if (kind === 'event') {
       const ev = s.selectedEvent !== null ? bestEstimate(s)?.result.events[s.selectedEvent] : undefined;
-      const t = ev?.t ?? s.t;
+      const t = ev?.t ?? s.selectedCrossing?.t ?? s.t;
       const P = this.marks.period(t);
       const half = Number.isFinite(P) ? P / 8 : 3600;
       return this.setWindow([t - half, t + half]);

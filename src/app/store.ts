@@ -5,6 +5,7 @@
  * (camera, positions) are deliberately not in it.
  */
 import type { Cut } from './cut';
+import type { PlaneCrossing } from './plane-nodes';
 import type { Aim } from './aims';
 import type { KeptTour } from './kept-tour';
 import type { PlannedFlight, Profile } from './profile';
@@ -107,6 +108,8 @@ export interface EditorState {
   selectedSeparation: number | null;
   /** Index into the drawn flight's events (ahead.ts bestEstimate). */
   selectedEvent: number | null;
+  /** The node crossing selected, one of those listed (crossing-pick.ts keeps it when they are worked out again). Of an event and a crossing, one is: pickEvent, pickCrossing. */
+  selectedCrossing: PlaneCrossing | null;
   /**
    * The best estimate of the flight (ahead.ts bestEstimate, through which it is read): the true path as far as
    * tracking has found it out (issue #206), and the true path itself once nothing is open.
@@ -130,6 +133,10 @@ export type AppState = ViewState & EditorState;
 export const WARP_RATES: readonly number[] = [1, 10, 100, 1e3, 1e4, 86400 / 4, 86400, 7 * 86400, 30 * 86400, 0.25 * 365.25 * 86400, 365.25 * 86400, 3 * 365.25 * 86400];
 
 export type Listener<S> = (state: S, prev: S) => void;
+
+/** Select an event of the flight, or a node crossing: the one selected before, of either, is not any more. */
+export const pickEvent = (selectedEvent: number) => ({ selectedEvent, selectedCrossing: null });
+export const pickCrossing = (selectedCrossing: PlaneCrossing) => ({ selectedCrossing, selectedEvent: null });
 
 export class Store<S extends object> {
   private state: S;

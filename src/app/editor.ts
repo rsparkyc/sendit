@@ -231,7 +231,7 @@ export class Editor {
     // The cursor starts with the clock; in a historical flight (all flown) at its start, to be looked through.
     const t = plan.epoch + simulationStartOffset(plan.start);
     this.resetHistory();
-    this.store.set({ missionId: m.id, plan, now, parked: [], nodeNames: [], nodeGround: [], aims: [], profile: null, tour: null, planned: null, plannedState: 'none', selectedPass: null, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, cut: null, paused: true, t, loadingTarget: t, ...(frame ? { frame } : {}) });
+    this.store.set({ missionId: m.id, plan, now, parked: [], nodeNames: [], nodeGround: [], aims: [], profile: null, tour: null, planned: null, plannedState: 'none', selectedPass: null, selectedNode: null, selectedSeparation: null, selectedEvent: null, selectedCrossing: null, replay: null, ahead: null, cut: null, paused: true, t, loadingTarget: t, ...(frame ? { frame } : {}) });
   }
 
   /** Replace the whole plan (shared link, saved state, a leaderboard flight): the clock is the plan's own. */
@@ -241,7 +241,7 @@ export class Editor {
     const notice = [isHistorical(m.missionId) ? null : open.notice, m.notice].filter(Boolean).join('\n');
     const t = nowT(open);
     this.resetHistory();
-    this.store.set({ missionId: m.missionId, plan: open.plan, now: open.now, paused: true, t, loadingTarget: t, parked, nodeNames, nodeGround, aims, profile: cleanProfile(profile, open.plan), tour, planned: null, plannedState: 'none', selectedPass: null, selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, ahead: null, cut: null, ...(notice ? { notice } : {}) });
+    this.store.set({ missionId: m.missionId, plan: open.plan, now: open.now, paused: true, t, loadingTarget: t, parked, nodeNames, nodeGround, aims, profile: cleanProfile(profile, open.plan), tour, planned: null, plannedState: 'none', selectedPass: null, selectedNode: null, selectedSeparation: null, selectedEvent: null, selectedCrossing: null, replay: null, ahead: null, cut: null, ...(notice ? { notice } : {}) });
   }
 
   /** Keep `profile` as the flight as planned ('none': take away the one there is); the plan stays as it is. */

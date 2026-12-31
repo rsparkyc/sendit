@@ -2,7 +2,7 @@
  * The locked labels on the map (issue #224): each keeps its place on the screen, with an arrow to where its point is now. DOM over the
  * canvas, under the maneuver gizmo and the panels. What they follow is in locks.ts; main.ts gives them their text and points.
  */
-import { el } from './dom';
+import { button, el } from './dom';
 import { arrow, inside, within, type Rect } from './locks';
 
 export interface LockView {
@@ -105,7 +105,7 @@ export class LockLabels {
     const line = document.createElementNS(NS, 'path'), head = document.createElementNS(NS, 'path');
     this.svg.append(line, head);
     const text = el('span', { className: 'lk-text' });
-    const open = el('button', { className: 'lk-lock', type: 'button', title: 'Unlock (or right-click the label)', ariaLabel: 'Unlock this label' });
+    const open = button('', null, 'icon lk-lock', { title: 'Unlock (or right-click the label)', ariaLabel: 'Unlock this label' });
     open.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.2" y="5.4" width="7.6" height="5.4" rx="1" fill="currentColor"/></svg>';
     const box = el('div', { className: 'lock-label', tabIndex: 0 }, open, text);
     box.setAttribute('role', 'group');

@@ -85,11 +85,34 @@ input.ui-range.fw-opacity { width: 36px; margin-inline: 2px; }
 .fw-bar .ui-btn.small { flex: none; padding: 1px 6px; }
 .ui-btn.icon { flex: none; min-width: 26px; min-height: 26px; padding: 0; color: var(--text-2); background: none; border-color: transparent; }
 .ui-btn.icon:hover { color: var(--text); background: var(--surface-2); }
+/* What something is dragged by: ⠿, and with it a name where there is room; as tall as the fields beside it. (.dragging: what it drags, while it does.) */
+.ui-btn.icon.grip { min-height: var(--ctl-h); padding: 0 1px; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.dragging .ui-btn.icon.grip { cursor: grabbing; }
 .ui-btn:focus-visible, .ui-input:focus-visible, .ui-seg > button:focus-visible, .ui-fold > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
 .ui-input { width: 100%; min-width: 0; min-height: var(--ctl-h); padding: 3px 6px; font: var(--fs-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background-color: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); color-scheme: dark; }
 .ui-input:disabled { opacity: 0.4; cursor: default; }
 /* (A field out of reach is not dimmed: its box goes, and the value stays.) */
 .ui-step[inert] .ui-input:disabled { opacity: 1; }
+/* An entry of a list, pressed to pick it or to open it (dom.ts `entryButton`). The list says in which font, and places its columns.
+   Under the pointer it is a little lighter, open (or the one looked at, `aimed`) lighter still, and picked it is light like all that is on: the
+   rule is further down. (:where(): a list that colors an entry by what it says of the flight does so under the pointer too.) */
+.ui-entry { width: 100%; min-width: 0; padding: 3px 5px; font: inherit; font-variant-numeric: tabular-nums; text-align: left; color: var(--text); background: none; border: 1px solid transparent; border-radius: var(--radius); cursor: pointer; touch-action: manipulation; }
+.ui-entry:where(:hover:not(:disabled)) { background: var(--surface-1); }
+.ui-entry[aria-expanded="true"], .ui-entry.aimed { background: var(--surface-2); }
+.ui-entry:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+/* An option that stands by itself: its name bold, and what is said of it gray. */
+.ui-entry.box { --said: var(--text-2); display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 5px var(--sp-2); font: var(--fs-small)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; background: var(--surface-1); border-color: var(--edge); }
+.ui-entry.box:where(:hover:not(:disabled)) { background: var(--surface-2); }
+.ui-entry.box > span { color: var(--said); }
+.ui-entry.box > .warnc { color: var(--warn); }
+.ui-entry.box > .bad { color: var(--bad); }
+.ui-entry:disabled { opacity: 0.4; cursor: default; }
+/* The names of the columns, over a list of them. */
+.ui-entry-head { padding: 3px 6px; font-size: var(--fs-small); color: var(--text-2); }
+/* A clock, pressed to be read another way (dom.ts `clockButton`), in the font and color of where it stands. */
+.ui-clock { display: flex; align-items: center; justify-content: center; padding: 1px 2px; font: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; color: inherit; background: none; border: 0; border-radius: var(--radius); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.ui-clock:hover { color: var(--text); background: var(--surface-2); }
+.ui-clock:focus-visible { outline: 2px solid var(--text); }
 /* A part folded away: its title, and in a few words what is in it. */
 .ui-fold { border-top: 1px solid var(--edge); }
 .ui-fold > summary { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--ctl-h); font-size: var(--fs-text); color: var(--text); cursor: pointer; list-style: none; border-radius: var(--radius); }
@@ -139,7 +162,7 @@ select { appearance: none; -webkit-appearance: none; text-overflow: ellipsis; cu
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.7.7 4 4 7.3.7' fill='none' stroke='%23a2a6ad' stroke-width='1.4'/%3E%3C/svg%3E"); }
 select:not([multiple]):not([size]) { padding-right: 20px; }
 select:disabled { opacity: 0.4; cursor: default; }
-select[aria-expanded="true"] { outline: 2px solid var(--edge-strong); outline-offset: 0; }
+select:is(:focus, [aria-expanded="true"]) { outline: 2px solid var(--edge-strong); outline-offset: 0; }
 .ui-list { position: fixed; inset: auto; margin: 0; padding: 3px; box-sizing: border-box; width: max-content; max-width: min(440px, calc(100vw - 8px)); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; pointer-events: auto; -webkit-user-select: none; user-select: none; text-align: left; text-shadow: none; letter-spacing: normal; text-transform: none;
   font: var(--fs-text)/1.35 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); }
 .ui-list:focus { outline: none; }
@@ -177,11 +200,14 @@ select[aria-expanded="true"] { outline: 2px solid var(--edge-strong); outline-of
 .ui-seg > button:hover { color: var(--text); background: var(--surface-1); }
 .ui-seg > button:focus-visible { outline-offset: -2px; }
 /* On, or the one picked: the same for a button, a segment, a row that is one of a few, and a burn's button whose form is open. The weight stays, so nothing moves. */
-:is(.ui-btn, .ui-seg > button)[aria-pressed="true"], .pl-op.pl-op[aria-checked="true"], .burn-acts > .ui-btn[aria-expanded="true"] { color: var(--on-text); background: var(--on); border-color: transparent; }
-:is(.ui-btn, .ui-seg > button)[aria-pressed="true"]:enabled:hover, .pl-op.pl-op[aria-checked="true"]:enabled:hover, .burn-acts > .ui-btn[aria-expanded="true"]:enabled:hover { background: var(--on-hover); }
-:is(.ui-btn, .ui-seg > button)[aria-pressed="true"]:enabled:active, .pl-op.pl-op[aria-checked="true"]:enabled:active, .burn-acts > .ui-btn[aria-expanded="true"]:enabled:active { background: var(--on-down); }
-.ui-btn[aria-pressed="true"]:focus-visible, .pl-op.pl-op[aria-checked="true"]:focus-visible, .burn-acts > .ui-btn[aria-expanded="true"]:focus-visible { outline-offset: 2px; }
+:is(.ui-btn, .ui-entry, .ui-seg > button)[aria-pressed="true"], .ui-entry[aria-checked="true"], .burn-acts > .ui-btn[aria-expanded="true"] { color: var(--on-text); background: var(--on); border-color: transparent; }
+:is(.ui-btn, .ui-entry, .ui-seg > button)[aria-pressed="true"]:enabled:hover, .ui-entry[aria-checked="true"]:enabled:hover, .burn-acts > .ui-btn[aria-expanded="true"]:enabled:hover { background: var(--on-hover); }
+:is(.ui-btn, .ui-entry, .ui-seg > button)[aria-pressed="true"]:enabled:active, .ui-entry[aria-checked="true"]:enabled:active, .burn-acts > .ui-btn[aria-expanded="true"]:enabled:active { background: var(--on-down); }
+:is(.ui-btn, .ui-entry)[aria-pressed="true"]:focus-visible, .ui-entry[aria-checked="true"]:focus-visible, .burn-acts > .ui-btn[aria-expanded="true"]:focus-visible { outline-offset: 2px; }
 .ui-seg > button[aria-pressed="true"]:focus-visible { outline-color: var(--on-text); }
+.ui-entry:is([aria-pressed="true"], [aria-checked="true"]) { --said: var(--on-text-2); }
+.ui-entry:is([aria-pressed="true"], [aria-checked="true"]) > .bad { color: #a11212; }
+.ui-entry:is([aria-pressed="true"], [aria-checked="true"]) > .warnc { color: #6b4700; }
 /* The one checkbox (dom.ts `checkbox`), and one with its text (`checkRow`). */
 input.ui-check { appearance: none; -webkit-appearance: none; position: relative; flex: none; box-sizing: border-box; width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0; vertical-align: middle; background: var(--field); border: 1px solid var(--edge-strong); border-radius: 3px; cursor: pointer; }
 input.ui-check:enabled:hover { border-color: var(--text); }
@@ -261,13 +287,10 @@ input.ui-range:disabled { opacity: 0.4; cursor: default; }
 .ui-time-box > .ui-input.dv { padding-right: 6px; }
 .ui-time-box > .ui-input::selection { color: #14161a; background: #d5d8de; }
 .ui-time-clock { flex: none; align-self: stretch; display: flex; align-items: center; padding: 0 4px 0 2px; font: var(--fs-small) system-ui, sans-serif; color: var(--text-2); background: none; border: 0; border-radius: var(--radius); }
-button.ui-time-clock { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
-button.ui-time-clock:hover { color: var(--text); background: var(--surface-2); }
-button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 .ui-time-cal { display: inline-flex; align-items: center; justify-content: center; }
 .ui-time-cal[hidden] { display: none; }
 .ui-step[inert] > .ui-time-cal { display: none; }
-[inert] button.ui-time-clock { text-decoration: none; }
+[inert] .ui-clock { text-decoration: none; }
 .ui-step[inert] > .ui-time-box { background: none; border-color: transparent; }
 /* Why a value was not taken: over what is below it, so that nothing moves. */
 :is(.ui-time-said, .ui-number-said) { position: absolute; z-index: 4; top: calc(100% + 2px); left: 0; right: 0; padding: 4px var(--sp-2); font-size: var(--fs-small); line-height: 1.4; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--bad); border-radius: var(--radius); }

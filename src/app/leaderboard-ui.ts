@@ -259,7 +259,7 @@ export class LeaderboardPanel {
     const offered = entry?.sites ? entry.sites.filter((x) => x.offered).map((x) => x.id) : [...(allowedSites(m.def!) ?? LAUNCH_SITES.map((x) => x.id))];
     const planSite = s.plan.start.kind === 'launch' ? s.plan.start.site : null;
     let site = planSite && offered.includes(planSite) ? planSite : ALL;
-    const siteSel = el('select', { className: 'lb-site', title: 'Launch site' });
+    const siteSel = el('select', { className: 'ui-input lb-site', title: 'Launch site' });
     siteSel.setAttribute('aria-label', 'Launch site');
     siteSel.append(el('option', { value: ALL, textContent: 'All sites' }), ...offered.map((id) => el('option', { value: id, textContent: siteName(id) })));
     siteSel.value = site;
