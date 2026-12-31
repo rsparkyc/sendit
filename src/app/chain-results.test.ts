@@ -28,8 +28,9 @@ describe.skipIf(!realEphemeris)('the burns of a chain', () => {
     expect([dep[2], venus[2], arr[2]]).toEqual([`${v(Math.hypot(...r.departureVInf))} km/s`, `${v(r.flybys[0].vInfInMag)} → ${v(r.flybys[0].vInfOutMag)} km/s`, `${v(r.arrivalVInf)} km/s`]);
     const pass = passText(r.flybys[0], MU_VENUS);
     expect(pass.text).toContain(`Feasible with a periapsis burn of ${venus[1]}<`);
-    expect(pass.numbers).toContain(`<dd>${venus[1]}</dd>`);
-    expect(pass.numbers).toContain(`<dd>${venus[3]}</dd>`);
+    const numbers = pass.numbers.replace(/\u00a0/g, ' ');
+    expect(numbers).toContain(`<b>${venus[1]}</b>`);
+    expect(numbers).toContain(`<b>${venus[3]}</b>`);
     expect(mps(venus[1])).toBe(Math.round(r.flybys[0].periapsisDv));
     expect(mps(venus[3])).toBe(Math.round(r.flybys[0].mismatch));
     expect(mps(venus[1])).toBeLessThan(Math.abs(mps(venus[3])));
