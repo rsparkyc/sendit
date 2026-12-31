@@ -229,6 +229,38 @@ test('a reload in mid-flight, from the save or the share link, is the same fligh
   expect(await digest(page)).toBe(was.d);
 });
 
+test('a reload the moment the clock has moved, or while it runs, opens the flight where it was left (#426)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const [b] = await twoBurns(page);
+  await page.evaluate((s) => (window as any).sendit.setSeeds(s), [A]);
+  // The reload follows in the same task, before the address is written.
+  const mid = b.start + 0.5 * b.duration;
+  await Promise.all([page.waitForEvent('load'), page.evaluate((t) => { (window as any).sendit.flyTo(t); location.reload(); }, mid)]);
+  await settled(page);
+  expect(await flight(page)).toEqual({ now: mid, seeds: [A, null], cursor: expect.closeTo(mid, 2) });
+
+  // Playing: the address is written only about once a second. `test.now` is the clock as the page was left.
+  await page.evaluate(() => addEventListener('pagehide', () => sessionStorage.setItem('test.now', String((window as any).sendit.now()))));
+  await page.evaluate((t) => (window as any).sendit.flyTo(t), b.start + b.duration + 60);
+  await settled(page);
+  await warp(page, 2);
+  await page.evaluate(() => (window as any).sendit.togglePlay());
+  await page.waitForFunction((t) => (window as any).sendit.now() > t, b.start + b.duration + 90);
+  await page.reload();
+  await settled(page);
+  const left = Number(await page.evaluate(() => sessionStorage.getItem('test.now')));
+  expect(left).toBeGreaterThan(b.start + b.duration + 90);
+  expect(await flight(page)).toEqual({ now: left, seeds: [A, null], cursor: expect.closeTo(left, 2) });
+
+  // A link opened in the same tab is still what the link says.
+  const link = await page.evaluate(() => location.href);
+  await page.evaluate((t) => (window as any).sendit.flyTo(t), left + 500);
+  await page.goto('about:blank');
+  await page.goto(link);
+  await settled(page);
+  expect((await flight(page)).now).toBe(left);
+});
+
 test('the past is locked: a flown burn has no controls, the launch and vehicle are fixed, and new burns go ahead of now', async ({ page }) => {
   test.setTimeout(240_000);
   const burns = await twoBurns(page);
