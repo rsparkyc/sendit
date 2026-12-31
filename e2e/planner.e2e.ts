@@ -1381,10 +1381,13 @@ test('flyby chain: the Tisserand Graph enlarged scrolls away to the stops, the p
     await expect(pl.locator('.pl-legs')).toBeVisible();
     await expect(foot).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: `${SHOTS}/4q-large-results-${width}x${height}.png` });
+    // The stops and the plots are all made anew by an undo: it stays by the results.
+    const low = await main.evaluate((e) => e.scrollTop);
     await pl.getByRole('button', { name: /^Undo/ }).click();
-    // Another tab of the planner and back: where it was left.
     await plotsReady(pl);
     await frames();
+    expect(await main.evaluate((e) => e.scrollTop), at).toBe(low);
+    // Another tab of the planner and back: where it was left.
     const left = await main.evaluate((e) => e.scrollTop);
     await pl.getByRole('tab', { name: 'Transfer' }).click();
     await pl.getByRole('tab', { name: 'Flyby chain' }).click();

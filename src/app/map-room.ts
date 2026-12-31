@@ -27,13 +27,18 @@ export class MapRoom {
 
   constructor(private readonly parts: MapRoomParts) {
     const { root, least } = parts;
-    this.over.addEventListener('scroll', () => { if (this.big && this.over.clientHeight) this.at = this.over.scrollTop; }, { passive: true });
+    this.over.addEventListener('scroll', () => {
+      if (!this.big || !this.over.clientHeight) return;
+      this.at = this.over.scrollTop;
+      this.hold(this.at);
+    }, { passive: true });
     new ResizeObserver(([e]) => {
       const { width, height } = e.contentRect;
       // (0: another tab is shown.)
       if (width === 0) return;
       this.wide = width >= least.w && height > least.h;
-      this.arrange();
+      if (this.big) this.keep(() => this.arrange());
+      else this.arrange();
     }).observe(root);
   }
 
@@ -48,6 +53,8 @@ export class MapRoom {
     if (on) [this.under, this.aside] = [this.body.scrollTop, found.scrollTop];
     strip.classList.toggle('big', on);
     this.arrange();
+    this.pin(false);
+    this.body.style.minHeight = '';
     this.at = this.over.scrollTop = 0;
     if (!on) [this.body.scrollTop, found.scrollTop] = [this.under, this.aside];
   }
@@ -55,6 +62,40 @@ export class MapRoom {
   /** What scrolls the part under the map: itself, or the map with it (enlarged, or in a very low window). */
   get scroller(): HTMLElement {
     return getComputedStyle(this.body).overflowY === 'visible' ? this.over : this.body;
+  }
+
+  /** Draws anew what is under the map, with what scrolls it staying where it is, whatever comes and goes above and below. */
+  keep(redraw: () => void): void {
+    const { scroller } = this;
+    const top = scroller.scrollTop;
+    redraw();
+    if (this.big) {
+      this.pin(true);
+      this.hold(top);
+    }
+    if (scroller.scrollTop !== top) scroller.scrollTop = top;
+  }
+
+  /**
+   * Scrolled to `top`, the part under the enlarged map goes down to the end of what is in view at the least. What is worked out again is
+   * gone for a while (a tour's list of passes, a chain's plots), and with less there a browser would scroll up to the end there is, and
+   * not back when the rest has come. (The room this can leave under it goes when it is scrolled up.)
+   */
+  private hold(top: number): void {
+    const { over, body } = this;
+    const from = body.getBoundingClientRect().top - over.getBoundingClientRect().top + over.scrollTop;
+    // (Rounded up: a pixel less each time would let it creep.)
+    body.style.minHeight = `${Math.max(0, Math.ceil(top + over.clientHeight - from))}px`;
+  }
+
+  /**
+   * The enlarged map is no lower than it is now. (Where its words need more than its least height, Safari lays it out at that height
+   * first, with less to scroll for that moment, and scrolls up by the difference.)
+   */
+  private pin(on: boolean): void {
+    const { strip } = this.parts;
+    strip.style.minHeight = '';
+    if (on) strip.style.minHeight = `max(${getComputedStyle(strip).minHeight}, ${strip.getBoundingClientRect().height}px)`;
   }
 
   /** The tab is shown again. (Chromium comes back up to some lines off, with what is above laid out anew, and an element that was taken out of the page at its top.) */
