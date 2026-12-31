@@ -160,6 +160,12 @@ describe('axes for a box, a point, a step back', () => {
     expect(revealView(end, { x: 999, y: 130 }, LL)).toBe(end);
   });
 
+  it('the whole of an axis cannot be moved, not by a rounding error either', () => {
+    const [lo, hi] = [-0.000005781257269084488, -3.5853835548141324e-7];
+    const L = { lo, hi, min: (hi - lo) / 40, max: hi - lo };
+    for (const d of [1, -1, 0.3, -0.07, 1e-3].map((k) => k * (hi - lo))) expect(panSpan([lo, hi], d, L)).toEqual([lo, hi]);
+  });
+
   it('snaps to the steps there are on the axis', () => {
     expect(snapStep(7.4, 0, 1, 0, 10)).toBe(7);
     expect(snapStep(7.4, 0.25, 1, 0, 10)).toBe(7.25);

@@ -63,6 +63,8 @@ export class WheelTurn {
 
 /** The range moved, not resized, to lie within the limits (from the low end, if it is longer than they are). */
 function within([a, b]: Span, L: AxisLimits): Span {
+  // (All there is, to rounding: exactly that, or a drag of the whole plot, which cannot move, would count as one.)
+  if (Math.abs(b - a - (L.hi - L.lo)) <= 1e-9 * (L.hi - L.lo)) return [L.lo, L.hi];
   const d = a < L.lo || b - a > L.hi - L.lo ? L.lo - a : b > L.hi ? L.hi - b : 0;
   return d === 0 ? [a, b] : [a + d, b + d];
 }
