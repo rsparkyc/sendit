@@ -2595,9 +2595,12 @@ function splitCoast(p: SmoothPath, tBurn: number): void {
 }
 /** The line coastSegments has the segments of. */
 let coastShown: SmoothPath | null = null;
-/** Whether the coast on the map lacks the points for all of it. */
-const coastDue = (frame: FrameSpec): boolean => coastDrawn.end > -Infinity && !!coastPath && coastPath.frame === frame && coastPath.of === store.get().ahead?.coast && !smoothDrag() && !isEven(coastPath.path, EVEN_POINTS_COAST);
-/** Give the coast the points for all of it, a bit each frame. */
+/**
+ * Whether the coast on the map is to be made again: it lacks the points for all of it, or it was last drawn in a drag, with few points
+ * after the burn (`short`). Nothing else draws it anew once the drag is over: the last flight may come while the grab still lasts.
+ */
+const coastDue = (frame: FrameSpec): boolean => coastDrawn.end > -Infinity && !!coastPath && coastPath.frame === frame && coastPath.of === store.get().ahead?.coast && !smoothDrag() && (!isEven(coastPath.path, EVEN_POINTS_COAST) || smoothStale(coastPath.path, [coastPath.tBurn], SMOOTH_POINTS_COAST));
+/** Make the coast smooth, all of it, once that is due: a bit each frame. */
 function evenCoast(frame: FrameSpec): void {
   if (!coastDue(frame) || linesHeld === 'path') {
     coastJob = null;
