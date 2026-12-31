@@ -71,7 +71,7 @@ async function enter(page: Page, selector: string, value: string): Promise<void>
   await i.press('Enter');
 }
 
-const reserve = async (page: Page) => Number((await page.locator('.upper-reserve').first().textContent())!.split(' m/s')[0].replace(/[^\d.-]/g, ''));
+const reserve = async (page: Page) => Number((await page.locator('.upper-reserve').first().textContent())!.split(/\sm\/s/)[0].replace(/[^\d.-]/g, ''));
 const chartsDone = (page: Page) => page.waitForFunction(() => [...document.querySelectorAll('.chart')].every((c) => (c as HTMLElement).dataset.complete === 'true'), null, { timeout: 30_000 });
 
 for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', PHONE]] as const) {
