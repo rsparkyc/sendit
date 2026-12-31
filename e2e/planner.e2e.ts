@@ -704,6 +704,81 @@ test('flyby chain: the passes and the pinned map follow a drag as it goes, at a 
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: a search moves and resizes nothing, from the press to its result', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await plotsReady(pl);
+  for (const [width, height] of [[1387, 865], [460, 740], [340, 600]]) {
+    await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '8px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    // Every frame until the result is there and a moment longer. (Its tables may have other rows than those before: those are not looked at.)
+    const seen = await pl.evaluate(async (root) => {
+      const parts = ['.pl-root > :first-child', '.pl-body', '.pl-strip', '.pl-map-pic', '.pl-chain-main > .pl-scroll', '.pl-stops', '.pl-legplot-card .pl-plot', '.pl-chain > .pl-foot', '.pl-chain-status', '.pl-line', '.pl-chain > .pl-foot > .pl-row > button:last-child'];
+      const boxes = () => parts.map((q) => { const { x, y, width, height } = root.querySelector(q)!.getBoundingClientRect(); return `${q} ${[x, y, width, height].map(Math.round)}`; });
+      const status = root.querySelector<HTMLElement>('.pl-chain-status')!;
+      const was = boxes();
+      const moved = new Set<string>();
+      let bar = 0, after = 0;
+      // (A long enough search for its bar to show on any machine.)
+      (window as any).sendit.planner.chainUi.searchYears = 8;
+      root.querySelector<HTMLButtonElement>('button[aria-label^="Search dates"]')!.click();
+      while (after < 10) {
+        await new Promise((r) => requestAnimationFrame(r));
+        boxes().forEach((b, i) => { if (b !== was[i]) moved.add(`${was[i]} -> ${b}`); });
+        if ([...root.querySelectorAll<HTMLElement>('.pl-progress')].some((e) => e.offsetWidth > 0)) bar++;
+        if (status.dataset.search !== 'busy') after++;
+      }
+      return { moved: [...moved], bar, state: status.dataset.search };
+    });
+    expect(seen.state).toBe('done');
+    expect(seen.bar, `${width}`).toBeGreaterThan(0);
+    expect(seen.moved, `${width}`).toEqual([]);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('the progress bar has its room in the footer of every tab: nothing moves for it, and its Cancel is in view', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await expect(pl).toBeVisible();
+  for (const tab of ['transfer', 'chain', 'course', 'moons'] as const) {
+    if (tab === 'moons') await page.evaluate(() => (window as any).sendit.planner.openMoons('jupiter', null));
+    else await page.evaluate((t) => (window as any).sendit.planner.open(t), tab);
+    for (const [width, height] of [[1387, 865], [720, 700], [460, 740], [340, 500]]) {
+      await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '8px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+      await page.waitForTimeout(300);
+      const at = await pl.evaluate(async (root, tab) => {
+        const { planner } = (window as any).sendit;
+        const bar = tab === 'moons' ? planner.moonUi.progress : planner.progress;
+        const all = [...root.querySelectorAll<HTMLElement>('.pl-root *')].filter((e) => !e.closest('.pl-progress, svg') && e.offsetWidth > 0);
+        const boxes = () => all.map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [x, y, width, height].map(Math.round).join(); });
+        const was = boxes();
+        for (const label of ['tours', 'a long label: what waiting would do, ephemeris, and the way to the next of the planets (12 of 345)']) bar.show(label, 1, 2);
+        await new Promise((r) => setTimeout(r, 400));
+        const now = boxes();
+        // (The text beside the bar gives way to it, on its line.)
+        const moved = all.flatMap((e, i) => (now[i] !== was[i] && !e.closest('.pl-chain-sum') ? [`${e.className || e.tagName}: ${was[i]} -> ${now[i]}`] : []));
+        const cancel = root.querySelector<HTMLElement>('.pl-progress:not([style*="none"]) button')!;
+        const c = cancel.getBoundingClientRect(), t = cancel.parentElement!.querySelector('.pl-track')!.getBoundingClientRect(), r = root.getBoundingClientRect();
+        const others = all.filter((e) => e.matches('.pl-foot button, .pl-foot .pl-chain-sum')).map((e) => e.getBoundingClientRect());
+        const out = {
+          moved, top: document.elementFromPoint((c.left + c.right) / 2, (c.top + c.bottom) / 2) === cancel, inside: c.right <= r.right && c.bottom <= r.bottom, track: t.width >= 40,
+          covers: others.some((o) => o.left < c.right && t.left < o.right && o.top < c.bottom && c.top < o.bottom),
+        };
+        bar.hide();
+        return out;
+      }, tab);
+      expect(at, `${tab} ${width} x ${height}`).toEqual({ moved: [], top: true, inside: true, track: true, covers: false });
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: in a wide window the results are beside a square map, live and still; in a narrow one at the end', async ({ page }) => {
   await page.setViewportSize({ width: 2055, height: 1113 });
   await fresh(page);

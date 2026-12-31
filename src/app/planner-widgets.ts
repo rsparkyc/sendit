@@ -235,13 +235,19 @@ export class PassSidePicker {
   }
 }
 
+/**
+ * The line of a tab's footer that keeps room for the progress bar: `first`, which is always there, gives way to it, and nothing
+ * else changes its size or its place when a job starts or ends.
+ */
+export const busyLine = (...first: HTMLElement[]): HTMLElement => el('div', { className: 'pl-line' }, ...first);
+
 export class Progress {
   readonly root = el('div', { className: 'pl-progress' });
   private readonly bar = el('div', { className: 'pl-bar' });
   private readonly text = el('div', { className: 'pl-ptext' });
   private wait: ReturnType<typeof setTimeout> | null = null;
   constructor(onCancel: () => void) {
-    const cancel = button('Cancel', onCancel);
+    const cancel = button('Cancel', onCancel, 'small');
     this.root.append(el('div', { className: 'pl-track' }, this.bar), this.text, cancel);
     this.hide();
   }
@@ -249,7 +255,7 @@ export class Progress {
     // Most jobs are over at once: only one that takes a while gets a bar.
     this.wait ??= setTimeout(() => { this.root.style.display = ''; }, 250);
     this.bar.style.width = `${total > 0 ? Math.round((100 * done) / total) : 0}%`;
-    this.text.textContent = label;
+    this.text.textContent = this.root.title = label;
   }
   hide(): void {
     if (this.wait !== null) clearTimeout(this.wait);

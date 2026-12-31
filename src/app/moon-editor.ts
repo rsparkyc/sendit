@@ -25,7 +25,7 @@ import { budget } from './nodes';
 import { fmtDv, fmtDvFine } from './numfmt';
 import { memberOf, type FlybyReport } from './planning-layer';
 import type { Progress as OnProgress } from './planner-client';
-import { button, FlybyDistance, fold, pane, Progress, Stale } from './planner-widgets';
+import { busyLine, button, FlybyDistance, fold, pane, Progress, Stale } from './planner-widgets';
 import { systemView, type SystemView } from './system-view';
 import { DAY } from './time';
 import { TimeField } from './time-field';
@@ -225,7 +225,7 @@ export class MoonEditor {
         el('div', { className: 'hint', textContent: 'On the map every orbit about the planet is a point: how close it comes to the planet across, how far out it goes up. All orbits on one of a moon’s lines meet that moon at the same v∞, so a pass moves the ship along such a line, and where two moons’ lines cross it can change from one moon to the other. Point at an orbit to read how fast it meets each moon; the lines for those speeds then show too. The arrow keys do the same, with Shift from dot to dot.' }),
         el('div', { className: 'hint', textContent: 'By hand: each large dot on the map is a pass that can come next. Click one, then the next, and have the rest found whenever you like. How high a pass is follows from where the ship goes after it, so it is known once the next one is picked.' }),
         el('div', { className: 'hint', textContent: 'Finding a tour takes up to a minute; it takes the moons where they really are, and the ship on ellipses between them. Flying it takes two to six minutes: every pass is aimed and flown in the full simulation, and where a pass turns out not to lead on, another way or another tour is tried, so the list can change and get shorter. The last orbit is flown on for a year to see that it lasts. No burn goes exactly as planned: small corrections come on top as you fly.' })),
-    ], [this.out, this.sum, el('div', { className: 'pl-row' }, this.flyBtn, this.restBtn, this.backBtn, this.flyHandBtn, this.changeBtn, this.findBtn, this.widerBtn, this.handBtn)]);
+    ], [this.out, busyLine(this.sum, this.progress.root), el('div', { className: 'pl-row' }, this.flyBtn, this.restBtn, this.backBtn, this.flyHandBtn, this.changeBtn, this.findBtn, this.widerBtn, this.handBtn)]);
     this.picker.append(this.pickerSaid, this.options.root);
     const body = this.root.firstElementChild!;
     // Beside the map there is room for all of what was found; in a narrower window it comes after the goal.
@@ -235,7 +235,7 @@ export class MoonEditor {
     const main = el('div', { className: 'pl-chain-main' }, column);
     this.results.append(this.numbers, this.longerBtn, this.refineBtn, el('div', { className: 'hint', textContent: 'Radiation near the planet is not modeled.' }));
     this.strip.append(this.map.root);
-    this.root.prepend(this.progress.root, head, main);
+    this.root.prepend(head, main);
     help.before(found);
     new ResizeObserver(([e]) => {
       const { width, height } = e.contentRect;

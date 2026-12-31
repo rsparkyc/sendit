@@ -60,7 +60,7 @@ import { DAY } from './time';
 import { TimeField } from './time-field';
 import { DAY_SLACK, dayAt, dayStart, fmtDay } from './timefmt';
 import { fromSurface, onDistanceMode } from './units';
-import { FlybyDistance, fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
+import { busyLine, FlybyDistance, fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
 import type { MissionPlan } from './mission-layer';
 
 const DEG = 180 / Math.PI;
@@ -431,7 +431,7 @@ export class ChainEditor {
         el('div', { className: 'hint', textContent: `The “Routes” tab over the map looks for whole sequences and their dates: from the first stop to a ${noun} you choose, with a limit on the departure v∞ and on the number of flybys. It follows the same lines from ${noun} to ${noun}, turning no more at each pass than the lowest safe altitude allows, with ${noun}s on circles in one plane. It does know that a ${noun} passed twice must have come around in time, but not where the ${noun}s are on any date: a route is a candidate, not a trajectory. The best have a small launch and a slow arrival, take less time, and need fewer ${noun}s in the right place. So each is then searched for dates, as “Search dates” does, around the chain’s departure (or after the mission starts, if that is later), and the list goes by what those dates take: every number in it is of real dates. Click one to make it the chain on those dates. Another departure date, search range or capture searches them all again; if nothing good comes up, change those. Tours that need a burn between ${noun}s are not found.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then for each later leg the smallest burn that gives its next pass, at the time after the flyby when it takes the least (or at the flyby, where the chain has a burn), and with a capture the burn into its orbit at the last closest approach. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
         el('div', { className: 'hint', textContent: `Plausibility check only: ${noun}-center to ${noun}-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burns window.` })),
-    ], [this.useOut, this.status, this.sum,
+    ], [this.useOut, this.status, busyLine(this.sum),
       el('div', { className: 'pl-row' }, this.useBtn,
         btn('Search dates', () => void this.search(), '', 'Search dates: find the cheapest dates within the search range that let every flyby be high enough'),
         this.undoBtn)]);
@@ -945,7 +945,7 @@ export class ChainEditor {
     if (!found) this.settleReturns();
     // The last result is for another chain: "Use this chain" waits for the next one.
     this.last = null;
-    this.status.textContent = '';
+    this.status.textContent = this.status.title = '';
     delete this.status.dataset.search;
     this.where.expire();
     this.routes.expire();
@@ -1831,6 +1831,8 @@ export class ChainEditor {
     const say = (state: string, text: string) => {
       this.status.dataset.search = state;
       this.status.textContent = [after, text].filter(Boolean).join(' ');
+      // (On one line while it looks, so that nothing moves: planner.css.)
+      this.status.title = state === 'busy' ? this.status.textContent : '';
     };
     const around = this.around();
     const by = this.searchedBy(around, this.lastId);

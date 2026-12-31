@@ -14,7 +14,9 @@
 .pl-foot { flex: none; max-height: 65%; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 6px; background: var(--surface-1); border-top: 1px solid var(--edge); }
 .pl-foot > .ui-btn { align-self: flex-start; }
 
-.pl-status:empty, .pl-chain-status:empty { display: none; }
+.pl-status:empty { display: none; }
+/* (Room for what a computed plot says, so that the plot keeps its size.) */
+.pl-transfer .pl-status { min-height: 2lh; }
 .pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-2); }
 .pl-days { --label-w: 90px; max-width: 350px; row-gap: 2px; }
@@ -35,10 +37,19 @@
 .pl-table th { color: var(--text-2); font-weight: 500; }
 .pl-waiting td { vertical-align: middle; }
 
-.pl-progress { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); background: var(--surface-1); border-bottom: 1px solid var(--edge); }
+.pl-progress { display: flex; align-items: center; gap: var(--sp-2); }
+/* The footer's line with room for it (planner-widgets.ts busyLine), beside what is always there. */
+.pl-line { display: flex; align-items: center; gap: var(--sp-3); min-height: 22px; }
+.pl-line > .ui-btn { flex: none; }
+.pl-line > .pl-chain-sum { flex: 1 1 0; }
+.pl-line > .pl-progress { flex: 0 1 460px; margin-left: auto; }
 .pl-track { flex: 1 1 6rem; height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
 .pl-bar { height: 100%; background: var(--text); transition: width 0.1s; }
-.pl-ptext { flex: 2 1 10rem; font-size: var(--fs-small); color: var(--text-2); }
+.pl-ptext { flex: 2 1 10rem; font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 699.98px) {
+  .pl-line > .pl-progress { flex-basis: 150px; }
+  .pl-line > .pl-progress > .pl-ptext { display: none; }
+}
 
 /* Transfer: the plot takes the room there is. */
 .pl-transfer .pl-main { flex: 1 0 auto; display: flex; flex-direction: column; gap: 6px; }
@@ -214,6 +225,14 @@
 .pl-chain > .pl-foot > .pl-apply-out:not(:empty) { display: contents; }
 .pl-chain .pl-apply-rest { flex: 0 1 auto; min-height: 0; }
 .pl-apply-out:not(:empty) ~ .pl-chain-status { display: none; }
+/* Its room is always there, and while a search runs it takes no more (all of it is in the tooltip). */
+.pl-chain-status { min-height: 1lh; }
+.pl-chain-status:empty::before { content: 'Search dates looks for the cheapest dates that can be flown.'; }
+.pl-chain-status[data-search="busy"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+@container (max-width: 439.98px) {
+  .pl-chain-status { min-height: 2lh; }
+  .pl-chain-status[data-search="busy"] { -webkit-line-clamp: 2; }
+}
 .pl-chain-main { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .pl-strip { flex: 0 0 clamp(120px, min(35cqh + 27px, 100% - 252px), 367px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
 /* Three views in one place, as wide in each, and over them their tabs. (27 px in the strip's height is for those; longer words go on two lines.) */
