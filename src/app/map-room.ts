@@ -40,6 +40,7 @@ export class MapRoom {
       if (this.big) this.keep(() => this.arrange());
       else this.arrange();
     }).observe(root);
+    new ResizeObserver(() => this.bar()).observe(this.over);
   }
 
   get big(): boolean {
@@ -56,6 +57,7 @@ export class MapRoom {
     this.pin(false);
     this.body.style.minHeight = '';
     this.at = this.over.scrollTop = 0;
+    this.bar();
     if (!on) [this.body.scrollTop, found.scrollTop] = [this.under, this.aside];
   }
 
@@ -96,6 +98,16 @@ export class MapRoom {
     const { strip } = this.parts;
     strip.style.minHeight = '';
     if (on) strip.style.minHeight = `max(${getComputedStyle(strip).minHeight}, ${strip.getBoundingClientRect().height}px)`;
+  }
+
+  /**
+   * While the map is enlarged a progress bar lies over the end of what is in view, right above the footer (planner.css). Over the tab, as
+   * else, it would make it lower: the map, the plots, and so the place scrolled to, would change as it comes and again as it goes.
+   */
+  private bar(): void {
+    const planner = this.parts.root.closest<HTMLElement>('.pl-root');
+    if (!planner || !this.big || !this.over.clientHeight) return;
+    planner.style.setProperty('--bar-bottom', `${planner.getBoundingClientRect().bottom - this.over.getBoundingClientRect().bottom}px`);
   }
 
   /** The tab is shown again. (Chromium comes back up to some lines off, with what is above laid out anew, and an element that was taken out of the page at its top.) */

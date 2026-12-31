@@ -325,8 +325,9 @@ export class PlotAxes {
       const [a, b] = [this.view, this.goal];
       const gliding = a !== b && !!a && !!b;
       if (gliding) {
-        // (At least half a frame, so that the first one after a turn of the wheel already moves.)
-        const dt = Math.max(8, Math.min(50, now - this.frameAt));
+        // (At least half a frame, so that the first one after a turn of the wheel already moves. As long as the frame took, however long
+        // that is: where frames are slow it is there after one or two of them, not after seconds.)
+        const dt = Math.max(8, now - this.frameAt);
         this.frameAt = now;
         const x = glide(a.x, b.x, dt), y = glide(a.y, b.y, dt);
         this.view = x === b.x && y === b.y ? b : { x, y };

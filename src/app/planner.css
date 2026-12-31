@@ -225,10 +225,13 @@
 /* A map of orbits (pass-map.ts), where the next pass can go or a tour of moons: a picture, and under it room for its longest texts. The Tisserand Graph is in the map's place, taller and just as wide, so that the results beside it stay as they are. */
 .pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
 .pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(147px, min(66cqh + 27px, 100% - 170px), 507px); }
-/* Enlarged, it has all there is above the footer but for the start of what follows, which says that there is more: the map scrolls away with the rest, and what was found is there too (map-room.ts, which also keeps the place scrolled to: a browser's own way of that moves it when the progress bar comes, which makes the map lower by as much). */
+/* Enlarged, it has all there is above the footer but for the start of what follows, which says that there is more: the map scrolls away with the rest, and what was found is there too (map-room.ts, which also keeps the place scrolled to, not the browser by its own way). */
 :is(.pl-chain-main, .pl-tour-column):has(> .pl-strip.big) { overflow: hidden auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 :is(.pl-chain-main, .pl-tour-column) > .pl-strip.where.big { flex: none; min-height: calc(100% - 44px); }
 :is(.pl-chain-main, .pl-tour-column) > .pl-strip.big ~ .pl-scroll { flex: none; box-sizing: border-box; overflow: visible; }
+/* (Then a progress bar takes no room either: map-room.ts says why, and where the footer begins.) */
+.pl-root { position: relative; }
+.pl-root:has(.pl-chain-tab:not([hidden]) > .pl-chain:not([hidden]) .pl-strip.big) .pl-progress { position: absolute; z-index: 3; inset: auto 0 var(--bar-bottom, 0); border-top: 1px solid var(--edge); border-bottom: 0; background: var(--panel-solid); }
 .pl-strip.big > .pl-views > .pl-where { flex: 1 0 auto; }
 .pl-strip.big .pl-where { overflow: visible; }
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
