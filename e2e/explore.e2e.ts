@@ -336,5 +336,13 @@ test('exploring zoomed in: marks come apart, no drag is a step, a click takes wh
   await readable('Body to explore from');
   await pl.getByRole('button', { name: 'Explore', exact: true }).click();
   await readable('Pass to look at');
+  // The map is as large either way, enlarged in a narrow window too.
+  await pl.evaluate((e) => Object.assign(e.style, { width: '460px', height: '740px' }));
+  await pl.getByRole('button', { name: /^Enlarge/ }).click();
+  await measure(where, []);
+  const plain = await pic.boundingBox();
+  await pl.getByRole('button', { name: 'Explore', exact: true }).click();
+  await measure(where, []);
+  expect(await pic.boundingBox()).toEqual(plain);
   expect(errors).toEqual([]);
 });

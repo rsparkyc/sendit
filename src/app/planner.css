@@ -14,7 +14,9 @@
 .pl-foot { flex: none; max-height: 65%; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 6px; background: var(--surface-1); border-top: 1px solid var(--edge); }
 .pl-foot > .ui-btn { align-self: flex-start; }
 
-.pl-status:empty, .pl-chain-status:empty { display: none; }
+.pl-status:empty { display: none; }
+/* (Room for what a computed plot says, so that the plot keeps its size.) */
+.pl-transfer .pl-status { min-height: 2lh; }
 .pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-2); }
 .pl-days { --label-w: 90px; max-width: 350px; row-gap: 2px; }
@@ -35,10 +37,19 @@
 .pl-table th { color: var(--text-2); font-weight: 500; }
 .pl-waiting td { vertical-align: middle; }
 
-.pl-progress { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); background: var(--surface-1); border-bottom: 1px solid var(--edge); }
+.pl-progress { display: flex; align-items: center; gap: var(--sp-2); }
+/* The footer's line with room for it (planner-widgets.ts busyLine), beside what is always there. */
+.pl-busy-line { display: flex; align-items: center; gap: var(--sp-3); min-height: 22px; }
+.pl-busy-line > .ui-btn { flex: none; }
+.pl-busy-line > .pl-chain-sum { flex: 1 1 0; }
+.pl-busy-line > .pl-progress { flex: 0 1 460px; margin-left: auto; }
 .pl-track { flex: 1 1 6rem; height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
 .pl-bar { height: 100%; background: var(--text); transition: width 0.1s; }
-.pl-ptext { flex: 2 1 10rem; font-size: var(--fs-small); color: var(--text-2); }
+.pl-ptext { flex: 2 1 10rem; font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 699.98px) {
+  .pl-busy-line > .pl-progress { flex-basis: 150px; }
+  .pl-busy-line > .pl-progress > .pl-ptext { display: none; }
+}
 
 /* Transfer: the plot takes the room there is. */
 .pl-transfer .pl-main { flex: 1 0 auto; display: flex; flex-direction: column; gap: 6px; }
@@ -204,7 +215,29 @@
 .pl-chain > .pl-foot > *, .pl-chain .pl-outcome { flex: none; }
 .pl-chain > .pl-foot > .pl-apply-out:not(:empty) { display: contents; }
 .pl-chain .pl-apply-rest { flex: 0 1 auto; min-height: 0; }
-.pl-apply-out:not(:empty) ~ .pl-chain-status { display: none; }
+.pl-apply-out:not(:empty) ~ .pl-busy-line > .pl-chain-status { display: none; }
+/* Its room is always there: a line of its own over the sum, or in a wide window beside that. While a search runs it takes no more (all of it is in the tooltip). */
+.pl-busy-line:has(> .pl-chain-status) { flex-wrap: wrap; row-gap: 6px; }
+.pl-chain-status { order: -1; flex: 1 0 100%; min-height: 1lh; }
+.pl-chain-status:empty::before { content: 'Search dates looks for the cheapest dates that can be flown.'; }
+@container (min-width: 900px) {
+  .pl-busy-line:has(> .pl-chain-status) { flex-wrap: nowrap; }
+  /* (The status begins at the same place with the bar and without.) */
+  .pl-busy-line:has(> .pl-chain-status) > .pl-chain-sum { flex: 0 0 36%; }
+  .pl-busy-line:has(> .pl-chain-status) > .pl-progress { flex-basis: min(460px, 34%); }
+  .pl-chain-status { order: 0; flex: 1 1 0; }
+  .pl-chain-status:empty::before { content: none; }
+}
+.pl-chain-status[data-search="busy"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+/* (A narrow window has the status on a line of its own: the footer is close there, and gives that height back to the map.) */
+@container (max-width: 560px) {
+  .pl-chain > .pl-foot { gap: 4px; padding-block: 4px; }
+  .pl-busy-line:has(> .pl-chain-status) { row-gap: 0; }
+}
+@container (max-width: 439.98px) {
+  .pl-chain-status { min-height: 2lh; }
+  .pl-chain-status[data-search="busy"] { -webkit-line-clamp: 2; }
+}
 .pl-chain-main { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .pl-strip { flex: 0 0 clamp(120px, min(35cqh + 27px, 100% - 252px), 367px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
 /* Three views in one place, as wide in each, and over them their tabs. (27 px in the strip's height is for those; longer words go on two lines.) */
@@ -220,9 +253,6 @@
 :is(.pl-chain-main, .pl-tour-column):has(> .pl-strip.big) { overflow: hidden auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 :is(.pl-chain-main, .pl-tour-column) > .pl-strip.where.big { flex: none; min-height: calc(100% - 44px); }
 :is(.pl-chain-main, .pl-tour-column) > .pl-strip.big ~ .pl-scroll { flex: none; box-sizing: border-box; overflow: visible; }
-/* (Then a progress bar takes no room either: map-room.ts says why, and where the footer begins.) */
-.pl-root { position: relative; }
-.pl-root:has(.pl-chain-tab:not([hidden]) > .pl-chain:not([hidden]) .pl-strip.big) .pl-progress { position: absolute; z-index: 3; inset: auto 0 var(--bar-bottom, 0); border-top: 1px solid var(--edge); border-bottom: 0; background: var(--panel-solid); }
 .pl-strip.big > .pl-views > .pl-where { flex: 1 0 auto; }
 .pl-strip.big .pl-where { overflow: visible; }
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
@@ -265,6 +295,9 @@
 @container (max-width: 560px) {
   .pl-strip.big .pl-view-tabs { right: 0; width: auto; border-right: 0; }
   .pl-strip.big > .pl-views .pl-where-head { --ctl-h: 24px; padding: 28px 6px 0; }
+  .pl-strip.big .pl-where-text { padding-block: 0 2px; }
+  .pl-strip.big :is(.pl-where-leg, .pl-explore-foot) { padding-bottom: 3px; }
+  .pl-strip.big .pl-explore-foot { min-height: calc(var(--ctl-h) + 3px); }
 }
 /* The legs that the orbit chosen can be. */
 .pl-where-leg { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 0 6px 6px; font-size: var(--fs-small); }

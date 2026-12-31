@@ -67,7 +67,6 @@
 .aim-tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin: 2px 0; padding: var(--sp-1) var(--sp-2) 0; background: var(--surface-1); border-radius: var(--radius); }
 .aim-form { --ctl-h: 24px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--sp-1) var(--sp-2); }
 .aim-form :is(.ui-input, .ui-btn) { padding-block: 1px; }
-.aim-tool .pl-progress { padding: 0; background: none; border: 0; }
 .aim-tool .bad { color: var(--bad); }
 .aim-tool .ui-fold { border-top: 0; }
 .aim-tool .ui-fold > summary { min-height: 22px; font-size: var(--fs-small); color: var(--text-2); }

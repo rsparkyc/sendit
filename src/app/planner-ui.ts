@@ -37,7 +37,7 @@ import {  } from './units';
 import { Canceled, PlannerClient } from './planner-client';
 import { RouteDates } from './route-dates';
 import { NumberField } from './number-field';
-import { button, dayField, field2, fold, foldNote, FlybyDistance, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
+import { busyLine, button, dayField, field2, fold, foldNote, FlybyDistance, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
 import { CoursePane } from './course-ui';
 import { Corrector } from './corrector';
 import { AimTool } from './aim-tool';
@@ -114,6 +114,7 @@ export class PlannerWindow {
   private before: Transfer | null = null;
   private readonly readout = el('div', { className: 'pl-readout' });
   private readonly status = note('hint', '', 'pl-status');
+  private readonly inserted = note('hint', 'The departure burn is in the plan.', '', { hidden: true });
   private readonly insertBtn = button('Insert departure burn', () => void this.insertDeparture(), 'primary');
   /** What inserting does to the launch, or why it cannot. */
   private readonly launchNote = note('hint', '', 'pl-launchnote');
@@ -233,7 +234,7 @@ export class PlannerWindow {
       chain: { text: 'Flyby chain', panel: chain },
       course: { text: 'Correct course', panel: course },
     }, (id) => this.switched(id), '', { main: true });
-    const root = el('div', { className: 'pl-root' }, this.tabs.root, this.progress.root, el('div', { className: 'pl-body' }, transfer, chain, course));
+    const root = el('div', { className: 'pl-root' }, this.tabs.root, el('div', { className: 'pl-body' }, transfer, chain, course));
     // A button pressed with the mouse gives the focus back to the window, so Space still means play; one reached with
     // the keyboard keeps its own Space and Enter.
     root.addEventListener('click', (e) => {
@@ -368,6 +369,9 @@ export class PlannerWindow {
       else this.moonUi.root.remove();
     }
     this.chainUi.root.hidden = moons;
+    // One bar for the jobs of all tabs, in the footer of the one that shows.
+    const shown = id === 'chain' ? (moons ? this.moonUi : this.chainUi).root : id === 'course' ? this.course.root : this.readout.parentElement!;
+    shown.querySelector('.pl-busy-line')!.append(this.progress.root);
     if (id === 'transfer') this.chart.draw();
     if (id === 'course') this.course.show();
     if (id === 'chain' && this.isOpen && !moons) {
@@ -413,7 +417,7 @@ export class PlannerWindow {
     this.refineBox.append(
       this.altIn.root, field2('Pass', this.side.select), this.side.angleField, this.altIn.low, this.refineBtn);
     return pane('pl-transfer', [main, el('div', { className: 'pl-side' }, this.datesFold, this.launchFold, legend)],
-      [el('div', { className: 'pl-use' }, this.readout, this.launchNote, this.insertBtn, this.refineBox, this.result)]);
+      [el('div', { className: 'pl-use' }, this.readout, this.launchNote, busyLine(this.insertBtn, this.inserted), this.refineBox, this.result)]);
   }
 
   /** Other bodies or another mission: the chart, and what was chosen on it, no longer apply. */
@@ -438,6 +442,7 @@ export class PlannerWindow {
     this.launchFold.hidden = !sel;
     this.launchNote.hidden = !sel || inPlan;
     this.insertBtn.hidden = inPlan;
+    this.inserted.hidden = !inPlan;
     this.insertBtn.disabled = !sel || this.launchNote.classList.contains('error');
     this.refineBox.hidden = !inPlan;
     if (inPlan) this.altIn.bodyChanged();

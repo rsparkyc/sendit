@@ -322,12 +322,12 @@ test('a tour of moons: the map enlarged scrolls away to the goal, the list and t
     // It stays there in every frame, also while the list is gone and the tab has little left to scroll.
     const high = () => tour.locator('.pl-strip').evaluate((e) => (e as HTMLElement).offsetHeight);
     await noteScroll(column);
-    const map = await high();
+    const map = await high(), tab = await column.evaluate((e) => (e as HTMLElement).offsetHeight);
     await second.click();
     await expect(rows).toHaveCount(3);
     await idle(page);
     await measure(where, []);
-    expect(await noted(column)).toMatchObject({ tops: [mid], maps: [map] });
+    expect(await noted(column)).toMatchObject({ tops: [mid], maps: [map], tabs: [tab] });
     // So it does far down, by the stops: at once, and with a search so slow that its bar comes and goes, and all is drawn anew under it.
     for (const slow of [false, true]) {
       await shown(rows.last());
@@ -353,8 +353,8 @@ test('a tour of moons: the map enlarged scrolls away to the goal, the list and t
       await idle(page);
       await measure(where, []);
       const seen = await noted(column);
-      expect(seen, slow ? 'slow' : 'at once').toMatchObject({ tops: [low], maps: [map] });
-      if (slow) expect(seen).toMatchObject({ bar: true, off: [0] });
+      expect(seen, slow ? 'slow' : 'at once').toMatchObject({ tops: [low], maps: [map], tabs: [tab] });
+      if (slow) expect(seen).toMatchObject({ bar: true, over: [0] });
       await shown(second);
       await second.click();
       await expect(rows).toHaveCount(3);

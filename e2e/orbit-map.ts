@@ -13,7 +13,7 @@ export interface Spot {
  * Where these are, once the picture stays as it is for three frames: the first that matches each of `parts`, or with `last` the last.
  *
  * All of it in one go in the page, never found first and measured then: the map draws all its marks anew whenever its size changes,
- * and that is a frame after what changed it. When a search ends its progress bar goes and the map gets 12 px higher: a dot found before
+ * and that is a frame after what changed it (a window made larger, or words of the footer that take another line): a dot found before
  * that frame was no longer in the page when it was measured, on a slow runner. The wait is for frames, however long each one takes.
  */
 export const measure = (where: Locator, parts: string[], last = false): Promise<Spot[]> => where.evaluate(async (root, { parts, last }) => {
@@ -132,21 +132,21 @@ export function zoomButtons(where: Locator): Promise<{ shown: number; places: nu
 }
 
 /**
- * Notes, in every frame, where the enlarged map's tab (`main`) is scrolled to and how high the map is, until `noted` is asked for:
- * all that was seen, each once. `bar`: the bar of a search that takes a while was seen; `off`: how far it was from the tab's end, over which it lies.
+ * Notes, in every frame, where the enlarged map's tab (`main`) is scrolled to and how high the map and the tab are, until `noted` is asked for:
+ * all that was seen, each once. `bar`: the bar of a search that takes a while was seen; `over`: how far it lay over the tab (it is in the footer).
  */
 export function noteScroll(main: Locator): Promise<void> {
   return main.evaluate((e) => {
-    const seen = (window as any).scrollSeen = { tops: new Set<number>(), maps: new Set<number>(), off: new Set<number>(), bar: false };
+    const seen = (window as any).scrollSeen = { tops: new Set<number>(), maps: new Set<number>(), tabs: new Set<number>(), over: new Set<number>(), bar: false };
     const strip = e.querySelector<HTMLElement>(':scope > .pl-strip')!, bars = [...document.querySelectorAll<HTMLElement>('.pl-progress')];
     const look = () => {
       if ((window as any).scrollSeen !== seen) return;
       seen.tops.add(e.scrollTop);
       seen.maps.add(strip.offsetHeight);
+      seen.tabs.add(e.offsetHeight);
       for (const b of bars) if (b.offsetHeight > 0) {
         seen.bar = true;
-        const [p, q] = [b.getBoundingClientRect(), e.getBoundingClientRect()];
-        seen.off.add(Math.round(Math.max(Math.abs(p.bottom - q.bottom), Math.abs(p.left - q.left), Math.abs(p.right - q.right))));
+        seen.over.add(Math.max(0, Math.round(e.getBoundingClientRect().bottom - b.getBoundingClientRect().top)));
       }
       requestAnimationFrame(look);
     };
@@ -154,10 +154,10 @@ export function noteScroll(main: Locator): Promise<void> {
   });
 }
 
-export function noted(main: Locator): Promise<{ tops: number[]; maps: number[]; off: number[]; bar: boolean }> {
+export function noted(main: Locator): Promise<{ tops: number[]; maps: number[]; tabs: number[]; over: number[]; bar: boolean }> {
   return main.evaluate(() => {
-    const { tops, maps, off, bar } = (window as any).scrollSeen;
+    const { tops, maps, tabs, over, bar } = (window as any).scrollSeen;
     (window as any).scrollSeen = null;
-    return { tops: [...tops], maps: [...maps], off: [...off], bar };
+    return { tops: [...tops], maps: [...maps], tabs: [...tabs], over: [...over], bar };
   });
 }

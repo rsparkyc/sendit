@@ -83,7 +83,8 @@ test('a node picked on the map lights its row, and an apsis picked there takes o
   await page.evaluate(() => { const c = (window as any).sendit.camera; c.elevation = 1.3; c.setDistance(1e8, true); });
   const pick = async (key: string) => {
     await allWindows(page, false); // (no marker is named under one)
-    const at = () => page.evaluate((k) => { const e = document.querySelector(`.label[data-key="${k}"] .dot`)!.getBoundingClientRect(); return { x: e.x + e.width / 2, y: e.y + e.height / 2 }; }, key);
+    // (The markers follow the camera in the next frame: two looks within one would find them still where they were.)
+    const at = () => page.evaluate(async (k) => { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const e = document.querySelector(`.label[data-key="${k}"] .dot`)!.getBoundingClientRect(); return { x: e.x + e.width / 2, y: e.y + e.height / 2 }; }, key);
     await expect(page.locator(`.label[data-key="${key}"] .dot`)).toBeVisible();
     let was = await at();
     await expect.poll(async () => { const p = was; was = await at(); return Math.hypot(was.x - p.x, was.y - p.y); }).toBeLessThan(0.5);
