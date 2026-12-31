@@ -9,6 +9,7 @@
 import { passText } from '../src/app/chain-views';
 import type { FlybyReport } from '../src/app/planning-layer';
 import { expect, test, type Locator, type Page } from './test';
+import { noteTrouble } from './orbit-map';
 import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -418,8 +419,8 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   expect(Math.abs(Number((await pl.locator('.pl-chain-sum .cost').first().textContent())!.replace(/[^\d.]/g, '')) * 1e3 - dv[4])).toBeLessThan(7);
   for (const [i, body] of [[2, 'venus'], [3, 'mars']] as const) {
     const [burn, vInf, change] = await burns.nth(i).locator('td').allTextContents().then((t) => t.slice(1));
-    const shown = pl.locator(`.pl-flyby-card[data-body="${body}"] .pl-kv`).first().locator('dd');
-    expect((await shown.allTextContents()).slice(-2)).toEqual([change, burn]);
+    const shown = pl.locator(`.pl-flyby-card[data-body="${body}"] .pl-pass-numbers`).first().locator('.ui-kv > b');
+    expect((await shown.allTextContents()).slice(-2).map((t) => t.replace(/\u00a0/g, ' '))).toEqual([change, burn]);
     await expect(pl.locator(`.pl-flyby-card[data-body="${body}"]`).first()).toContainText(`v∞ ${vInf.replace(' →', ' in,')} out`);
   }
   await page.screenshot({ path: `${SHOTS}/4-chain.png` });
@@ -608,7 +609,7 @@ test('flyby chain: no verdict or number of a flyby changes the height of a row, 
           for (const c of cards) {
             const text = c.querySelector('.pl-pass-text')!;
             text.innerHTML = text.querySelector('.pl-pass-name')!.outerHTML + p.text;
-            c.querySelector('.pl-kv')!.innerHTML = p.numbers;
+            c.querySelector('.pl-pass-numbers')!.innerHTML = p.numbers;
             c.querySelector('.ui-fold-note')!.textContent = p.note;
           }
           return [...root.querySelectorAll<HTMLElement>('.pl-legplot-card, .pl-flyby-card .pl-pass-text, .pl-flyby-card .ui-fold')].map((e) => e.offsetHeight).join();
@@ -1796,6 +1797,27 @@ test('flyby chain: while Where next? waits for the chain it is dim, says why, an
   await expect(text).toBeVisible();
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 - 1);
   await expect(text).toContainText(/\d:\d, back at Venus/);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: why Where next? waits stands over nothing and moves nothing, small and enlarged, in any layout or font', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await expect(pl.locator('.pl-reach')).toHaveCount(1);
+  const wrong: string[] = [];
+  for (const large of [false, true]) {
+    if (large) await pl.getByRole('button', { name: 'Enlarge', exact: true }).click();
+    for (const font of ['letter-spacing: 0', 'font-family: Verdana, "DejaVu Sans"']) for (const width of [400, 720, 1310]) {
+      await pl.evaluate((root, { font, width }) => {
+        const style = document.getElementById('wide') ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: 'wide' }));
+        style.textContent = `.planner .pl-where :not(svg, svg *) { ${font} !important; }`;
+        Object.assign(root.style, { left: '8px', top: '40px', width: `${width}px`, height: '865px' });
+      }, { font, width });
+      const said = await noteTrouble(pl.locator('.pl-where'), ['chainUi', 'where', 'map'], ['Loading planet positions…', 'The plots cover 1950 to 2100: part of this chain is outside']);
+      wrong.push(...said.map((s) => `${width} px wide, ${large ? 'enlarged' : 'small'}, ${font}: ${s}`));
+    }
+  }
+  expect(wrong).toEqual([]);
   expect(errors).toEqual([]);
 });
 

@@ -11,7 +11,7 @@
  * "Plan this leg" puts that one in the chain and looks for dates that come closest to those v∞ (chain-editor.ts). At the
  * first stop, before there is any flyby, the line is what the launch can give.
  */
-import { button, el, esc } from './dom';
+import { button, el, esc, note } from './dom';
 import { drawer, enlarger, roomy, writer } from './chain-views';
 import { distance, graph, graphSvg, isLarge, mapFrame, mapScale, meets, onLook, orbitSize, overlaySvg, passInfo, passScene, pointed, reachOf, speedsText, spotOf, type Graph, type MapBody, type MapFrame, type MapLayers, type MapPoint, type MapSystem, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
 import { legChoices, type LegChoice } from './leg-choice';
@@ -50,7 +50,7 @@ export class OrbitMap {
   private readonly svg = el('div', { className: 'pl-where-svg' });
   private readonly pic = el('div', { className: 'pl-where-pic', tabIndex: 0, role: 'slider' }, this.lines, this.svg);
   private readonly text = el('div', { className: 'pl-where-text' });
-  private readonly note = el('div', { className: 'pl-map-note', role: 'status' });
+  private readonly note = note('hint', '', 'pl-map-note', { role: 'status' });
   private readonly big = enlarger((on) => this.host.enlarge(on));
   readonly root: HTMLElement;
   private readonly paint = drawer(this.svg);
@@ -68,7 +68,7 @@ export class OrbitMap {
 
   constructor(private readonly host: OrbitMapHost, { head = null, foot = null }: { head?: HTMLElement | null; foot?: HTMLElement | null } = {}) {
     // (The button is over the picture, not in a corner of it: a small map has no room there beside nine planets' names.)
-    this.root = el('div', { className: 'pl-where' }, el('div', { className: 'pl-where-head' }, head, this.big.btn), this.pic, this.text, foot, this.note);
+    this.root = el('div', { className: 'pl-where' }, el('div', { className: 'pl-where-head' }, head, this.big.btn), this.pic, el('div', { className: 'pl-where-said' }, this.text, this.note), foot);
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
       this.draw();
@@ -118,7 +118,7 @@ export class OrbitMap {
   /** What is drawn is an earlier one, and this is why ('': it is not): dim, and it takes no input. */
   wait(why: string): void {
     this.root.classList.toggle('waiting', why !== '');
-    // The note lies over the readout: one or the other (its room stays).
+    // The note takes the readout's place: one or the other (its room stays).
     this.root.classList.toggle('noted', why !== '');
     if (this.note.textContent !== why) this.note.textContent = why;
   }

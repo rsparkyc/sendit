@@ -319,12 +319,11 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 .ui-kv.na > b { font-weight: 400; color: var(--text-2); }
 /* Notes (dom.ts `note`): a hint is a line of gray text; a note, a warning and an error are boxes, told apart by the color of the bar and the tint. */
 .hint { font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
-.ui-note, .pl-ok, .pl-note, .pl-warn, .pl-fail, .pl-stale { --tone: var(--edge-strong); padding: 3px var(--sp-2); font-size: var(--fs-text); line-height: 1.4; white-space: pre-line; overflow-wrap: break-word; color: var(--text); background: var(--surface-1); border-left: 2px solid var(--tone); border-radius: var(--radius); }
-.ui-note.warn, .pl-warn, .pl-stale { --tone: var(--warn); }
-.ui-note.error, .pl-fail { --tone: var(--bad); }
-:is(.ui-note.warn, .ui-note.error, .pl-warn, .pl-fail, .pl-stale) { background: color-mix(in srgb, var(--tone) 12%, transparent); }
+.ui-note { --tone: var(--edge-strong); padding: 3px var(--sp-2); font-size: var(--fs-text); line-height: 1.4; white-space: pre-line; overflow-wrap: break-word; color: var(--text); background: var(--surface-1); border-left: 2px solid var(--tone); border-radius: var(--radius); }
+.ui-note.warn { --tone: var(--warn); }
+.ui-note.error { --tone: var(--bad); }
+:is(.ui-note.warn, .ui-note.error) { background: color-mix(in srgb, var(--tone) 12%, transparent); }
 .ui-note:empty { display: none; }
-/* (.pl-ok to .pl-stale: the same under their old names, for moon-editor.ts. New ones are made with `note`.) */
 /* The one tag (dom.ts `tag`): a stage in its color, or a word in gray. Not for something to press. */
 .ui-tag { display: inline-block; padding: 0 4px; font: 700 var(--fs-small)/1.4 var(--mono); white-space: nowrap; color: #0b0b12; background: var(--tag); border-radius: 3px; }
 .ui-tag:not([style]) { color: var(--text-2); background: var(--surface-2); }
