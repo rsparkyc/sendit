@@ -97,6 +97,12 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   picked is the step, and the unit stands in the box, not in the label. In a table or a dense form use its `compact`
   form (the box alone), not another control. The Burns window's Δv rows (`Tuner`) are the exception: they share one step.
 - **One dropdown:** a plain `<select>`; `select-list.ts` gives every one the app's own list, so never open or build another.
+- **One version each of tabs, rows, notes and tags** (`dom.ts`): tabs are `tabStrip`, a name with its value is `valueRow` /
+  `valueRowHtml`, a message is `note` / `noteHtml` with a level (hint, note, warn, error), a tag is `tag`. No classes of
+  your own for their look; a class may only place them.
+- **One Tisserand chart:** any map of orbits by closest and farthest point is an `OrbitMap` (`pass-map.ts`). Its host says
+  what lies on it, what is read out and what a click does. Why it waits goes through `wait()`, which shows it in the
+  readout's place.
 
 ## Running things locally
 
