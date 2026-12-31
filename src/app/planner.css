@@ -416,7 +416,7 @@
 /* One stop a line; the one looked at is open under its line. */
 .pl-tour { max-width: 600px; }
 .pl-tour[hidden] { display: none; }
-.pl-tour-row { width: 100%; display: grid; grid-template-columns: 18px minmax(60px, 1.4fr) 76px 58px minmax(80px, 1.2fr) 46px; gap: 0 6px; align-items: baseline; padding: 3px 4px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; border-radius: var(--radius); }
+.pl-tour-row { width: 100%; display: grid; grid-template-columns: 18px minmax(60px, 1.4fr) 79px 61px minmax(80px, 1.2fr) 49px; gap: 0 3px; align-items: baseline; padding: 3px 4px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; border-radius: var(--radius); }
 button.pl-tour-row { cursor: pointer; }
 button.pl-tour-row:hover { background: var(--surface-1); }
 button.pl-tour-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
@@ -442,14 +442,14 @@ button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
 .pl-tour-picker[hidden], .pl-next[hidden] { display: none; }
 .pl-tour-said { display: grid; gap: 4px; line-height: 1.4; }
 .pl-next { max-height: 236px; overflow-y: auto; border: 1px solid var(--edge); border-radius: var(--radius); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
-.pl-next-row { width: 100%; display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 74px 64px 50px 38px 62px; gap: 0 5px; align-items: baseline; padding: 3px 6px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; }
+.pl-next-row { width: 100%; display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 77px 67px 53px 41px 65px; gap: 0 2px; align-items: baseline; padding: 3px 6px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; }
 .pl-next-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-next-row > :nth-child(n + 4) { text-align: right; }
 .pl-next-row small { color: var(--text-2); }
 /* In the narrowest windows both lists still show all their columns. */
 @container (max-width: 435px) {
-  .pl-tour-row { grid-template-columns: 12px minmax(0, 1fr) 73px 48px 76px 40px; column-gap: 3px; }
-  .pl-next-row { grid-template-columns: 8px minmax(0, 1fr) 72px 60px 38px 31px 39px; column-gap: 2px; }
+  .pl-tour-row { grid-template-columns: 12px minmax(0, 1fr) 73px 48px 76px 40px; }
+  .pl-next-row { grid-template-columns: 8px minmax(0, 1fr) 72px 60px 38px 31px 39px; }
   .pl-next-row.dead > :last-child { white-space: normal; } /* ("dead end") */
 }
 .pl-next-row.head { position: sticky; top: 0; align-items: end; font-size: var(--fs-small); color: var(--text-2); background: var(--panel-solid); }

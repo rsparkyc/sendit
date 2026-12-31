@@ -61,7 +61,7 @@ html.touch .label .text { padding: 8px 6px; margin: -8px -6px; line-height: 16px
 .tb-time { display: flex; flex-direction: column; font: 12px/1.25 var(--mono); }
 .tb-met { color: var(--muted); }
 .tb-status { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
-.chip { font: 600 13px/1.4 system-ui, sans-serif; color: var(--fg); background: none; cursor: pointer; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+.chip { font: 600 13px/1.4 system-ui, sans-serif; color: var(--fg); background: none; cursor: pointer; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.tone-ok { color: #08160e; background: var(--accent); border-color: var(--accent); }
 .chip.tone-fail { color: #fff; background: #b02525; border-color: #ff6b6b; }
 .chip.tone-busy { color: var(--warn); border-color: rgba(255, 207, 107, 0.5); }
@@ -586,8 +586,7 @@ html.touch .scrub-met { min-height: 44px; }
    Credits link and "?" never wrap or move; the key number ellipsizes (full text in its tooltip). */
 .topbar { flex-wrap: nowrap; }
 .tb-status { flex: 1 1 0; flex-wrap: nowrap; }
-/* (The key number gives way first, then the outcome.) */
-.tb-status > .chip { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+/* (The key number gives way first, then the outcome, .chip.) */
 .tb-status > .tb-key { flex: 0 1000 auto; }
 /* Results status ("Replaying…", "Preview…"): a reserved single line, so the panel does not grow and shrink on every edit. */
 .status.results-status { display: block; min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
