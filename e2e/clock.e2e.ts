@@ -261,6 +261,59 @@ test('a reload the moment the clock has moved, or while it runs, opens the fligh
   expect((await flight(page)).now).toBe(left);
 });
 
+test('a reload while playing opens the flight where it was left when the server is slow; a navigation that comes to nothing changes nothing (#426)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const [b] = await twoBurns(page);
+  await page.evaluate((s) => (window as any).sendit.setSeeds(s), [A]);
+  await page.evaluate((t) => (window as any).sendit.flyTo(t), b.start + b.duration + 60);
+  await settled(page);
+  // (The page says itself when it has written its address: Playwright cannot ask it while a navigation is under way.)
+  let written = () => {};
+  await page.exposeFunction('addressWritten', () => written());
+  const addressWritten = () => new Promise<void>((done) => { written = done; });
+  /** Tell of the first address written after a navigation has started, and note the clock as the page is left. */
+  const watch = () => page.evaluate(() => {
+    addEventListener('beforeunload', () => {
+      const from = location.hash;
+      const id = setInterval(() => { if (location.hash !== from) { clearInterval(id); (window as any).addressWritten(); } }, 20);
+    });
+    addEventListener('pagehide', () => sessionStorage.setItem('test.now', String((window as any).sendit.now())));
+  });
+  const clockLeft = async () => Number(await page.evaluate(() => sessionStorage.getItem('test.now')));
+  const playOn = async () => {
+    await warp(page, 2);
+    const t = await page.evaluate(() => { const w = (window as any).sendit; w.togglePlay(); return w.now() as number; });
+    await page.waitForFunction((x) => (window as any).sendit.now() > x + 30, t);
+  };
+  await watch();
+  await playOn();
+
+  // The document is held back until the running clock has written the address once more: the reload opens the older one.
+  const wrote = addressWritten();
+  await page.route(`${BASE}/`, async (route) => {
+    await wrote;
+    await route.continue();
+  });
+  await page.reload();
+  await page.unroute(`${BASE}/`);
+  await settled(page);
+  const left = await clockLeft();
+  expect(await flight(page)).toEqual({ now: left, seeds: [A, null], cursor: expect.closeTo(left, 2) });
+
+  // Nothing comes of a navigation (the answer has no content): the page plays on, its address follows, and it reloads as ever.
+  await watch();
+  await playOn();
+  await page.route(`${BASE}/nothing`, (route) => route.fulfill({ status: 204 }));
+  const wroteOn = addressWritten();
+  await page.evaluate(() => { location.href = '/nothing'; });
+  await wroteOn;
+  await page.reload();
+  await settled(page);
+  const again = await clockLeft();
+  expect(again).toBeGreaterThan(left + 30);
+  expect(await flight(page)).toEqual({ now: again, seeds: [A, null], cursor: expect.closeTo(again, 2) });
+});
+
 test('the past is locked: a flown burn has no controls, the launch and vehicle are fixed, and new burns go ahead of now', async ({ page }) => {
   test.setTimeout(240_000);
   const burns = await twoBurns(page);

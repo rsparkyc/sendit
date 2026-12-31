@@ -1312,12 +1312,15 @@ function saveNow(): void {
   save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile, st.tour);
   writeHash();
 }
+/** The address when the page last started being left: the one a reload opens, though the clock may write newer ones before `pagehide`. */
+let leftFrom: string | null = null;
+addEventListener('beforeunload', () => { leftFrom = location.hash; });
 addEventListener('pagehide', () => {
   // (A link pasted into the address bar and not opened yet is where the page is going: no note.)
-  const from = location.hash, to = (from === knownHash && hashNow()) || from;
+  const at = location.hash, to = at === knownHash ? hashNow() : null;
   saveNow();
   try {
-    noteLeft(sessionStorage, from, to);
+    noteLeft(sessionStorage, to === null ? [] : [leftFrom ?? at, at], to ?? at);
   } catch {
     // Storage full or blocked: a reload opens the address last written before.
   }
