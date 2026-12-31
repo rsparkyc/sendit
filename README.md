@@ -1320,10 +1320,11 @@ capacity; `scripts/test-lease.sh` tests the mechanism. `scripts/when-idle.sh` is
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request, as parallel jobs:
+`.github/workflows/ci.yml` runs on every pull request, on every push to `main`, and twice a week on `main`, as parallel jobs:
 
 | job | what | needs |
 |---|---|---|
+| `changes` | what has to run: nothing for documentation, and on `main` only the deploy when the pull request tested the same tree (below) | |
 | `ui-exceptions` | the exceptions to the shared controls did not grow ("Shared controls" below) | |
 | `unit` | `pnpm typecheck`, `pnpm test` | |
 | `build` | `pnpm build` (uploaded as the artifact `site-dist`), `pnpm build:leaderboard` | |
@@ -1343,13 +1344,43 @@ would mark a flaky pass separately if retries were ever turned on).
 days are left of the leap second table, and says how to update it (`node scripts/leap-table-check.mjs [YYYY-MM-DD]`).
 It blocks no merge and no deploy.
 
+### Reusing the pull request's result
+
+A push to `main` does not test again what its pull request already tested. The job `changes` (`scripts/ci-changes.mjs`)
+looks for the merged pull request's green run of `ci.yml` on **exactly the pushed git tree**. With one, the verification
+jobs are skipped and the deploy follows, about 6 minutes after the merge instead of 35 to 50. The run's Summary page links the
+run it relied on, or says why everything runs.
+
+- **Same tree or a full run.** When `main` moved after the pull request was tested, the merged tree is a new one and
+  everything runs. So it does for a direct push, a pull request from a fork, a run that is missing, not green or older than 7
+  days, two runs of the tree that disagree, or when GitHub does not answer.
+- **Only what ran counts.** Every job of that run must have succeeded. If the pull request skipped one, everything runs on
+  `main`. `REQUIRED_JOBS` in the script lists the jobs; a unit test holds it to `ci.yml`.
+- **What it believes.** Only GitHub's own records, never an artifact, cache, output or log of the pull request's run. The tree
+  comes from the commit GitHub recorded for the run's call of `deploy.yml`, which must be GitHub's signed merge of that pull
+  request. That is why `deploy.yml` stays called by its local path, even in runs that skip it.
+- **The deploy's own checks are the same** (release gate, template, smoke check, verdicts), and it builds everything itself.
+- **Switch it off:** `gh variable set CI_REUSE --body off`. Not set, `on` or `true` means reuse; any other value means that
+  `main` always runs everything. For one run: "Re-run all jobs" runs everything.
+- **The scheduled run** (Mondays and Thursdays 10:23 UTC) tests all of `main` and never deploys. It keeps the browser tests'
+  recorded times fresh, since GitHub drops a cache nobody used for 7 days, and it shows flaky tests that reuse hides. It has
+  its own concurrency group, so no push waits for it.
+
+To see what past merges would have done (it only reads):
+`GH_TOKEN=$(gh auth token) node scripts/ci-changes.mjs check <owner>/<repo> <merge commit>...`
+
+**Documentation only** (`*.md`, `docs/`) skips the verification jobs. On `main` this must hold against the last push and against
+the last commit a run of `main` deployed. The code before a documentation commit may not be live: its run was canceled or
+failed, or its deploy stood back for a newer commit. The documentation commit's own run then tests and deploys it. While
+`DEPLOY_ENABLED` is off nothing is deployed, so documentation that follows code gets a full run.
+
 ### Browser shards
 
 `scripts/ci-shards.mjs` splits the UI tests over 11 jobs by how long each test takes, so that the jobs end at about the
 same time. Nobody tunes it, and a new spec needs no change to `ci.yml`. How the 11 are divided between Chromium and WebKit
 follows from the times too. (Playwright's own `--shard` counts tests, and most of WebKit's are skipped.)
 
-- **Times.** On `main`, once its browser jobs are green, `report` saves how long each test took in the Actions cache
+- **Times.** On `main` (a push that runs everything, or the scheduled run), once its browser jobs are green, `report` saves how long each test took in the Actions cache
   (`browser-timings-v1-…`), which pull requests can read. A test is weighed by the median of its last 5 runs, and the
   times of a whole job on a slow runner are corrected before they are saved, since the same test varies by up to 1.7 times between runners. A new test weighs as much as the average of its file, in a new
   file as the engine's average, and a skipped one next to nothing.
@@ -1964,12 +1995,13 @@ with, so model 5's would fly the older field.
 
 ## Deploy pipeline
 
-On a push to main, once every CI job has passed, the `deploy` job
+On a push to main, once every CI job has passed (there, or in the pull request's run of the same tree:
+"Reusing the pull request's result" above), the `deploy` job
 (`.github/workflows/deploy.yml`, GitHub environment `production`) deploys that exact commit:
 
 1. Guards: runs only from main and only for a commit of main; an automatic run whose commit is
    no longer main's head stops (the newer push's run deploys the newer commit, so a slow old run
-   cannot roll a new deploy back). One deploy at a time (`concurrency: deploy-production`, never
+   cannot roll a new deploy back), unless only documentation is newer: that push deploys nothing. One deploy at a time (`concurrency: deploy-production`, never
    canceled half-way).
 2. Release gate (`scripts/release-gate.mjs`): compares this commit's physics version and mission
    versions (`admin.mjs missions` of a fresh `pnpm build:leaderboard`) with what the live
