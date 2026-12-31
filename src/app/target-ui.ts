@@ -3,7 +3,7 @@
  * cursor compare with the target's orbit, and the rest in a fold. Its numbers
  * are readouts (readouts.ts, group Target). And the target's mark on the map.
  */
-import { el, fillBodySelect, setText, setValue } from './dom';
+import { el, fillBodySelect, note, setText, setValue, unbroken, valueRow } from './dom';
 import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
 import { BODIES } from './physics';
@@ -24,8 +24,8 @@ function whyNot(x: TargetNow): string {
 export class TargetPanel {
   readonly root = el('section', { className: 'panel target-panel', ariaLabel: 'Target' });
   private readonly pick = el('select', { className: 'ui-input target-sel', title: 'What to compare your orbit with' });
-  private readonly hint = el('p', { className: 'hint', textContent: 'Pick a planet or moon to compare your orbit with, here or by right-clicking it on the map. Or shape an orbit of your own and compare with that.' });
-  private readonly why = el('p', { className: 'hint target-why' });
+  private readonly hint = note('hint', 'Pick a planet or moon to compare your orbit with, here or by right-clicking it on the map. Or shape an orbit of your own and compare with that.');
+  private readonly why = note('hint', '', 'target-why');
   private readonly startHead = el('div', { className: 'orbit-h' });
   private readonly startRow: HTMLElement;
   private readonly body: HTMLElement;
@@ -42,10 +42,10 @@ export class TargetPanel {
     fillBodySelect(this.pick, (i) => BODIES[i].id, [{ value: '', label: 'No target' }, { value: VIRTUAL, label: 'Virtual orbit' }]);
     this.pick.onchange = () => choose(this.pick.value);
     const row = (id: string, name: string) => {
-      const value = el('b', { className: 'sel' });
-      const e = el('div', { className: 'kv orbit-kv', dataset: { readout: id } }, el('span', { textContent: name }), value);
-      this.rows.push({ id, row: e, value });
-      return e;
+      const { root, value } = valueRow(name);
+      root.dataset.readout = id;
+      this.rows.push({ id, row: root, value });
+      return root;
     };
     this.startRow = row('tstart', 'Relative inclination');
     this.fold = keptFold('target-more', 'Nodes and passes', false, el('div', {},
@@ -82,7 +82,7 @@ export class TargetPanel {
       this.startHead.hidden = this.startRow.hidden = t.start.apart; // (nothing to line up a launch from Earth with)
       for (const r of this.rows) {
         const v = readout(r.id).value(x) ?? '—';
-        setText(r.value, v);
+        setText(r.value, unbroken(v));
         r.row.classList.toggle('na', v.startsWith('—'));
         if (['tinc', 'tperiod', 'tan', 'tdn', 'tphase'].includes(r.id)) r.row.hidden = !!why;
         if (r.id === 'tnext') r.row.hidden = isNone(t.next) || (!isNone(t.closest) && t.next.in === t.closest.in); // (the closest one, above)

@@ -6,7 +6,7 @@
  * Unlike the browser's boxes these do not stop the page, so the flight's clock is held while one is open
  * (asking(), main.ts): a flight must not run into a burn behind a question about its plan.
  */
-import { button, el, modalBehavior } from './dom';
+import { button, el, modalBehavior, note } from './dom';
 
 let current: HTMLDialogElement | null = null;
 /** Is a question open? */
@@ -62,9 +62,9 @@ export async function ask(q: Question): Promise<boolean> {
 export async function showShareLink(url: string, opener?: HTMLElement): Promise<void> {
   if (current) return;
   const field = el('input', { className: 'ui-input', type: 'text', readOnly: true, value: url, ariaLabel: 'Share link', spellcheck: false });
-  const note = el('p', { className: 'ask-note', role: 'status', textContent: 'The browser did not let the app copy it.' });
+  const refused = note('hint', 'The browser did not let the app copy it.', 'ask-note', { role: 'status' });
   const close = button('Close', () => root.close()), copy = button('Copy', () => void copyLink(), 'primary');
-  const { root, closed } = openModal('Share link', [field, note], [close, copy], field, opener ?? null);
+  const { root, closed } = openModal('Share link', [field, refused], [close, copy], field, opener ?? null);
   field.select();
   const copyLink = async () => {
     field.focus();
@@ -75,7 +75,7 @@ export async function showShareLink(url: string, opener?: HTMLElement): Promise<
     } catch {
       ok = document.execCommand('copy'); // works where the clipboard API is refused
     }
-    note.textContent = ok ? 'Copied.' : 'Select the link and copy it.';
+    refused.textContent = ok ? 'Copied.' : 'Select the link and copy it.';
   };
   await closed;
 }

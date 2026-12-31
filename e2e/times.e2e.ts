@@ -95,7 +95,7 @@ async function collect(page: Page): Promise<Text[]> {
       if (!p.checkVisibility({ opacityProperty: false, visibilityProperty: true })) continue;
       if (p.closest('.leaderboard, .lb')) continue; // submission dates of leaderboard entries: not mission times
       const where = p.closest('[data-time-other]') ? 'other' : p.closest('.planner') ? 'planner' : 'ui';
-      const row = p.closest('.kv, tr, li, .event-row, .obj, label, .label, .row, .hint, .node-row, .sep-row') ?? p;
+      const row = p.closest('.ui-kv, tr, li, .event-row, .obj, label, .label, .row, .hint, .ui-note, .node-row, .sep-row') ?? p;
       if (row.matches('summary') && row.querySelector('[data-time-other]')) continue; // a fold's title; its note is read by itself
       rows.set(row, where);
     }

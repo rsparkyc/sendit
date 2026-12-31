@@ -7,7 +7,7 @@
 import { lowPassHtml, lowPassText } from './low-pass';
 import { aimsAhead, suggestedAltitude, withAim, type Aim } from './aims';
 import { bestEstimate } from './ahead';
-import { dayAndTime, el, esc, fillBodySelect } from './dom';
+import { dayAndTime, el, esc, fillBodySelect, note, noteHtml, valueRowHtml } from './dom';
 import type { Editor } from './editor';
 import { burnsIgnited, flightOver, nowMet, nowT } from './flight';
 import { fmtDv } from './numfmt';
@@ -72,7 +72,7 @@ export function verdictText(r: Pick<CorrectionResult, 'verdict' | 'dv' | 'precis
 
 export class CoursePane {
   readonly root: HTMLElement;
-  private readonly state = el('div', { className: 'pl-note pl-coursestate' });
+  private readonly state = note('note', '', 'pl-coursestate');
   /** What came of adding the correction, under its button. */
   private readonly added = el('div');
   private readonly aimSel = el('select', { className: 'ui-input', title: 'The pass to aim for' });
@@ -80,7 +80,7 @@ export class CoursePane {
   private readonly alt = new FlybyDistance(500, () => this.body.value);
   private readonly side = new PassSidePicker();
   /** The remembered pass chosen is too low: a plan saved before the limits were what they are may have one. */
-  private readonly low = el('div', { className: 'pl-warn pl-lowpass', role: 'status', hidden: true });
+  private readonly low = note('warn', '', 'pl-lowpass', { role: 'status', hidden: true });
   private readonly other = el('div', { className: 'pl-pair' });
   private readonly when = el('select', { className: 'ui-input', title: 'When to burn' });
   private readonly burnSel = el('select', { className: 'ui-input', title: 'New burn, or a planned one to aim again' });
@@ -112,7 +112,7 @@ export class CoursePane {
       el('div', { className: 'pl-pair' }, field2('When', this.when), field2('Burn', this.burnSel)),
       this.out,
       this.passes.root,
-      fold('How this works', el('div', { className: 'hint', textContent: 'No burn goes exactly as planned, and how it went is only found out by tracking the craft as time passes. Here you plan one correction at a time, from what is known now. Early is cheap but inaccurate; late is accurate but dear.' })),
+      fold('How this works', note('hint', 'No burn goes exactly as planned, and how it went is only found out by tracking the craft as time passes. Here you plan one correction at a time, from what is known now. Early is cheap but inaccurate; late is accurate but dear.')),
     ], [this.go]);
     this.aimSel.onchange = () => { this.aimTouched = true; this.syncAim(); this.store.set({ selectedPass: this.passAimed(this.store.get()) }); };
     this.burnSel.onchange = () => { this.burnSel.dataset.touched = '1'; };
@@ -161,7 +161,7 @@ export class CoursePane {
   private showPlanned(): void {
     const s = this.store.get();
     const t = passTable(s, this.passAimed(s));
-    this.planned.replaceChildren(...(t ? [t] : s.plannedState === 'lost' || s.plannedState === 'flying' ? [el('div', { className: 'hint', textContent: whyNone(s) })] : []));
+    this.planned.replaceChildren(...(t ? [t] : s.plannedState === 'lost' || s.plannedState === 'flying' ? [note('hint', whyNone(s))] : []));
     this.passes.update();
   }
 
@@ -261,7 +261,7 @@ export class CoursePane {
     const s = this.store.get();
     const target = this.target();
     if (!target) {
-      this.out.innerHTML = '<div class="pl-fail">Give an altitude above the surface and, for Angle, a side angle in degrees.</div>';
+      this.out.innerHTML = noteHtml('error', 'Give an altitude above the surface and, for Angle, a side angle in degrees.');
       return;
     }
     const plan = s.plan, now = nowMet(s);
@@ -273,7 +273,7 @@ export class CoursePane {
     this.go.disabled = true;
     this.workedOut = null;
     this.stale.clear();
-    this.out.innerHTML = '<div class="hint">Working it out…</div>';
+    this.out.innerHTML = noteHtml('hint', 'Working it out…');
     delete this.out.dataset.verdict;
     delete this.out.dataset.dv;
     delete this.out.dataset.within;
@@ -281,7 +281,7 @@ export class CoursePane {
     const r = await this.host.run({ type: 'correction', plan, missionId: s.missionId, now, target, at, replace: replace !== null && Number.isInteger(replace) ? replace : null, nextStop }, plan.epoch, end).catch((e: Error) => e);
     this.busy = false;
     this.refresh();
-    if (r instanceof Error) { this.out.innerHTML = `<div class="pl-fail">${esc(r.message)}</div>`; return; }
+    if (r instanceof Error) { this.out.innerHTML = noteHtml('error', esc(r.message)); return; }
     if (r === null || r.type !== 'correction') { this.out.replaceChildren(); return; }
     this.result(r, target, plan, now);
   }
@@ -294,16 +294,16 @@ export class CoursePane {
     this.workedOut = now;
     this.stale.of(from, -1, () => void this.solve());
     if (!r.ok || !r.before || !r.after) {
-      out.innerHTML = `<div class="pl-fail">${esc(r.message)}</div>`;
+      out.innerHTML = noteHtml('error', esc(r.message));
       return;
     }
     const { before: b, after: a } = r;
     const v = verdictText(r, target.body);
     const hit = (h: number) => (h >= 0.01 ? ` <span class="bad">(${h > 0.99 ? 'hits it' : `${Math.round(100 * h)}% chance to hit it`})</span>` : '');
-    const row = (k: string, val: string, tip = '') => `<div class="kv"${tip ? ` title="${esc(tip)}"` : ''}><span>${k}</span><b>${val}</b></div>`;
+    const row = (k: string, val: string, tip = '') => valueRowHtml(k, val, '', tip);
     const tip = 'In 19 of 20 flights the pass ends up within this of the altitude given.';
     out.innerHTML = lowPassHtml(target.body, target.altitude) +
-      `<div class="${v.worth ? 'pl-ok' : 'pl-warn'}" role="status">${esc(v.text)}</div>` +
+      noteHtml(v.worth ? 'note' : 'warn', esc(v.text), '', 'role="status"') +
       row('Pass without it', `${esc(fromSurface(b.altitude, target.body))} ±${roughDistance(b.within)}${hit(b.hit)}`, tip) +
       (r.verdict === 'fine' ? '' : row('Pass with it', `${esc(fromSurface(a.altitude, target.body))} ±${roughDistance(a.within)}${hit(a.hit)}`, tip) +
       row('… from what tracking doesn’t know yet', `±${roughDistance(a.tracking)}`) +
@@ -333,7 +333,7 @@ export class CoursePane {
     const lim = this.def()?.objectives.find((o) => o.kind === 'max-delta-v');
     const total = est?.result.totalDeltaV;
     const limit = lim && lim.kind === 'max-delta-v' && total !== undefined ? `, ${total + dv <= lim.max ? `${fmtDv(lim.max - total - dv)} under` : `<span class="bad">${fmtDv(total + dv - lim.max)} over</span>`} the mission’s limit` : '';
-    return tank ? `<div class="kv"><span>After it</span><b>${tank}${limit}</b></div>` : '';
+    return tank ? valueRowHtml('After it', `${tank}${limit}`) : '';
   }
 
   private waiting(options: readonly CorrectionOption[], now: number): HTMLElement {
@@ -351,7 +351,7 @@ export class CoursePane {
     }
     table.append(body);
     return el('div', {}, el('h4', { textContent: 'What waiting would do' }), table,
-      el('div', { className: 'hint', textContent: 'Estimates, for a correction worked out at that time. To wait, play on and work it out again then: tracking will know more.' }));
+      note('hint', 'Estimates, for a correction worked out at that time. To wait, play on and work it out again then: tracking will know more.'));
   }
 
   private add(r: CorrectionResult, target: { body: string; altitude: number; theta: number | null }, from: MissionPlan): void {

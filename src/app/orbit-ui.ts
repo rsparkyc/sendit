@@ -12,7 +12,7 @@
 import { bestEstimate } from './ahead';
 import { metersPerSecond, readout, span, type ReadoutSource } from './readouts';
 import { timeEl } from './time-el';
-import { button, el, section, setText } from './dom';
+import { button, el, note, section, setText, tag, valueRow } from './dom';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { latLon, osculating, planeBasis, type OrbitState } from './orbit-elements';
 import { BODIES, bodyIndex } from './physics';
@@ -84,7 +84,7 @@ export class OrbitPanel {
   private readonly titleEl = el('div', { className: 'orbit-title' });
   private readonly pin = el('select', { className: 'orbit-body', title: 'Reference body of the orbit readout' });
   private readonly grid = el('div', { className: 'orbit-grid' });
-  private readonly note = el('div', { className: 'hint orbit-note', textContent: 'Osculating elements: the two-body orbit that matches the position and velocity at this instant. This is an N-body flight, so they drift as other bodies and the planet’s oblateness pull; the replay’s real next apsis is shown alongside when known.' });
+  private readonly note = note('hint', 'Osculating elements: the two-body orbit that matches the position and velocity at this instant. This is an N-body flight, so they drift as other bodies and the planet’s oblateness pull; the replay’s real next apsis is shown alongside when known.', 'orbit-note');
   /**
    * The same readout as one line, for the strip above the timeline: the orbit at the time cursor,
    * labeled so, next to the map. "Details" opens the Orbit window.
@@ -108,7 +108,7 @@ export class OrbitPanel {
     for (const b of BODIES) this.pin.append(el('option', { value: b.id, textContent: b.name }));
     this.pin.onchange = () => { this.pinned = this.pin.value; this.schedule(); };
     const det = button('Details', () => this.onDetails(), 'small os-more', { title: 'Open the full Orbit readout' });
-    this.strip.append(el('span', { className: 'os-label', textContent: 'At cursor' }), this.stripText, det);
+    this.strip.append(tag('At cursor'), this.stripText, det);
     this.root = section('Orbit', 'orbit', el('div', { className: 'row wrap' }, this.titleEl, this.pin), this.grid, this.note);
     store.subscribe((s, p) => { if (s.t !== p.t || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt) this.schedule(); });
     onDistanceMode(() => this.schedule());
@@ -199,7 +199,7 @@ export class OrbitPanel {
     rows.push(['Descending node', o.raanDeg === null ? 'undefined (equatorial)' : at(o.toDescending)]);
     this.grid.replaceChildren(...rows.map(([k, v, cls]) => cls === 'h'
       ? el('div', { className: 'orbit-h', textContent: k })
-      : el('div', { className: `kv orbit-kv${cls ? ` ${cls}` : ''}` }, el('span', { textContent: k }), el('b', { className: 'sel' }, ...(typeof v === 'string' ? [v] : v)))));
+      : valueRow(k, v, cls).root));
   }
 
   private nextEvent(events: readonly TrajectoryEvent[], body: string, t: number): { peri?: TrajectoryEvent; apo?: TrajectoryEvent } {

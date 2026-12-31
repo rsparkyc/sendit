@@ -6,7 +6,7 @@
  * sits on screen is the layout's business (layout.ts).
  */
 import { KeysDialog } from './keys-dialog';
-import { button, el, fillBodySelect, section, setSummary } from './dom';
+import { button, el, esc, fillBodySelect, note, noteHtml, section, setSummary, valueRowHtml } from './dom';
 import { fmtTime, otherTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL } from './timefmt';
 import { frameLabel, frameExplain, type FrameSpec } from './frames';
 import { hasSurfaceFrame } from './orientation';
@@ -76,7 +76,7 @@ export class Hud {
   private readonly focusSel = el('select', { title: 'Focus' });
   private readonly kindSel = el('select', { title: 'Frame type', className: 'frame-kind' });
   private readonly centerSel = el('select', { title: 'Frame center' });
-  private readonly frameNote = el('p', { className: 'hint frame-note' });
+  private readonly frameNote = note('hint', '', 'frame-note');
   private readonly secondarySel = el('select', { title: 'Body held fixed on the frame x axis' });
   private readonly readouts = el('div', { className: 'readouts' });
   private readonly perf = el('div', { className: 'perf' });
@@ -253,9 +253,9 @@ export class Hud {
           `<div class="ro"><div class="ro-title">${esc(r.title)}</div>` +
           (Number.isFinite(r.distance)
             ? distanceKv(r) +
-              `<div class="kv"><span>Speed rel. ${esc(r.relativeTo)}</span><b>${formatSpeed(r.speed)}</b></div>`
+              valueRowHtml(`Speed rel. ${esc(r.relativeTo)}`, formatSpeed(r.speed))
             : '') +
-          (r.extra ? `<div class="kv extra">${esc(r.extra)}</div>` : '') +
+          (r.extra ? noteHtml('hint', esc(r.extra)) : '') +
           `</div>`,
       )
       .join('');
@@ -275,9 +275,5 @@ export class Hud {
 
 function distanceKv(r: Readout): string {
   const [label, value] = distanceRow(r.distance, r.relativeId ?? null, r.relativeTo);
-  return `<div class="kv"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
-}
-
-function esc(s: string): string {
-  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  return valueRowHtml(esc(label), esc(value));
 }

@@ -5,7 +5,7 @@
  */
 import type { Aim } from './aims';
 import { withAim } from './aims';
-import { el, esc } from './dom';
+import { el, esc, note, noteHtml } from './dom';
 import type { Editor } from './editor';
 import { burnsIgnited, pastChange } from './flight';
 import { errorCount, planErrors, type MissionPlan } from './mission-layer';
@@ -51,10 +51,10 @@ export interface CorrectorHost {
 function correctionSummary(r: Extract<FromPlanner, { type: 'correct' }>, body: string, want: number, applied: boolean, ms: number, date: (t: number) => string, stages: string): string {
   const name = BODIES.find((b) => b.id === body)?.name ?? body;
   const more = (html: string) => `<details class="ui-fold"><summary>Details</summary>${html}${stages}<div class="hint">${(r.ms / 1000).toFixed(2)} s in the worker, ${(ms / 1000).toFixed(2)} s including ephemeris.${applied ? ' The pass is remembered: after the burn has fired, Correct course aims for it again.' : ''}</div></details>`;
-  if (!r.ok) return `<div class="pl-fail">${esc(convertText(r.message, body))}</div>${more('')}`;
+  if (!r.ok) return noteHtml('error', esc(convertText(r.message, body))) + more('');
   const flown = asFlown(r.measured, r.onTarget, body, want, date);
   return (
-    `<div class="pl-ok">Burn designed: the exact flight passes ${esc(name)} at ${r.predicted !== null ? `<b>${esc(fromSurface(r.predicted, body))}</b>` : '—'} (requested ${esc(fromSurface(want, body))}).${r.message.includes('not applied') ? ` ${esc(r.message)}` : ''}</div>` +
+    noteHtml('note', `Burn designed: the exact flight passes ${esc(name)} at ${r.predicted !== null ? `<b>${esc(fromSurface(r.predicted, body))}</b>` : '—'} (requested ${esc(fromSurface(want, body))}).${r.message.includes('not applied') ? ` ${esc(r.message)}` : ''}`) +
     (r.onTarget ? more(flown) : flown + more(''))
   );
 }
@@ -62,11 +62,11 @@ function correctionSummary(r: Extract<FromPlanner, { type: 'correct' }>, body: s
 /** The verdict on the flight as flown (with every burn's execution error), from the scoring replay. */
 function asFlown(m: Extract<FromPlanner, { type: 'correct' }>['measured'], hit: boolean, body: string, want: number, date: (t: number) => string): string {
   const name = BODIES.find((b) => b.id === body)?.name ?? body;
-  if (!m) return `<div class="pl-fail pl-flown" data-on-target="false">With the burns flown so far as they went and the rest as planned, the replay shows no approach to ${esc(name)}.</div>`;
+  if (!m) return noteHtml('error', `With the burns flown so far as they went and the rest as planned, the replay shows no approach to ${esc(name)}.`, 'pl-flown', 'data-on-target="false"');
   const where = `<b>${esc(fromSurface(m.altitude, body))}</b> at ${date(m.t)}, ${(m.speed / 1e3).toFixed(2)} km/s${m.impact ? ' — enters the atmosphere or impacts' : ''}`;
   return hit
-    ? `<div class="pl-ok pl-flown" data-on-target="true">With the burns flown so far as they went and the rest as planned: closest approach ${where}. On target (within ${(flownTolerance(want) / 1e3).toFixed(0)} km). Each burn's small random error comes when it fires; correct the miss after that. Replay outcome: ${esc(m.outcome)}.</div>`
-    : `<div class="pl-fail pl-flown" data-on-target="false">With the burns flown so far as they went and the rest as planned, the closest approach is ${where}: not on target. Once the burns flown are well known, correct the course.</div>`;
+    ? noteHtml('note', `With the burns flown so far as they went and the rest as planned: closest approach ${where}. On target (within ${(flownTolerance(want) / 1e3).toFixed(0)} km). Each burn's small random error comes when it fires; correct the miss after that. Replay outcome: ${esc(m.outcome)}.`, 'pl-flown', 'data-on-target="true"')
+    : noteHtml('error', `With the burns flown so far as they went and the rest as planned, the closest approach is ${where}: not on target. Once the burns flown are well known, correct the course.`, 'pl-flown', 'data-on-target="false"');
 }
 
 export class Corrector {
@@ -91,19 +91,19 @@ export class Corrector {
     const from = this.store.get().plan;
     const why = this.refusal(plan);
     if (why) {
-      out.append(el('div', { className: 'pl-fail', textContent: `A split across a separation would not be valid either (${why}).` }));
+      out.append(note('error', `A split across a separation would not be valid either (${why}).`));
       return;
     }
     const b = button('✂ Split across a separation (the next stage finishes)', () => {
       if (this.store.get().plan !== from) {
-        out.append(el('div', { className: 'pl-fail', textContent: 'Not split: the plan has changed since.' }));
+        out.append(note('error', 'Not split: the plan has changed since.'));
         return;
       }
       this.editor.replacePlan(plan, select);
       after();
       stale.of(this.store.get().plan);
       b.disabled = true;
-      out.append(el('div', { className: 'pl-ok', textContent: 'Split: the stage burns what it has, separates one second after cutoff, and the next stage flies the rest in the same direction. ' + again }));
+      out.append(note('note', 'Split: the stage burns what it has, separates one second after cutoff, and the next stage flies the rest in the same direction. ' + again));
     }, 'split-btn');
     out.append(b);
   }
@@ -121,33 +121,33 @@ export class Corrector {
     const before = this.store.get().plan;
     delete out.dataset.ok;
     if (!before.burns[burn]) {
-      out.innerHTML = '<div class="pl-fail">No such burn.</div>';
+      out.innerHTML = noteHtml('error', 'No such burn.');
       return;
     }
     if (burn < burnsIgnited(before)) {
       // A flown burn cannot be changed; what it missed by can be corrected.
-      out.innerHTML = `<div class="hint">Burn #${burn + 1} has been flown. A new burn can still correct what it missed by.</div>`;
+      out.innerHTML = noteHtml('hint', `Burn #${burn + 1} has been flown. A new burn can still correct what it missed by.`);
       const go = button('Correct course…', () => this.host.correctCourse({ body, altitude, theta: Number.isFinite(theta) ? theta : null, t: tArr ?? NaN }));
       out.append(el('div', { className: 'pl-row' }, go));
       return;
     }
     if (!(altitude >= 0)) {
-      out.innerHTML = '<div class="pl-fail">Give a closest-approach altitude of 0 km or more.</div>';
+      out.innerHTML = noteHtml('error', 'Give a closest-approach altitude of 0 km or more.');
       return;
     }
     if (theta !== null && !Number.isFinite(theta)) {
-      out.innerHTML = '<div class="pl-fail">Give a pass side angle in degrees (0 prograde, 90 south, 180 retrograde, 270 north).</div>';
+      out.innerHTML = noteHtml('error', 'Give a pass side angle in degrees (0 prograde, 90 south, 180 retrograde, 270 north).');
       return;
     }
     const end = Math.max(before.epoch + before.duration, (tArr ?? 0) + 30 * DAY);
     const t0 = performance.now();
-    out.innerHTML = '<div class="hint">Correcting…</div>';
+    out.innerHTML = noteHtml('hint', 'Correcting…');
     const r = await run({ type: 'correct', plan: before, missionId: this.store.get().missionId, burn, target: { body, altitude, theta, tArr } }, before.epoch, end).catch((e: Error) => {
-      out.innerHTML = `<div class="pl-fail">${esc(e.message)}</div>`;
+      out.innerHTML = noteHtml('error', esc(e.message));
       return null;
     });
     if (!r) {
-      if (!out.querySelector('.pl-fail')) out.innerHTML = '<div class="hint">Canceled; the plan is unchanged.</div>';
+      if (!out.querySelector('.ui-note.error')) out.innerHTML = noteHtml('hint', 'Canceled; the plan is unchanged.');
       return;
     }
     // Only apply if the plan has not been edited meanwhile.
@@ -177,7 +177,7 @@ export class Corrector {
     if (applied && info?.short) {
       const rows = stageRows(applied);
       const sp = splitAcrossSeparation(applied, burn);
-      out.append(el('div', { className: 'pl-fail', textContent: `${rows[info.stage]?.name ?? 'This stage'} runs dry before completing this burn${sp ? `: it has about ${sp.available.toFixed(0)} m/s of the ${(sp.available + sp.rest).toFixed(0)} m/s` : ''}.` }));
+      out.append(note('error', `${rows[info.stage]?.name ?? 'This stage'} runs dry before completing this burn${sp ? `: it has about ${sp.available.toFixed(0)} m/s of the ${(sp.available + sp.rest).toFixed(0)} m/s` : ''}.`));
       if (sp) this.offerSplit(stale, this.within(sp.plan), () => o.split?.(sp.first), o.split ? sp.first : null, o.split && 'Aim the first burn again.');
     }
   }

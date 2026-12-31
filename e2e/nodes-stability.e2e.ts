@@ -31,7 +31,7 @@ async function settled(page: Page): Promise<void> {
 
 /** Watched elements: what the user can click, and the rows / readouts around them (reported, not asserted). */
 const CONTROLS = ['.nodes .ui-step button', '.nodes .ui-step-label', '.nodes .ui-step input', '.nodes .node-detail .ui-btn', '.nodes .ui-seg button', '.nodes .node-detail select', '.nodes .node-detail > .ui-fold > summary', '.nodes .nact-btn', '.nodes .ui-check', '.nodes .sep-offer', '.topbar button:not(.chip)', '.topbar a'];
-const CONTEXT = ['.nodes .node-row', '.nodes .node-readout .kv', '.nodes .ui-step', '.nodes .ui-fact', '.nodes', '#hud section', '#hud section > *', '.nodes > *', '.nodes .node-detail > *', '.nodes .node-list > *', '#hud section:not(.nodes) button', '#hud section:not(.nodes) select', '#hud section:not(.nodes) input', '#hud section:not(.nodes) .kv', '#hud .event-row', '#hud .scrubber'];
+const CONTEXT = ['.nodes .node-row', '.nodes .node-readout .ui-kv', '.nodes .ui-step', '.nodes .ui-fact', '.nodes', '#hud section', '#hud section > *', '.nodes > *', '.nodes .node-detail > *', '.nodes .node-list > *', '#hud section:not(.nodes) button', '#hud section:not(.nodes) select', '#hud section:not(.nodes) input', '#hud section:not(.nodes) .kv', '#hud .event-row', '#hud .scrubber'];
 
 interface Report {
   moved: { sel: string; i: number; dx: number; dy: number; dw: number; dh: number; text: string }[];
@@ -115,7 +115,7 @@ for (const width of [360, 460]) {
         const cs = getComputedStyle(body);
         const box = body.getBoundingClientRect();
         const right = box.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
-        return [...body.querySelectorAll('.node-list, .node-detail, .node-row, .node-row > *, .ui-step, .ui-step > *, .ui-facts, .burn-head > *, .burn-bar > *, .node-readout .kv')]
+        return [...body.querySelectorAll('.node-list, .node-detail, .node-row, .node-row > *, .ui-step, .ui-step > *, .ui-facts, .burn-head > *, .burn-bar > *, .node-readout .ui-kv')]
           .map((e) => ({ el: e.className, over: Math.round((e.getBoundingClientRect().right - right) * 10) / 10 }))
           .filter((o) => o.over > 0.5);
       });

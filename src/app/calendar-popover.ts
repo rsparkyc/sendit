@@ -5,7 +5,7 @@
  * Keys in the days: arrows by a day and a week, Home / End the ends of the week, Page Up / Down by a month (with Shift
  * a year), Enter or Space takes the day.
  */
-import { button, el } from './dom';
+import { button, el, note } from './dom';
 import { closePopover, showPopover } from './popover';
 import { daysInMonth } from './time-parts';
 
@@ -49,7 +49,7 @@ export function openCalendar(o: CalendarOptions): void {
   grid.setAttribute('role', 'grid');
   const root = el('div', { className: 'ui-cal' },
     el('div', { className: 'ui-cal-head' }, btn('«', 'A year earlier', () => byMonths(-12)), btn('‹', 'A month earlier', () => byMonths(-1)), month, year, btn('›', 'A month later', () => byMonths(1)), btn('»', 'A year later', () => byMonths(12))),
-    grid, el('div', { className: 'ui-cal-note', textContent: `Days in ${o.clock}` }));
+    grid, note('hint', `Days in ${o.clock}`, 'ui-cal-note'));
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', `${o.title}: calendar`);
 

@@ -209,7 +209,7 @@ test('phone viewport, download accounting and frame time', async ({ page, browse
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-// Bodies textured later (Venus, the outer planets, Mimas, Enceladus, the Sun): each fetches its map and is
+// Bodies textured later (Venus, the outer planets, Mimas, Enceladus, Uranus's moons, the Sun): each fetches its map and is
 // photographed lit from the Sun, at a desktop and a phone viewport.
 for (const [label, w, h] of [['desktop', 1280, 800], ['phone', 360, 740]] as const) {
   test(`newly textured bodies (${label})`, async ({ page }) => {
@@ -221,6 +221,7 @@ for (const [label, w, h] of [['desktop', 1280, 800], ['phone', 360, 740]] as con
     const bodies: [string, string, number][] = [
       ['venus', 'sun', 2.4e7], ['saturn', 'sun', 2.6e8], ['uranus', 'sun', 1.0e8], ['neptune', 'sun', 1.0e8],
       ['mimas', 'sun', 1.2e6], ['enceladus', 'sun', 1.5e6],
+      ['miranda', 'sun', 1.4e6], ['ariel', 'sun', 3.4e6], ['umbriel', 'sun', 3.5e6], ['titania', 'sun', 4.7e6], ['oberon', 'sun', 4.5e6],
     ];
     for (const [id, toward, dist] of bodies) {
       await page.evaluate((id) => {
@@ -232,6 +233,8 @@ for (const [label, w, h] of [['desktop', 1280, 800], ['phone', 360, 740]] as con
       await lookFrom(page, id, toward, dist);
       await page.evaluate(() => ((window as any).sendit.camera.azimuth += 0.4));
       await textured(page, id, 'hi');
+      // Not only fetched: on the body.
+      await expect.poll(() => page.evaluate((id) => (window as any).senditVisuals.shownWidths()[id], id), { timeout: 30_000 }).toBeGreaterThanOrEqual(1024);
       await shot(page, `${id}-${label}`);
     }
     await page.evaluate(() => {

@@ -37,7 +37,10 @@ async function resize(page: Page, id: WindowId, win: Locator, width: number): Pr
   if (width >= 320) await expect.poll(async () => (await win.boundingBox())!.width).toBe(width);
 }
 /** Text over text, or cut off. (An ellipsis is the other specs' business.) */
-const problems = async (l: Locator) => (await textProblems(l)).filter((x) => x.kind !== 'short');
+const problems = async (l: Locator) => {
+  expect((await l.innerText()).trim(), `text to look at in ${l}`).not.toBe('');
+  return (await textProblems(l)).filter((x) => x.kind !== 'short');
+};
 
 for (const { name, days, dv, longest } of [
   { name: 'months about the Earth', days: 150, dv: 2900, longest: /^T\+\d\dd / },
@@ -78,20 +81,24 @@ test('Orbit, Δv, Launch, the number fields, the status bar and the timeline: no
   await expect(page.locator('.scrub-axis .ax').last()).toHaveText('4383.0d');
   expect(await problems(page.locator('.scrubber'))).toEqual([]);
   await clock(page, 'utc');
-  /** Every row of a window, scrolled to, in the narrowest it gets. */
-  const narrow = async (id: WindowId, ...folds: string[]) => {
+  /** Every row of a window, scrolled to, in the narrowest it gets. `rows`: what its rows are, and there must be some of each. */
+  const narrow = async (id: WindowId, rows: string[], ...folds: string[]) => {
     const win = await openWindow(page, id);
     for (const f of folds) await unfold(win, f);
     await resize(page, id, win, 200);
-    for (const row of await win.locator('.kv, table, .ui-step').filter({ visible: true }).all()) {
-      await row.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-      expect(await problems(row), id).toEqual([]); // (what the ascent leaves stays at the top of Launch, over the rows that scroll)
+    for (const kind of rows) {
+      const all = win.locator(kind).filter({ visible: true });
+      await expect(all, `${kind} in ${id}`).not.toHaveCount(0);
+      for (const row of await all.all()) {
+        await row.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        expect(await problems(row), id).toEqual([]); // (what the ascent leaves stays at the top of Launch, over the rows that scroll)
+      }
     }
     await win.locator('.fw-close').click();
   };
-  await narrow('orbit');
-  await narrow('results', 'Δv and propellant');
-  await narrow('vehicle');
+  await narrow('orbit', ['.orbit-grid .ui-kv', '.orbit-grid .time-toggle']);
+  await narrow('results', ['.budget .ui-kv', 'table'], 'Δv and propellant');
+  await narrow('vehicle', ['.ui-kv', '.ui-step']);
   // A label longer than its column takes of the field, instead of running into it.
   await page.evaluate(() => (window as any).sendit.planner.open('chain'));
   await unfold(page.locator('.planner'), 'Budget, colors and search');
@@ -103,12 +110,14 @@ test('Orbit, Δv, Launch, the number fields, the status bar and the timeline: no
   const pl = page.locator('.planner');
   await unfold(pl, 'Dates');
   await pl.evaluate((e) => { (e as HTMLElement).style.width = '340px'; });
-  for (const row of await pl.locator('.pl-days > .ui-step').all()) expect(await problems(row), 'dates').toEqual([]);
+  const dates = pl.locator('.pl-days > .ui-step').filter({ visible: true });
+  await expect(dates).toHaveCount(4);
+  for (const row of await dates.all()) expect(await problems(row), 'dates').toEqual([]);
   await page.evaluate(() => (window as any).sendit.planner.close());
   // A mission that begins on a launcher: what its ascent leaves, with the name of the stage that reaches orbit.
   await page.evaluate(() => (window as any).sendit.editor.selectMission('lunar-flyby'));
   await settled(page);
-  await narrow('launch', 'Ascent breakdown');
+  await narrow('launch', ['.ui-kv', '.ui-step'], 'Ascent breakdown');
 
   await page.setViewportSize({ width: 800, height: 700 });
   await page.evaluate(() => { document.querySelector('.topbar .chip')!.textContent = '✗ Projected: atmospheric entry'; });

@@ -2,7 +2,7 @@
 import { orbitText } from './capture-orbit';
 import type { ChainFlight, ChainRow } from './chain-flight';
 import { chainRemedies, needsOf, noneText, remedyButton, remedyTexts, shortText } from './chain-remedy';
-import { esc } from './dom';
+import { esc, noteHtml, type NoteLevel } from './dom';
 import { dvMagnitude, G0, nodesOf, separationsOf, stageCutoffMass } from './nodes';
 import { BODIES } from './physics';
 import { plannerDate } from './timefmt';
@@ -39,8 +39,8 @@ const ms = (v: number) => Math.round(v).toLocaleString('en-US');
  * to choose (the sandbox). `changed`: the plan was edited meanwhile, so nothing was applied.
  */
 export function chainOutcome(f: ChainFlight, choose: boolean, changed = false): string {
-  const say = (cls: string, head: string, ...rest: string[]) => `<div class="${cls} pl-outcome"><b>${esc(head)}</b> ${rest.filter(Boolean).map(esc).join(' ')}</div>`;
-  if (f.state === 'canceled') return say('pl-note', 'Canceled.', 'The plan is unchanged.');
+  const say = (level: NoteLevel, head: string, ...rest: string[]) => noteHtml(level, `<b>${esc(head)}</b> ${rest.filter(Boolean).map(esc).join(' ')}`, 'pl-outcome');
+  if (f.state === 'canceled') return say('note', 'Canceled.', 'The plan is unchanged.');
   const last = f.rows.at(-1)!;
   const at = name(last.body);
   const kept = changed ? 'Not applied: the plan changed while the chain was being flown.'
@@ -52,7 +52,7 @@ export function chainOutcome(f: ChainFlight, choose: boolean, changed = false): 
     const { capture, pass } = last;
     const hit = f.rows.find((r) => r.pass?.impact);
     const spent = f.rows.reduce((s, r) => s + (r.burn?.dv ?? 0) + (r.finish?.dv ?? 0), 0);
-    return say(changed || hit ? 'pl-fail' : 'pl-ok', capture ? `In orbit about ${at}, ${orbitText(last.body, capture.orbit)}.` : `Passes ${at} at ${fromSurface(pass!.altitude, last.body)}.`,
+    return say(changed || hit ? 'error' : 'note', capture ? `In orbit about ${at}, ${orbitText(last.body, capture.orbit)}.` : `Passes ${at} at ${fromSurface(pass!.altitude, last.body)}.`,
       `Burns ${ms(spent)} m/s in all, ${ms(f.needs.departure + f.needs.after)} m/s planned.`,
       hit ? `It enters the atmosphere or impacts at ${name(hit.body)}.` : '', capture?.strays ? 'So large an orbit is soon pulled out of shape.' : '', kept);
   }
@@ -67,18 +67,18 @@ export function chainOutcome(f: ChainFlight, choose: boolean, changed = false): 
     return ` <div class="pl-remedy">${esc(t)}${button}</div>`;
   }).join('');
   const looser = last.low ? 'An orbit with a higher periapsis or a lower apoapsis stays clear of it.' : last.leg === 'capture' && !remedies.some((r) => r.capture !== undefined) ? 'A looser orbit (a higher apoapsis) takes less.' : '';
-  const box = (cls: string, head: string, ...rest: string[]) => `<div class="${cls} pl-outcome"><b>${esc(head)}</b> ${rest.filter(Boolean).map(esc).join(' ')}${offers} ${esc([looser, kept].filter(Boolean).join(' '))}</div>`;
-  if (!last.short) return box('pl-fail', `${where[0].toUpperCase()}${where.slice(1)}, failed.`, convertText(last.error ?? '', last.body).replace(/^./, (c) => c.toUpperCase()).replace(/\.*$/, '.'));
-  return box('pl-fail pl-short', `Falls short at ${where}.`, shortText(f.plan, last.short, needs), choose && !remedies.length ? noneText(needs) : '');
+  const box = (cls: string, head: string, ...rest: string[]) => noteHtml('error', `<b>${esc(head)}</b> ${rest.filter(Boolean).map(esc).join(' ')}${offers} ${esc([looser, kept].filter(Boolean).join(' '))}`, `${cls} pl-outcome`.trim());
+  if (!last.short) return box('', `${where[0].toUpperCase()}${where.slice(1)}, failed.`, convertText(last.error ?? '', last.body).replace(/^./, (c) => c.toUpperCase()).replace(/\.*$/, '.'));
+  return box('pl-short', `Falls short at ${where}.`, shortText(f.plan, last.short, needs), choose && !remedies.length ? noneText(needs) : '');
 }
 
 /** What else to know of the flight. */
 export function chainNote(f: ChainFlight): string {
   const last = f.rows.at(-1);
   const by = stagesText(f);
-  const out = by && f.applied ? `<div class="hint pl-by-stage">${esc(by)}</div>` : '';
+  const out = by && f.applied ? noteHtml('hint', esc(by), 'pl-by-stage') : '';
   return out + (last?.leg === 'capture' && last.ok
-    ? '<div class="hint">The capture burn is worked out for the flight as planned. Correct course moves it along with the closest approach; look at its size once more before you fire it.</div>'
+    ? noteHtml('hint', 'The capture burn is worked out for the flight as planned. Correct course moves it along with the closest approach; look at its size once more before you fire it.')
     : '');
 }
 

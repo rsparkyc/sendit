@@ -50,6 +50,11 @@ function url(name: string): string | undefined {
   return URLS[`../assets/planets/${name}.webp`];
 }
 
+/** Bodies whose bundled high tier is 1024 wide (HI_WIDTH in scripts/make-planet-textures.py); the others' is 2048. */
+export const HI_1024: readonly string[] = [
+  'tethys', 'dione', 'rhea', 'iapetus', 'mimas', 'enceladus', 'uranus', 'miranda', 'ariel', 'umbriel', 'titania', 'oberon',
+];
+
 const LO_PX = 6;
 /** Earth radius (device px) below which the cloud sphere is hidden. */
 const CLOUD_MIN_PX = 24;
@@ -227,7 +232,7 @@ export class BodyVisuals {
         old.dispose();
       }
       // High-tier widths (written by scripts/make-planet-textures.py; 2048 unless listed).
-      const hiWidth = ['tethys', 'dione', 'rhea', 'iapetus', 'mimas', 'enceladus'].includes(b.id) ? 1024 : 2048;
+      const hiWidth = HI_1024.includes(b.id) ? 1024 : 2048;
       const e: BodyEntry = {
         index: i, id: b.id, mesh, material, baseColor, rotation: IAU_ROTATION[b.id], tiers: tiersFor(b.id, hiWidth), shown: -1,
         fadeFrom: null, fadeStart: 0, uPrev: { value: null }, uBlend: { value: 1 },

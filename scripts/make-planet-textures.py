@@ -46,11 +46,17 @@ SOURCES = {
     'charon': ('usgs/Charon_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif', 'lbl', None, True),
     'mimas': ('nasa/PIA18437.jpg', None, 0.0, False),
     'enceladus': ('usgs/Enceladus_Cassini_mosaic_global_110m.tif', 'lbl', None, True),
+    # Made from mission images by scripts of our own, which also fill what was never imaged (CREDITS.md).
+    'uranus': ('opal/uranus.png', None, 0.0, False),  # make-uranus-map.py
+    'miranda': ('voyager/miranda.png', None, 0.0, False),  # make-uranian-moon-maps.py
+    'ariel': ('voyager/ariel.png', None, 0.0, False),
+    'umbriel': ('voyager/umbriel.png', None, 0.0, False),
+    'titania': ('voyager/titania.png', None, 0.0, False),
+    'oberon': ('voyager/oberon.png', None, 0.0, False),
     # Solar System Scope (CC BY 4.0): no public-domain global map of these exists (CREDITS.md).
     'sun': ('sss/2k_sun.jpg', None, 0.0, False),
     'venus': ('sss/2k_venus_atmosphere.jpg', None, 0.0, False),
     'saturn': ('sss/2k_saturn.jpg', None, 0.0, False),
-    'uranus': ('sss/2k_uranus.jpg', None, 0.0, False),
     'neptune': ('sss/2k_neptune.jpg', None, 0.0, False),
 }
 # (format, quality): chosen from the measurements printed by --survey (see CREDITS.md).
@@ -59,8 +65,11 @@ SOURCES = {
 # Saturnian-moon maps keep SSIM >= 0.95 at much lower quality, so they get less.
 ENCODE = {'lo': ('webp', 80), 'hi': ('webp', 80)}
 QUALITY_OVERRIDE = {('tethys', 'hi'): 70, ('dione', 'hi'): 70, ('iapetus', 'hi'): 70, ('rhea', 'hi'): 75, ('mercury', 'hi'): 70}
-# Bodies under ~800 km radius whose source maps are mostly noise/airbrush at 2048 px: 1024 px high tier.
-HI_WIDTH = {'tethys': 1024, 'dione': 1024, 'rhea': 1024, 'iapetus': 1024, 'mimas': 1024, 'enceladus': 1024}
+# Faint detail on smooth ground, and small files anyway.
+QUALITY_OVERRIDE |= {(b, t): 92 for b in ('uranus', 'miranda', 'ariel', 'umbriel', 'titania', 'oberon') for t in ('lo', 'hi')}
+# Bodies whose source maps hold no more than about 1024 px of detail (small moons; Hubble's Uranus): 1024 px high tier.
+HI_WIDTH = {'tethys': 1024, 'dione': 1024, 'rhea': 1024, 'iapetus': 1024, 'mimas': 1024, 'enceladus': 1024,
+            'uranus': 1024, 'miranda': 1024, 'ariel': 1024, 'umbriel': 1024, 'titania': 1024, 'oberon': 1024}
 NIGHT_TIERS = {'hi': 1024}  # night lights: one tier, loaded with Earth's high tier
 SUN_TIERS = {'hi': 1024}  # Sun: one tier (granulation is barely visible; the disc is unlit)
 CLOUD_TIERS = {'lo': 1024}  # clouds: one bundled tier (alpha only, see body-visuals.ts); 2048 is streamed

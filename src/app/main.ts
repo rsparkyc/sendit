@@ -62,7 +62,7 @@ import { DOT_TAP_RADIUS, dotUnderTap, isDoubleTap, kindOfLabel, pickTarget, type
 import { poolSizing } from './schedule';
 import { objectiveBodies, statusOf } from './status';
 import { autoPaths, resolvePaths } from './orbit-lines';
-import { button, el, formatMet } from './dom';
+import { button, el, note, valueRow } from './dom';
 import { setBurnCountdown } from './burn-countdown';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { Labels, type LabelItem } from './labels';
@@ -259,7 +259,7 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 /** Startup failed for good (no WebGL): say so on the page instead of leaving it blank, and stop. */
 function startupFailed(message: string, e: unknown): never {
   document.documentElement.dataset.appError = message;
-  const box = el('div', { className: 'notice', role: 'alert', textContent: message });
+  const box = note('warn', message, '', { role: 'alert' });
   box.style.cssText = 'position:fixed;inset:auto 1rem 1rem 1rem;z-index:10;padding:1rem;';
   document.body.append(box);
   throw e;
@@ -1435,12 +1435,7 @@ function showTapPop(t: number | null, x: number, y: number, text?: string, extra
   if (text) kids.push(el('div', { className: 'tp-text', textContent: text }));
   if (t !== null && parts) {
     if (parts.dist !== null) {
-      const dl = el('dl', { className: 'tp-kv' });
-      dl.append(
-        el('dt', { textContent: 'Distance' }), el('dd', { textContent: parts.dist }),
-        el('dt', { textContent: 'Speed' }), el('dd', { textContent: `${parts.speed} (${parts.body}-relative)` }),
-      );
-      kids.push(dl);
+      kids.push(el('div', {}, valueRow('Distance', parts.dist).root, valueRow('Speed', `${parts.speed} (${parts.body}-relative)`).root));
     }
     const past = t < nowMet(store.get()) - 0.06;
     if (past) {
