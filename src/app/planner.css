@@ -231,6 +231,9 @@
 .pl-chain-status:empty::before { content: 'Search dates looks for the cheapest dates that can be flown.'; }
 @container (min-width: 900px) {
   .pl-line:has(> .pl-chain-status) { flex-wrap: nowrap; }
+  /* (The status begins at the same place with the bar and without.) */
+  .pl-line:has(> .pl-chain-status) > .pl-chain-sum { flex: 0 0 36%; }
+  .pl-line:has(> .pl-chain-status) > .pl-progress { flex-basis: min(460px, 34%); }
   .pl-chain-status { order: 0; flex: 1 1 0; }
   .pl-chain-status:empty::before { content: none; }
 }
