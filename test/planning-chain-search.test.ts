@@ -50,6 +50,18 @@ describe.skipIf(!realEphemeris)('dates for a flyby chain', () => {
     }
   });
 
+  it('stay within the planet positions there are, also when the chain begun with does not', () => {
+    const short = { from: range.from, to: at(2030, 1) };
+    const seed = { times: [at(2027, 9), at(2030, 6), at(2040, 1)], legs: [auto, auto] };
+    const r = search('earth venus mercury', at(2027, 9), 1, { range: short, seed });
+    expect(r.flyable).toBe(true);
+    expect(r.times[2]).toBeLessThanOrEqual(short.to);
+    // Room for the shortest flights only, and none of those any good: it still has an answer, within them.
+    const tight = { from: range.from, to: at(2027, 9) + 80 * DAY };
+    const none = search('earth venus mercury', at(2027, 9), 0, { range: tight, seed });
+    expect(none.times[2]).toBeLessThanOrEqual(tight.to);
+  });
+
   it('end within a time limit, also when the chain begun with does not', () => {
     const free = search('earth venus mercury', at(2027, 9), 1.5);
     const until = free.times[2] - 30 * DAY;

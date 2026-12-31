@@ -333,7 +333,7 @@ export class Explorer implements MapGuest {
     const now = [`At ${this.name}, v∞ ${km(this.here.w!)} km/s, after ${this.long(way.time)}`, `Left ${this.body(this.tour!.start).name} at v∞ ${km(steps[0].out)} km/s, ${c3(steps[0].out)}`];
     if (search) return [...now, ...('looking' in search ? ['Looking for dates…'] : ['No dates found (why is below): change a step,', 'or look again with a wider search range'])];
     const bad = way.flights.findIndex((f) => !!missed(f));
-    if (bad >= 0) now[1] = `Step ${bad + 1}: ${this.body(steps[bad].to).name} is ${missed(way.flights[bad])} then, so dates cost more`;
+    if (bad >= 0) now[1] = `Step ${bad + 1}: ${this.body(steps[bad].to).name} is ${missed(way.flights[bad])} then: dates will differ`;
     return [...now, pass?.marks.some((m) => m.passes === 1) ? 'White dots come back, diamonds go on: click one' : `Diamonds are ${view.noun}s in reach: click one`, 'Or click anywhere on the thick line'];
   }
 
@@ -343,7 +343,7 @@ export class Explorer implements MapGuest {
     const period = view.long(888888 * view.system.time.size, true);
     return [
       [`Step 88: ${M} to ${M}, ${period}`, `At ${M}, v∞ 88.88 km/s, after ${period}`, `Leaving ${M}: click any orbit that meets it`],
-      [`Left ${M} at v∞ 88.88 km/s, C3 888.8 km²/s²`, `Step 88: ${M} is 188° behind then, so dates cost more`],
+      [`Left ${M} at v∞ 88.88 km/s, C3 888.8 km²/s²`, `Step 88: ${M} is 188° behind then: dates will differ`],
       [`Leaves ${M} at v∞ 88.88 km/s, C3 888.8 km²/s²`, `${M} gives v∞ 88.88, this needs 88.88`],
       [`Click, then choose: ${M}, ${M}, ${M}…`, `${M} is 188° behind then: click to go anyway`, 'or look again with a wider search range'],
     ];

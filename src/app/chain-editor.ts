@@ -784,6 +784,19 @@ export class ChainEditor {
     const job = this.datesJob(plan);
     const { from, to, until } = this.departures(this.searchYears, this.routeStart());
     const leaving = `leaving from ${this.view.date(from)} to ${this.view.date(to)}`;
+    // (How long it takes at the least, as the search has it. Planet positions end some day.)
+    const least = job.tries[0].search.tof.reduce((a, [lo], i) => {
+      const r = job.legs[i].resonance;
+      return a + (r ? (r === 'half' ? 0.5 : r.m) * this.periodOf(job.seq[i]) : lo);
+    }, 0);
+    const end = this.range.to;
+    if (from + least > end) {
+      const why = `It takes too long: ${this.view.noun} positions end on ${this.view.date(end)}.`;
+      say('none', `${why} Your chain is as it was, and so is what you explored: go back a step.`);
+      this.findingExplored = null;
+      return why;
+    }
+    const late = this.routeChain(plan, this.routeStart()).times.at(-1)! > end ? ` As explored it ends after ${this.view.noun} positions do, on ${this.view.date(end)}: only faster ways could be tried.` : '';
     say('busy', `Looking for dates for ${plan.stops.map(nameOf).join(', ')}, ${leaving}…`);
     let found: FoundDates | null = null;
     try {
@@ -808,7 +821,7 @@ export class ChainEditor {
       return null;
     }
     const why = this.whyNone(got.result, until);
-    say('none', `No dates found where every flyby is high enough, ${leaving}${job.tries.length > 1 ? ' and farther' : ''}${why} Your chain is as it was, and so is what you explored: change a step, or the search range.`);
+    say('none', `No dates found where every flyby is high enough, ${leaving}${job.tries.length > 1 ? ' and farther' : ''}${why}${late} Your chain is as it was, and so is what you explored: change a step, or the search range.`);
     return why;
   }
 
