@@ -20,7 +20,7 @@
       "drawing": 2
     },
     "src/app/pass-map-view.ts": {
-      "draws": "the map of orbits, a Tisserand graph: \"Where next?\" and a tour of moons",
+      "draws": "the map of orbits, a Tisserand graph: the Flyby chain's and a tour of moons",
       "drawing": 1
     },
     "src/app/porkchop-plot.ts": {

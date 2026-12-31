@@ -755,10 +755,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     resonant changes length.
   - The tab opens with Earth, Venus, Earth on the first dates after the mission's start on which that can be flown
     (`opening-chain.ts`: five launch windows that come back every 8 years less 2.4 days; looked at over 1950 to 2100, every one can be flown).
-  - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and "Where next?". "Suggest routes" and "Where next?" before
-    the planets under "Add a stop" open the last two. "Enlarge" is for "Where next?" only: another view has its usual size, and "Where next?" is as large as it was on the way back. Enlarged, the tabs share a line with its own controls.
-  - "Where next?", over the pinned map (`PassMap` in `pass-map.ts`, math in `src/planning/tisserand.ts`)
-    puts a map of orbits in its place: closest to the Sun across, farthest up (a Tisserand graph). Every planet from Mercury to Pluto has its
+  - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and Tisserand Graph.
+    "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls.
+  - The Tisserand Graph tab, over the pinned map (`PassMap` in `pass-map.ts`, math in `src/planning/tisserand.ts`)
+    puts a map of orbits in its place: closest to the Sun across, farthest up. Every planet from Mercury to Pluto has its
     lines there, in its color: all orbits on one line meet that planet at the same v∞, the number on it. The planets of the chain, and those the pass can
     reach, are clear, the others faint. The axes go by orbital speed (−1/√r), so that the inner planets get two thirds of the map and Pluto is still on it,
     and they never change. "Enlarge" gives the map the room of the results and the plots, and twice as many lines.
@@ -777,7 +777,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - **Capture with a planet's moons** (`moon-editor.ts`; map `moon-map.ts`, words and goals `moon-view.ts`, by hand `moon-hand.ts`), in the same tab, wherever a planet has a moon worth
     a flyby: for a plan whose flight arrives there ("Capture with its moons…"), or after a chain (the last stop's "moons" choice). Nothing in it names a planet: the moons, axes, goals and colors come from
     the body list, and `moon-view-made-up.test.ts` runs them about a made-up giant. All the useful moons' lines are on one map of orbits; each dot is the orbit after a stop.
-    - That map and "Where next?" are one control (`OrbitMap` in `pass-map.ts`, drawn by `pass-map-view.ts`), so pointing, the keys, "Enlarge" (over the picture, at the right), the waiting state
+    - That map and the Tisserand Graph are one control (`OrbitMap` in `pass-map.ts`, drawn by `pass-map-view.ts`), so pointing, the keys, "Enlarge" (over the picture, at the right), the waiting state
       and the text under it are the same in both. Each host (`PassMap`, `MoonMap`) gives it points, lines and a goal (`MapLayers`), the words, and what a click does. `/controls.html` shows it with fixed data.
     - "Find a tour" searches; "Build by hand" shows every pass that can come next, as dots on the map (larger: less still to spend; hollow: a dead end) and in a list, with a picture of the pass under the map.
       A stop can be chosen again, taken out, or given a date or lowest altitude, and "Find the rest" goes on from the passes picked. What is still to spend does not know the time left, so that is shown beside it.
@@ -786,7 +786,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     - Tours are searched and flown in a planner worker of their own, so that another planner job does not end one that takes minutes.
     - A flown tour is kept beside the plan (`kept-tour.ts`), undone and saved with it, but is never in the plan or a link: its burns are one line in the burn list and one band on the timeline. The plan it makes is also saved as the flight as planned (`profile.ts`). What counts as coming by a body, and as the same pass at another time, goes by the body's own orbit (`pass-scale.ts`): moons come round in days. One not flown yet is kept in the browser for that flight.
     - Radiation is not modeled.
-  - "Suggest routes", the Routes tab beside "Where next?", lists whole sequences in the map's place (`route-list.ts`), each on real
+  - The Routes tab lists whole sequences in the map's place (`route-list.ts`), each on real
     dates. It works in two steps:
     1. Which sequences to try (`src/planning/routes.ts`: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). This knows no dates:
        planets move on circles in one plane, a pass turns no more than the lowest safe altitude allows, and same-planet

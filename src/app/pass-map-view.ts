@@ -1,5 +1,5 @@
 /**
- * The map of orbits, without the page (pass-map.ts has that): its picture, what lies on it, and what a place on it is. "Where next?"
+ * The map of orbits, without the page (pass-map.ts has that): its picture, what lies on it, and what a place on it is. The Tisserand Graph
  * of the Flyby chain tab and the tour of moons (moon-map.ts) are both this one. Every orbit about
  * the central body (the Sun, or another: system-view.ts) is a point, its periapsis across and its apoapsis up. Each planet has lines, in its color, of the orbits that meet it at
  * one v∞ (a Tisserand graph; the math is planning/tisserand.ts): where two planets' lines cross, an orbit goes between them. A flyby

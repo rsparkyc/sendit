@@ -144,8 +144,6 @@
 .pl-stop[data-drop="above"]::after { top: -3px; }
 .pl-stop[data-drop="below"]::after { bottom: -3px; }
 .pl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; font-size: var(--fs-small); color: var(--text-2); }
-/* (The planets and their label go on a line of their own when there is little room beside the two buttons.) */
-.pl-chips > .pl-chips { flex: 1 1 260px; }
 .pl-chip { min-height: 22px; padding: 1px 7px; font-size: var(--fs-small); border-radius: 11px; }
 .pl-choice { flex: 1 1 auto; }
 .pl-budget-out { min-width: 5.5em; }
@@ -222,7 +220,7 @@
 .pl-map-pic { position: absolute; inset: 0; }
 .pl-map-pic > svg { display: block; }
 .pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; color: var(--text); }
-/* A map of orbits (pass-map.ts), where the next pass can go or a tour of moons: a picture, and under it room for its longest texts. Where next? is in the map's place, taller and just as wide, so that the results beside it stay as they are. */
+/* A map of orbits (pass-map.ts), where the next pass can go or a tour of moons: a picture, and under it room for its longest texts. The Tisserand Graph is in the map's place, taller and just as wide, so that the results beside it stay as they are. */
 .pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
 .pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(147px, min(66cqh + 27px, 100% - 170px), 507px); }
 /* Enlarged, it has all there is above the footer. */
@@ -232,6 +230,8 @@
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
 .beside .pl-views { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
 .beside .pl-strip.big > .pl-views { flex: 1 1 0; width: auto; border-right: 0; }
+/* A name of two words stays on one line, small and enlarged. */
+.pl-view-tabs > button { white-space: nowrap; }
 /* The tabs and the map's own controls are on one line there, for a taller map: it is as tall as before there were tabs. */
 .pl-strip.big > .pl-views { position: relative; }
 .pl-strip.big .pl-view-tabs { position: absolute; z-index: 2; inset: 0 auto auto 0; width: 20em; border-right: 1px solid var(--edge); }

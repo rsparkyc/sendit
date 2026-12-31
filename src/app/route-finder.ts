@@ -1,5 +1,5 @@
 /**
- * What "Suggest routes" lists (route-list.ts), apart from how it looks: the sequences found, then real dates for each, and
+ * What the Routes tab lists (route-list.ts), apart from how it looks: the sequences found, then real dates for each, and
  * the order. It starts over when what they were asked with changes, and only then: taking a route changes the chain and its
  * departure, but not where dates were looked for.
  */

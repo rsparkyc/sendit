@@ -378,7 +378,7 @@ function choices(): HTMLElement[] {
   const views = {
     chain: { text: 'Chain', title: 'The chain from above', panel: view('The whole chain from above.') },
     routes: { text: 'Routes', title: 'Whole sequences of flybys', panel: view('Sequences that could get there.') },
-    where: { text: 'Where next?', title: 'Where the next pass can go', panel: view('Where the next pass can go.') },
+    where: { text: 'Tisserand Graph', title: 'Where the next pass can go', panel: view('Where the next pass can go.') },
   };
   const strip = tabStrip('View (example)', views, (key) => tab.set(views[key].text));
   strip.show('chain');
@@ -617,7 +617,7 @@ function charts(): HTMLElement[] {
   box.append(map.root);
   show();
   return [el('article', { className: 'cx-wide', ariaLabel: 'Map of orbits' },
-    about('Map of orbits', 'Every orbit about a body as a point, with each planet’s or moon’s lines of equal v∞ (a Tisserand graph). “Where next?” and the tour of moons are both this one.',
+    about('Map of orbits', 'Every orbit about a body as a point, with each planet’s or moon’s lines of equal v∞ (a Tisserand graph). The Flyby chain’s “Tisserand Graph” and the tour of moons are both this one.',
       'new OrbitMap(host, { head, foot }), update(system, layers) · src/app/pass-map.ts, drawn by src/app/pass-map-view.ts',
       ['The host says what lies on it (points, lines, ways, a goal), what is said of a place, and what a click does.', 'Pointing, the keys, Enlarge, the waiting state and the steady height of the text are the map’s own.']),
     box, taken.root)];

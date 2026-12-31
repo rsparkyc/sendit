@@ -31,7 +31,7 @@ const WORDS = systemView();
 const layers = (d: PassMapData, chosen: Orbit | null = null) => passLayers(passScene(d), d, WORDS, chosen && { orbit: chosen });
 const draw = (d: PassMapData, f: ReturnType<typeof mapFrame>, at: Spot | null, chosen: Orbit | null = null) => overlaySvg(layers(d, chosen), { ...WORDS, mu: MU, bodies: [...d.bodies] }, f, at);
 
-describe('Where next? map', () => {
+describe('Tisserand Graph', () => {
   const d = chain(8e3, 1.4);
   const s = passScene(d);
   const f = mapFrame(290, 240);

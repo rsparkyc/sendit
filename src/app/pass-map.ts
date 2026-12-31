@@ -1,8 +1,8 @@
 /**
  * The map of orbits as a control (`OrbitMap`): pointed at, clicked and gone over with the keys, enlarged, waiting. What lies on it and
- * what is said of it comes from its host: "Where next?" here (`PassMap`), the tour of moons in moon-map.ts. pass-map-view.ts draws it.
+ * what is said of it comes from its host: the Tisserand Graph here (`PassMap`), the tour of moons in moon-map.ts. pass-map-view.ts draws it.
  *
- * "Where next?" in the Flyby chain tab: every planet's lines of constant v∞ on one map of orbits (pass-map-view.ts draws it), and
+ * The Tisserand Graph in the Flyby chain tab: every planet's lines of constant v∞ on one map of orbits (pass-map-view.ts draws it), and
  * which orbits the next pass of a planet can give. It takes the top-down map's place while it is wanted, so it is in view while a plot's dot is
  * dragged and costs nobody else any room; "Enlarge" gives it the results' and the plots' room too.
  *
@@ -280,7 +280,7 @@ export class OrbitMap {
   }
 }
 
-// -- Where next? ----------------------------------------------------------------------
+// -- Tisserand Graph ------------------------------------------------------------------
 
 export interface PassMapHost {
   /** The system the chain is in: its center, its bodies, and the units and words for them. */
@@ -321,7 +321,7 @@ const NOTHING = 'Choose an orbit on the map first';
 
 const markKey = (q: Ratio) => `return:${q.m}:${q.n}`;
 
-/** What "Where next?" has on the map: what the pass (or launch) looked at can do, where that goes, and the legs as flown. */
+/** What the Tisserand Graph has on the map: what the pass (or launch) looked at can do, where that goes, and the legs as flown. */
 export function passLayers(s: PassScene, d: Pick<PassMapData, 'stops' | 'stop'>, { look, about, noun }: Pick<SystemView, 'look' | 'about' | 'noun'>, chosen: Pick<Spot, 'orbit' | 'ids'> | null = null): MapLayers {
   const p = s.pass;
   const here = d.stops[d.stop];

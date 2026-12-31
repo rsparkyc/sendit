@@ -1,8 +1,8 @@
 /**
- * "Suggest routes" in the Flyby chain tab: sequences of planets that could get from the first stop to another planet with
+ * The Routes view of the Flyby chain tab: sequences of planets that could get from the first stop to another planet with
  * a small launch, each on the best real dates there are for it. The sequences come from a search without dates
  * (planning/routes.ts); then dates are looked for in each, as "Search dates" does (route-finder.ts, route-dates.ts), and the
- * list goes by what those take. It takes the top-down map's place while it is wanted, as "Where next?" does. A click on a
+ * list goes by what those take. It takes the top-down map's place while it is wanted, as the Tisserand Graph does. A click on a
  * route makes it the chain, on the dates found (chain-editor.ts).
  */
 import { el, note, setText } from './dom';
