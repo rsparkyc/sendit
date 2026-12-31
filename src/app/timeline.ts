@@ -1,29 +1,34 @@
 /**
- * The timeline scrubber under the map, zoomable about the cursor.
+ * The timeline under the map: a playhead to scrub through the mission, zoomable.
  *
- *  - The visible window [w0, w1] is a part of the flight [a, b]. Wheel or a
- *    trackpad pinch over the track zooms about the pointer, horizontal wheel
- *    pans; on touch a two-finger pinch zooms and pans; the handle (a range
- *    input over the window) still scrubs with one finger. Buttons: zoom in,
- *    zoom out, fit all, and presets fit burn / event / revolution.
+ *  - Two lanes that share no hit areas. The marks lane above has the burns, nodes, events, plane crossings and
+ *    separations; the ruler below is where the playhead is dragged: a press anywhere on it moves the playhead there.
+ *    Nothing on the ruler can edit the plan. (The empty places between the marks scrub as well.)
+ *  - The playhead (white: a line through both lanes, its grip on the ruler) is the time cursor, `store.t`. It is always
+ *    placed from that and the window. "Now" (green) is how far the flight has been flown, and is not dragged.
+ *  - The visible window [w0, w1] is a part of the flight [a, b]. Wheel or a trackpad pinch over the track zooms about
+ *    the pointer, horizontal wheel pans; on touch a two-finger pinch zooms and pans. Buttons: zoom in, zoom out, fit
+ *    all, and presets fit burn / event / revolution. All of them leave the window where they put it: with the playhead
+ *    out of view, a button at that edge brings it back. Only when the time itself moves out of the window (playback, a
+ *    selection, keys) does the window follow.
+ *  - One mapping of time to place for all of it (timeline-scale.ts), over the track's box.
  *  - When zoomed in, an overview strip of the whole flight shows the window;
- *    drag it (or tap a spot) to pan.
+ *    drag its box to pan, or press beside the box to bring it there.
  *  - The axis labels mission elapsed time in a unit that suits the zoom; the
  *    calendar date of the cursor is in the readout's tooltip.
  *  - Burn spans, nodes, events and plane crossings stay on the axis at every
  *    zoom; ticks closer than a few pixels merge into one.
  *  - The flight's end is a flag at the right edge (flight-end.ts): drag it, or click it, to set the flight's length.
- *  - The cursor stays visible: if playback or a selection moves it out of the
- *    window, the window follows.
  *
- * The window only controls what the scrubber shows; it never changes what is
+ * The window only controls what the timeline shows; it never changes what is
  * drawn in 3D (that is the "drawn after the last burn" setting) nor the plan.
  * The window is remembered per flight (mission + plan epoch).
  */
 import { bestEstimate } from './ahead';
+import { cursorText } from './clock-ui';
 import { burnsIgnited, nowT } from './flight';
 import { earlyEnd, FlightEnd, type EndEditor } from './flight-end';
-import { button, clockButton, el, formatMet, setText, slider } from './dom';
+import { button, clockButton, el, formatMet, setText } from './dom';
 import { axisTime, fmtTime, otherTime, parseTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { stopOfBurn, tourLine } from './kept-tour';
 import { nodesOf } from './nodes';
@@ -31,6 +36,7 @@ import { Paced } from './paced';
 import { stageStyle } from './palette';
 import { stageRows } from './vehicle';
 import type { AppState, Store } from './store';
+import { centerWindow, clampWindow, followWindow, keyTime, overviewBox, overviewWindow, scrubTime, sideOf, timeAt, xOf, zoomCenter } from './timeline-scale';
 import { formatCalendar, tdbToCalendar } from './time';
 
 /** Nice axis steps, s. */
@@ -38,6 +44,10 @@ const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 3 
 export const MIN_WINDOW = 20; // s
 /** Burns of a tour closer than this on average are drawn as one band. */
 const BAND_PX = 12;
+/** So far either way of the playhead a press takes it, px (.tl-grip is as wide). */
+const GRIP_PX = 8;
+/** The room at the edge for the button that brings the playhead back, px: no axis label reaches into it. */
+const AWAY_PX = 32;
 
 /** Smallest nice step giving at most `maxTicks` ticks over `span` seconds. */
 export function niceStep(span: number, maxTicks: number): number {
@@ -82,14 +92,6 @@ export function zoomWindow(w0: number, w1: number, c: number, f: number, a: numb
   const span = Math.min(b - a, Math.max(MIN_WINDOW, (w1 - w0) * f));
   const u = w1 > w0 ? (c - w0) / (w1 - w0) : 0.5;
   return clampWindow(c - u * span, c - u * span + span, a, b);
-}
-
-/** Shift a window to lie inside [a, b], keeping its width (up to b - a). */
-export function clampWindow(w0: number, w1: number, a: number, b: number): [number, number] {
-  const span = Math.min(b - a, w1 - w0);
-  let s = Math.max(a, Math.min(w0, b - span));
-  if (!Number.isFinite(s)) s = a;
-  return [s, s + span];
 }
 
 /** Merge pixel positions closer than `px` into clusters (sorted input not required). */
@@ -140,12 +142,19 @@ export function tipText(marks: readonly { words: string; t: number }[], when: (t
 
 export class Timeline {
   readonly root: HTMLElement;
-  private readonly range = slider({ min: '0', max: '100000', step: '1', className: 'scrub', title: 'Time cursor: drag to look anywhere along the flight. Nothing is flown or changed.', ariaLabel: 'Time cursor' });
   private readonly met = clockButton('', () => setTimeMode(nextTimeMode(timeMode())), 'scrub-met');
   private readonly track = el('div', { className: 'scrub-track' });
+  /** The marks above, the ruler below, and the lines through both. */
+  private readonly lanes = el('div', { className: 'tl-lanes' });
   private readonly ticks = el('div', { className: 'scrub-ticks' });
+  /** Where the playhead is dragged, and the slider of the keyboard. */
+  private readonly ruler = el('div', { className: 'tl-ruler', role: 'slider', tabIndex: 0, title: 'Time cursor: press or drag to look anywhere along the flight. Nothing is flown or changed.', ariaLabel: 'Time cursor' });
+  private readonly grip = el('div', { className: 'tl-grip' });
+  private readonly headLine = el('div', { className: 'tl-headline', ariaHidden: 'true' });
+  /** With the playhead out of view: at the edge it is off, brings it back. */
+  private readonly away = button('←', () => this.setWindow(centerWindow(this.window(), this.shown(this.store.get()), this.span())), 'small tl-away');
   private readonly axis = el('div', { className: 'scrub-axis', ariaHidden: 'true' });
-  private readonly overview = el('div', { className: 'scrub-overview', title: 'Whole flight: drag to pan the zoomed timeline' });
+  private readonly overview = el('div', { className: 'scrub-overview', title: 'Whole flight: drag the box to pan the zoomed timeline, or press where it should go' });
   private readonly ovWin = el('div', { className: 'ov-win' });
   private readonly ovCursor = el('div', { className: 'ov-cursor' });
   private readonly ovNow = el('div', { className: 'ov-now' });
@@ -163,20 +172,19 @@ export class Timeline {
   /** Visible window, absolute s; null = the whole flight. */
   private win: [number, number] | null = null;
   private winKey = '';
+  /** The time the window last followed. */
+  private followed: number | null = null;
+  /** Two fingers are on the track: neither scrubs. */
+  private pinching = false;
 
   constructor(private readonly store: Store<AppState>, private readonly marks: TimelineMarks, editor: EndEditor) {
-    this.range.addEventListener('input', () => {
-      const [w0, w1] = this.window();
-      const t = w0 + ((w1 - w0) * Number(this.range.value)) / 100000;
-      store.set({ t, paused: true, loadingTarget: t });
-    });
     const b = (text: string, title: string, f: () => void, cls = '') => button(text, f, `small ${cls}`, { title, ariaLabel: title });
     const start = b('⏮', 'Look at the flight’s start (moves the time cursor only)', () => {
       const [a] = this.span();
       store.set({ t: a, paused: true, loadingTarget: a });
     });
-    const zin = b('+', 'Zoom the timeline in (about the cursor)', () => this.zoom(0.25, store.get().t), 'tl-zin');
-    const zout = b('−', 'Zoom the timeline out', () => this.zoom(4, store.get().t), 'tl-zout');
+    const zin = b('+', 'Zoom the timeline in (about the cursor)', () => this.zoom(0.25), 'tl-zin');
+    const zout = b('−', 'Zoom the timeline out', () => this.zoom(4), 'tl-zout');
     const fit = b('⤢', 'Fit the whole flight', () => this.setWindow(null), 'tl-fit');
     const presets = el('select', { className: 'ui-input tl-presets', title: 'Fit the timeline to…' });
     for (const [v, t] of [['', 'Fit…'], ['in', 'Zoom in ×4'], ['out', 'Zoom out ×4'], ['all', 'Whole flight'], ['burn', 'Selected burn'], ['event', 'Selected event'], ['rev', 'Current revolution']]) presets.append(el('option', { value: v, textContent: t }));
@@ -185,7 +193,9 @@ export class Timeline {
       presets.value = '';
     };
     this.overview.append(this.ovWin, this.ovNow, this.ovCursor);
-    this.track.append(this.overview, this.flown, this.nowMark, this.endLine, this.range, this.ticks, this.axis, this.endCut, this.endedEarly);
+    this.ruler.append(this.flown, this.axis, this.grip);
+    this.lanes.append(this.ruler, this.nowMark, this.endLine, this.ticks, this.headLine, this.endCut, this.endedEarly, this.away);
+    this.track.append(this.overview, this.lanes);
     this.end = new FlightEnd(store, editor, {
       endScale: () => {
         const { plan } = store.get();
@@ -197,13 +207,15 @@ export class Timeline {
         this.held = scale && end !== undefined ? { scale, end } : null;
         this.render(store.get());
       },
-      width: () => this.track.clientWidth || 300,
+      width: () => this.width(),
     });
     this.root = el('div', { className: 'panel scrubber' }, start, this.track, this.end.root, el('div', { className: 'tl-zoom' }, zout, zin, fit, presets), this.met);
     this.wireZoom();
+    this.wireRuler();
     this.wireTicks();
     const follow = new Paced(() => this.render(store.get()), () => marks.busy());
     store.subscribe((s, p) => {
+      if (s.t !== p.t && this.ready) this.placeHead(s); // (at once, also where the marks may wait)
       if (s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.tour !== p.tour || s.selectedEvent !== p.selectedEvent || s.missionId !== p.missionId) follow.ask();
     });
     // First render after the app has finished setting up (the mark getters read state created later).
@@ -236,16 +248,35 @@ export class Timeline {
     return clampWindow(this.win[0], this.win[1], a, b);
   }
 
+  /** The track's width, px. */
+  private width(): number {
+    return this.lanes.getBoundingClientRect().width || 300;
+  }
+
+  /** How far into the track a pointer is, px. */
+  private xIn(clientX: number): number {
+    return clientX - this.lanes.getBoundingClientRect().left;
+  }
+
+  /** The time the playhead stands at: the cursor's, on the flight. */
+  private shown(s: AppState): number {
+    const [a, b] = this.span();
+    return Math.max(a, Math.min(b, s.t));
+  }
+
   setWindow(w: [number, number] | null): void {
+    if (this.sepDrag) return; // (the scale stands still under it)
     const [a, b] = this.span();
     this.win = w && w[1] - w[0] < (b - a) * 0.999 ? clampWindow(w[0], w[1], a, b) : null;
     this.persist();
     this.render(this.store.get());
   }
 
-  zoom(f: number, about: number): void {
+  /** Zoom about a time; without one, about the playhead (zoomCenter). */
+  zoom(f: number, at?: number): void {
     const [a, b] = this.span();
     const [w0, w1] = this.window();
+    const about = at ?? zoomCenter([w0, w1], this.store.get().t);
     this.setWindow(zoomWindow(w0, w1, Math.max(a, Math.min(b, about)), f, a, b));
   }
 
@@ -253,8 +284,8 @@ export class Timeline {
     const s = this.store.get();
     const ep = s.plan.epoch;
     if (kind === 'all') return this.setWindow(null);
-    if (kind === 'in') return this.zoom(0.25, s.t);
-    if (kind === 'out') return this.zoom(4, s.t);
+    if (kind === 'in') return this.zoom(0.25);
+    if (kind === 'out') return this.zoom(4);
     if (kind === 'burn') {
       const nodes = nodesOf(s.plan);
       const n = nodes[s.selectedNode ?? 0];
@@ -305,17 +336,12 @@ export class Timeline {
   }
 
   private wireZoom(): void {
-    const tAtX = (clientX: number) => {
-      const r = this.range.getBoundingClientRect();
-      const [w0, w1] = this.window();
-      return w0 + ((clientX - r.left) / Math.max(1, r.width)) * (w1 - w0);
-    };
+    const tAtX = (clientX: number) => timeAt(this.xIn(clientX), this.window(), this.width());
     this.track.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
         const [w0, w1] = this.window();
-        const r = this.range.getBoundingClientRect();
-        const dt = (e.deltaX / Math.max(1, r.width)) * (w1 - w0);
+        const dt = (e.deltaX / this.width()) * (w1 - w0);
         this.setWindow([w0 + dt, w1 + dt]);
       } else this.zoom(Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), tAtX(e.clientX));
     }, { passive: false });
@@ -327,6 +353,7 @@ export class Timeline {
       pts.set(e.pointerId, e.clientX);
       if (pts.size === 2) {
         const [x0, x1] = [...pts.values()];
+        this.pinching = true;
         pinch = { d: Math.max(20, Math.abs(x1 - x0)), mid: tAtX((x0 + x1) / 2), w: this.window() };
       }
     }, true);
@@ -340,35 +367,112 @@ export class Timeline {
         const [a, b] = this.span();
         const [p0, p1] = pinch.w;
         const span = Math.min(b - a, Math.max(MIN_WINDOW, ((p1 - p0) * pinch.d) / d));
-        const r = this.range.getBoundingClientRect();
-        const u = ((x0 + x1) / 2 - r.left) / Math.max(1, r.width);
+        const u = this.xIn((x0 + x1) / 2) / this.width();
         this.setWindow([pinch.mid - u * span, pinch.mid - u * span + span]);
       }
     }, true);
     const up = (e: PointerEvent) => {
       pts.delete(e.pointerId);
       if (pts.size < 2) pinch = null;
+      if (!pts.size) this.pinching = false;
     };
     this.track.addEventListener('pointerup', up, true);
     this.track.addEventListener('pointercancel', up, true);
-    // Overview strip: drag or tap to pan.
-    let drag = false;
-    const panTo = (clientX: number) => {
-      const r = this.overview.getBoundingClientRect();
-      const [a, b] = this.span();
-      const [w0, w1] = this.window();
-      const c = a + ((clientX - r.left) / Math.max(1, r.width)) * (b - a);
-      this.setWindow([c - (w1 - w0) / 2, c + (w1 - w0) / 2]);
-    };
-    this.overview.addEventListener('pointerdown', (e) => {
-      drag = true;
-      try { this.overview.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
-      panTo(e.clientX);
+    this.wireOverview();
+  }
+
+  /** The overview strip: its box is dragged by where it is taken; a press beside it brings its middle there first. */
+  private wireOverview(): void {
+    const strip = this.overview;
+    // (`at`: the place in the box that is under the pointer, 0 to 1 from its left. Each move goes by it, not by the move before.)
+    let drag: { id: number; x: number; at: number } | null = null;
+    const xIn = (clientX: number) => clientX - strip.getBoundingClientRect().left;
+    const box = () => overviewBox(this.window(), this.span(), this.width());
+    const bring = (x: number, at: number) => this.setWindow(overviewWindow(x - at * box().w, this.window(), this.span(), this.width()));
+    strip.addEventListener('pointerdown', (e) => {
+      if (drag || e.button !== 0) return;
       e.preventDefault();
+      try { strip.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+      const x = xIn(e.clientX), was = box();
+      if (x < was.x || x > was.x + was.w) bring(x, 0.5);
+      // (At an end of the flight the box stops short of the pointer's: what is under it then is what is held.)
+      const now = box();
+      drag = { id: e.pointerId, x: e.clientX, at: (x - now.x) / now.w };
+      strip.classList.add('dragging');
     });
-    this.overview.addEventListener('pointermove', (e) => drag && panTo(e.clientX));
-    this.overview.addEventListener('pointerup', () => (drag = false));
-    this.overview.addEventListener('pointercancel', () => (drag = false));
+    strip.addEventListener('pointermove', (e) => {
+      if (drag?.id !== e.pointerId || e.clientX === drag.x) return;
+      drag.x = e.clientX;
+      bring(xIn(e.clientX), drag.at);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) strip.addEventListener(type, (e) => {
+      if (drag?.id !== e.pointerId) return;
+      drag = null;
+      strip.classList.remove('dragging');
+    });
+  }
+
+  /** The ruler: a press moves the playhead there, a drag scrubs. Taken by its grip, it keeps its place under the pointer. */
+  private wireRuler(): void {
+    const { ruler, store } = this;
+    let drag: { id: number; off: number } | null = null;
+    const to = (clientX: number) => {
+      const t = scrubTime(this.xIn(clientX) - drag!.off, this.window(), this.width());
+      if (t !== store.get().t) this.seek(t);
+    };
+    this.lanes.addEventListener('pointerdown', (e) => {
+      // (Between the marks too: whoever reaches for the playhead's line there means the playhead. A mark has its own press.)
+      if (drag || e.button !== 0 || !(e.target === this.lanes || ruler.contains(e.target as Node))) return;
+      e.preventDefault(); // (selects no text)
+      ruler.focus({ preventScroll: true });
+      ruler.classList.add('pointed');
+      try { ruler.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+      const off = this.xIn(e.clientX) - xOf(this.shown(store.get()), this.window(), this.width()), held = Math.abs(off) <= GRIP_PX;
+      drag = { id: e.pointerId, off: held ? off : 0 };
+      ruler.classList.add('dragging');
+      // (Held still, the playhead stands still too, also in playback.)
+      if (held) this.seek(store.get().t);
+      else to(e.clientX);
+    });
+    ruler.addEventListener('pointermove', (e) => { if (drag?.id === e.pointerId && !this.pinching) to(e.clientX); });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) ruler.addEventListener(type, (e) => {
+      if (drag?.id !== e.pointerId) return;
+      drag = null;
+      ruler.classList.remove('dragging');
+    });
+    // (J and K are the app's, wherever the focus is: time-keys.ts.)
+    ruler.addEventListener('blur', () => ruler.classList.remove('pointed'));
+    ruler.addEventListener('keydown', (e) => {
+      ruler.classList.remove('pointed'); // (the focus ring is for the keys)
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = keyTime(e.key, e.shiftKey, this.shown(store.get()), this.window(), this.width(), this.span());
+      if (t === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.seek(t);
+    });
+  }
+
+  /** The playhead, from the time and the window alone. */
+  private placeHead(s: AppState): void {
+    const win = this.window(), [a, b] = this.span(), t = this.shown(s), side = sideOf(t, win);
+    const left = `${Math.max(0, Math.min(100, xOf(t, win, 100)))}%`;
+    for (const e of [this.grip, this.headLine]) {
+      e.hidden = side !== 0;
+      e.style.left = left;
+    }
+    this.away.hidden = side === 0;
+    if (side) {
+      setText(this.away, side < 0 ? '←' : '→');
+      this.away.classList.toggle('after', side > 0);
+      this.away.title = `The time cursor is ${side < 0 ? 'before' : 'after'} the part shown (${fmtTime(t - a, 0)}): bring it into view`;
+      this.away.setAttribute('aria-label', 'Bring the time cursor into view');
+    }
+    const say = (k: string, v: string) => { if (this.ruler.getAttribute(k) !== v) this.ruler.setAttribute(k, v); };
+    say('aria-valuemin', '0');
+    say('aria-valuemax', String(Math.round(b - a)));
+    say('aria-valuenow', String(Math.round(t - a)));
+    say('aria-valuetext', `${fmtTime(t - a, 0)}. ${cursorText(s)}`);
   }
 
   /** The mark tooltip (one, on the page body so the panel cannot clip it). */
@@ -406,7 +510,7 @@ export class Timeline {
   /**
    * Ticks and burn spans: hover (mouse) shows the tooltip; a click / tap moves the
    * cursor to the mark (a cluster: the first, then the next on each repeated click)
-   * and shows the tooltip. A drag that starts on a mark scrubs like the range input.
+   * and shows the tooltip. A drag that starts on a mark scrubs, as on the ruler.
    * Separation markers have their own handlers (they stop propagation).
    */
   private wireTicks(): void {
@@ -419,11 +523,6 @@ export class Timeline {
       if (e.pointerType === 'mouse' && markOf(e) && !press) this.hideTip();
     });
     let press: { id: number; x0: number; times: number[]; tip: string; key: string; moved: boolean; el: HTMLElement } | null = null;
-    const tAtX = (clientX: number) => {
-      const r = this.range.getBoundingClientRect();
-      const [w0, w1] = this.window();
-      return w0 + ((clientX - r.left) / Math.max(1, r.width)) * (w1 - w0);
-    };
     this.ticks.addEventListener('pointerdown', (e) => {
       const m = markOf(e);
       if (!m || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -438,7 +537,7 @@ export class Timeline {
         press.moved = true;
         this.hideTip();
       }
-      if (press.moved) this.seek(tAtX(e.clientX));
+      if (press.moved) this.seek(scrubTime(this.xIn(e.clientX), this.window(), this.width()));
     });
     const end = (e: PointerEvent, commit: boolean) => {
       if (!press || press.id !== e.pointerId) return;
@@ -457,7 +556,7 @@ export class Timeline {
       // The mark element may have been re-rendered by the seek: place the tip from the fresh one.
       const fresh = [...this.ticks.querySelectorAll<HTMLElement>('[data-tip]')].find((x) => x.dataset.times === p.key) ?? p.el;
       const lines = p.tip;
-      this.showTip(fresh.isConnected ? fresh : this.range, lines, e.pointerType === 'mouse' ? 0 : 3500);
+      this.showTip(fresh.isConnected ? fresh : this.grip, lines, e.pointerType === 'mouse' ? 0 : 3500);
     };
     // The first click draws the marks anew, so the double click's own target says nothing: go by what was pressed.
     let burn = false;
@@ -474,37 +573,46 @@ export class Timeline {
 
   private wireSeparation(tk: HTMLElement, j: number, t: number): void {
     tk.addEventListener('pointerdown', (e) => {
+      if (this.sepDrag || e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
       try { tk.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
       this.sepDrag = { j, x0: e.clientX, t0: t, t, moved: false, el: tk };
       tk.classList.add('dragging');
+      window.addEventListener('keydown', giveUp, true);
     });
     tk.addEventListener('pointermove', (e) => {
       const d = this.sepDrag;
       if (!d || d.j !== j) return;
-      const r = this.range.getBoundingClientRect();
       const [w0, w1] = this.window();
       const dx = e.clientX - d.x0;
       if (Math.abs(dx) > 3) d.moved = true;
       if (!d.moved) return;
       const [a, b] = this.span();
-      const raw = Math.max(a, Math.min(b, d.t0 + (dx / Math.max(1, r.width)) * (w1 - w0)));
+      const raw = Math.max(a, Math.min(b, d.t0 + (dx / this.width()) * (w1 - w0)));
       d.t = this.marks.snapSeparation ? this.marks.snapSeparation(j, raw, d.t) : raw;
-      tk.style.left = `${((d.t - w0) / (w1 - w0)) * 100}%`;
-      tk.title = `Separation → ${fmtTime(d.t - this.store.get().plan.epoch, 0)} (release to move)`;
+      tk.style.left = `${xOf(d.t, [w0, w1], 100)}%`;
+      tk.title = `Separation → ${fmtTime(d.t - this.store.get().plan.epoch, 0)} (release to move, Esc to put it back)`;
     });
     const end = (commit: boolean) => {
       const d = this.sepDrag;
       if (!d || d.j !== j) return;
       this.sepDrag = null;
+      window.removeEventListener('keydown', giveUp, true);
       tk.classList.remove('dragging');
       if (!commit) return this.render(this.store.get());
       if (d.moved) this.marks.moveSeparation?.(j, this.marks.snapSeparation ? d.t : Math.round(d.t));
       else this.marks.selectSeparation?.(j);
+      this.refresh(); // (what came while it was held, also when it is put down where it was)
+    };
+    const giveUp = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      end(false);
     };
     tk.addEventListener('pointerup', () => end(true));
-    tk.addEventListener('pointercancel', () => end(false));
+    for (const type of ['pointercancel', 'lostpointercapture'] as const) tk.addEventListener(type, () => end(false));
   }
 
   /** Draw again: the marks have changed. */
@@ -518,22 +626,23 @@ export class Timeline {
     if (key !== this.winKey) this.restore(key);
     const [a, b] = this.span();
     let [w0, w1] = this.window();
-    // Follow the cursor.
-    if (this.win && !this.held && (s.t < w0 || s.t > w1) && s.t >= a && s.t <= b) {
-      const span = w1 - w0;
-      const c = s.t < w0 ? s.t - 0.1 * span : s.t - 0.9 * span;
-      this.win = clampWindow(c, c + span, a, b);
-      [w0, w1] = this.win;
-    }
+    // Follow the cursor when it has moved, and only then: a zoom or a pan stays where it is put.
+    if (this.win && !this.held && this.followed !== null && s.t !== this.followed) this.win = [w0, w1] = followWindow([w0, w1], s.t, [a, b]);
+    if (!this.held) this.followed = s.t;
     const zoomed = !!this.win;
     this.root.classList.toggle('zoomed', zoomed);
-    if (document.activeElement !== this.range) this.range.value = String(Math.round(((s.t - w0) / (w1 - w0)) * 100000));
-    setText(this.met, `${fmtTime(s.t - s.plan.epoch, 0)}${timeMode() === 'met' ? ' MET' : ''}`);
+    this.placeHead(s);
+    const clock = (t: number) => `${fmtTime(t - s.plan.epoch, 0)}${timeMode() === 'met' ? ' MET' : ''}`;
+    setText(this.met, clock(s.t));
+    // (As wide as at the planned end: "1d" coming in would make the track narrower in the middle of a drag. Nor does it change while the end is dragged.
+    // One more: in some fonts "MET" is wider than three digits.)
+    if (!this.held) this.met.style.minWidth = `${clock(s.plan.epoch + s.plan.duration).length + 1}ch`;
     const cal = tdbToCalendar(s.t);
     this.met.title = otherTime(s.t - s.plan.epoch) + predictedNote(s.t - s.plan.epoch);
     // Overview.
-    this.ovWin.style.left = `${((w0 - a) / (b - a)) * 100}%`;
-    this.ovWin.style.width = `${Math.max(0.5, ((w1 - w0) / (b - a)) * 100)}%`;
+    const box = overviewBox([w0, w1], [a, b], this.width()); // (the strip is as wide as the track, and not laid out yet when it first shows)
+    this.ovWin.style.left = `${box.x}px`;
+    this.ovWin.style.width = `${box.w}px`;
     this.ovCursor.style.left = `${((s.t - a) / (b - a)) * 100}%`;
     // Now, and what has been flown.
     const now = nowT(s);
@@ -557,7 +666,7 @@ export class Timeline {
     this.endedEarly.hidden = !(early >= 0 && early <= 100.001);
     if (ended) setText(this.endedEarly, `Ends early: ${ended.how.toLowerCase()}`);
     this.endedEarly.style.left = `${early}%`;
-    const W = this.range.getBoundingClientRect().width || 300;
+    const W = this.width();
     // (It stands before its mark, or after it where that is off the scale's start or on "Now".)
     const wide = (this.endedEarly.textContent!.length * 7 * 100) / W, room = nx < early - 0.1 ? nx + 3000 / W : 0;
     this.endedEarly.classList.toggle('after', early - wide < room && early + wide < 100);
@@ -565,13 +674,13 @@ export class Timeline {
     const step = axisStep(w0, w1, s.plan.epoch, W);
     const ep = s.plan.epoch;
     const first = Math.ceil((w0 - ep) / step) * step;
-    const labels: HTMLElement[] = [];
+    const labels: HTMLElement[] = [], awayTo = sideOf(this.shown(s), [w0, w1]);
     for (let m = first; ep + m <= w1 + 1e-6; m += step) {
-      const x = ((ep + m - w0) / (w1 - w0)) * 100;
-      const lab = el('span', { className: 'ax', textContent: axisTime(m, step, axisLabel) });
-      lab.style.left = `${x}%`;
+      const x = xOf(ep + m, [w0, w1], W), lab = el('span', { className: 'ax', textContent: axisTime(m, step, axisLabel) }), half = (lab.textContent!.length * 7) / 2;
+      if (awayTo && (awayTo < 0 ? x : W - x) - half < AWAY_PX) continue;
+      lab.style.left = `${(x / W) * 100}%`;
       // (The last one ends before the box at the end of the scale, 21 px on; its mark stays at its time.)
-      const over = (x / 100 - 1) * (W - 16) + (lab.textContent!.length * 7) / 2 - 18;
+      const over = x - W + half - 18;
       if (over > 0) {
         lab.style.marginLeft = `${-over}px`;
         lab.style.setProperty('--in', `${over}px`);
@@ -587,7 +696,7 @@ export class Timeline {
     const rows = stageRows(s.plan);
     const staged = rows.length > 1;
     const fired = burnsIgnited(s.plan);
-    const px = (t: number) => ((t - w0) / (w1 - w0)) * W;
+    const px = (t: number) => xOf(t, [w0, w1], W);
     // A tour of moons: one band while its burns are too close to tell apart; a click fits it, and its burns show by themselves.
     const stopOf = stopOfBurn(s.tour);
     const infos = nodesOf(s.plan);
@@ -598,10 +707,7 @@ export class Timeline {
     if (banded && px(ends[1]) > 0 && px(ends[0]) < W) {
       const [x0, x1] = [Math.max(0, px(ends[0])), Math.min(W, px(ends[1]))];
       const text = tourLine(s.tour!, tourTimes.length);
-      const band = el('span', { className: 'tl-tour', role: 'button', tabIndex: -1 });
-      band.dataset.tip = `${text} · ${fmtTime(ends[0] - ep, 0)} to ${fmtTime(ends[1] - ep, 0)}\nClick to see its burns`;
-      band.setAttribute('aria-label', text);
-      band.dataset.times = String(ends[0]);
+      const band = markEl('tl-tour', `${text} · ${fmtTime(ends[0] - ep, 0)} to ${fmtTime(ends[1] - ep, 0)}\nClick to see its burns`, [ends[0]], text);
       const m = 0.03 * (ends[1] - ends[0]);
       band.dataset.fit = `${ends[0] - m},${ends[1] + m}`;
       band.style.left = `${(x0 / W) * 100}%`;
@@ -619,10 +725,8 @@ export class Timeline {
       const w = (dur / (w1 - w0)) * 100;
       if (x0 > 100 || x0 + w < 0) return;
       const burnTip = `Burn ${i + 1}${i < fired ? ' (flown)' : ''}${staged ? ` · fired by ${row?.name ?? ss.tag} (${ss.tag})` : ''} · ${fmtTime(n.burn.start, 0)} to ${fmtTime(n.burn.start + dur, 0)}${short ? ' (cut short: out of propellant)' : ''}`;
-      const sp = el('span', { className: `span burn${short ? ' short' : ''}${s.selectedNode === i ? ' selected' : ''}`, ...(touchUi() ? {} : { role: 'button', tabIndex: -1 }) });
-      sp.setAttribute('aria-label', burnTip);
-      sp.dataset.tip = burnTip;
-      sp.dataset.times = String(t0);
+      const sp = markEl(`span burn${short ? ' short' : ''}${s.selectedNode === i ? ' selected' : ''}`, burnTip, [t0]);
+      if (touchUi()) sp.removeAttribute('role');
       sp.style.setProperty('--stage', ss.color);
       sp.dataset.stage = ss.tag;
       // The tag written on the span when there is room (CSS hides it on narrow spans); color is the second cue.
@@ -643,10 +747,7 @@ export class Timeline {
       const kinds = new Set(g.map((p) => p.kind));
       const k = kinds.has('failure') ? 'failure' : kinds.has('node') ? 'node' : [...kinds][0];
       const tip = tipText(g, when);
-      const tk = el('span', { className: `tick ${k}${g.length > 1 ? ' many' : ''}${g.every((p) => p.old) ? ' old' : ''}`, role: 'button', tabIndex: -1 });
-      tk.setAttribute('aria-label', tip.replace(/\n/g, '; '));
-      tk.dataset.tip = tip;
-      tk.dataset.times = g.map((p) => p.t).join(',');
+      const tk = markEl(`tick ${k}${g.length > 1 ? ' many' : ''}${g.every((p) => p.old) ? ' old' : ''}`, tip, g.map((p) => p.t));
       tk.style.left = `${(g[0].x / W) * 100}%`;
       out.push(tk);
     }
@@ -668,15 +769,21 @@ export class Timeline {
       out.push(tk);
     });
     if (r && r.result.outcome !== 'completed' && Number.isFinite(r.result.finalT) && r.result.finalT <= w1) {
-      const t = el('span', { className: 'tick end', role: 'button', tabIndex: -1 });
-      t.dataset.tip = `End of flight · ${fmtTime(r.result.finalT - ep, 0)}`;
-      t.setAttribute('aria-label', t.dataset.tip);
-      t.dataset.times = String(r.result.finalT);
+      const t = markEl('tick end', `End of flight · ${fmtTime(r.result.finalT - ep, 0)}`, [r.result.finalT]);
       t.style.left = `${((r.result.finalT - w0) / (w1 - w0)) * 100}%`;
       out.push(t);
     }
     this.ticks.replaceChildren(...out);
   }
+}
+
+/** A mark that explains itself and is clicked (wireTicks): its tooltip and the times it stands for. */
+function markEl(className: string, tip: string, times: readonly number[], name = tip.replace(/\n/g, '; ')): HTMLElement {
+  const e = el('span', { className, role: 'button', tabIndex: -1 });
+  e.setAttribute('aria-label', name);
+  e.dataset.tip = tip;
+  e.dataset.times = times.join(',');
+  return e;
 }
 
 /** Touch layouts: burn bars are not tap targets (too thin; the node mark at their center is). */

@@ -532,7 +532,7 @@ function texts(): HTMLElement[] {
     item({
       name: 'Slider', code: 'slider({ … }), sliderRow(slider, value) · src/app/dom.ts, .ui-range',
       use: 'How something looks, or an amount found by eye. For an exact number use a NumberField.',
-      notes: ['sliderRow: with what it stands at beside it.', 'small: for a window’s title bar.', 'Arrow keys step it; Home and End go to its ends.', 'The timeline’s is the same one with a larger thumb.'],
+      notes: ['sliderRow: with what it stands at beside it.', 'small: for a window’s title bar.', 'Arrow keys step it; Home and End go to its ends.', 'The timeline has none: its playhead is dragged on its ruler (timeline.ts).'],
       lines: [
         { caption: 'With its value', body: row('Opacity', sliderRow(shown.s, shown.said)), holds: shown.h },
         { caption: 'Alone', body: row('Opacity', alone.s), holds: alone.h },
