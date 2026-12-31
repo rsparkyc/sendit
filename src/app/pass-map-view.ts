@@ -486,13 +486,17 @@ export function pointed(l: Pick<MapLayers, 'points' | 'main'>, g: Graph, f: MapF
     }
     return best;
   };
+  /** From the middle of a point as its shape has it: up to its size is on it. */
+  const from = ({ orbit: o, shape }: MapPoint, qx: number, qy: number) => (shape === 'diamond' ? Math.abs(x(o.rp) - qx) + Math.abs(y(o.ra) - qy) : Math.hypot(x(o.rp) - qx, y(o.ra) - qy));
   /** The pointer is on it, its edge included. */
-  const on = ({ orbit: o, shape, size }: MapPoint) => (shape === 'diamond' ? Math.abs(x(o.rp) - px) + Math.abs(y(o.ra) - py) : off(o)) <= size + 0.75;
+  const on = (p: MapPoint) => from(p, px, py) <= p.size + 0.75;
+  /** Nothing of `p` shows from under `q`. */
+  const hides = (q: MapPoint, p: MapPoint) => from(q, x(p.orbit.rp), y(p.orbit.ra)) + p.size * (q.shape === 'diamond' ? Math.SQRT2 : 1) <= q.size;
   const all = fromTop(l.points, f.look);
   // On points: the one on top, not one hidden under it whose middle is nearer (a tour has dozens at one place, and WebKit's pointer is in whole pixels).
-  // Only of two kinds to be had, a diamond over a dot, the nearer: each has its own click.
+  // Only of two kinds, a diamond over a dot, the nearer, as each says something else: but not a hollow one of which nothing shows.
   const under = all.filter(on);
-  const top = under.filter((p, i) => !i || (!p.hollow && under.findIndex((q) => q.shape === p.shape) === i));
+  const top = under.filter((p, i) => !i || (under.findIndex((q) => q.shape === p.shape) === i && !(p.hollow && under.slice(0, i).some((q) => hides(q, p)))));
   const touched = near(top, (p) => p.orbit, Infinity);
   // Beside them: the nearest, but a hollow one only when it is clearly nearer.
   const [full, hollow] = [false, true].map((h) => near(all.filter((p) => !!p.hollow === h), (p) => p.orbit, NEAR_POINT));

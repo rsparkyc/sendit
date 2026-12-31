@@ -353,10 +353,11 @@ test('a tour of moons: the map says what an orbit on it is, a stop is looked at 
   await expect(text).not.toContainText('click to go there');
   await expect(here).toHaveCount(0);
 
-  // A dead end says so, and is not to be clicked.
+  // A dead end says so, and is not to be clicked. (One with none to be had lying on it, as that would be meant.)
   await page.evaluate(() => {
     const u = (window as any).sendit.planner.moonUi;
-    u.hand = { ...u.hand, options: u.hand.options.map((o: object, i: number) => (i ? o : { ...o, deadEnd: true })) };
+    const [one, two] = u.hand.options, { on } = two;
+    u.hand = { ...u.hand, options: [{ ...one, deadEnd: true }, { ...two, deadEnd: false, on: { ...on, periapsis: on.periapsis + 1e8, apoapsis: on.apoapsis / 3 } }] };
     u.render();
   });
   await page.mouse.move(...await middle('circle.pl-next-dot:not(.dead)'));

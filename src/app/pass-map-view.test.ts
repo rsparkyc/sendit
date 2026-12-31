@@ -113,6 +113,9 @@ describe('Where next? map', () => {
       expect(Math.min(...lies)).toBeGreaterThan(0);
       expect(Math.max(...lies)).toBe(lies[2]);
     }
+    // A hollow dot that shows from under a diamond can be pointed at, one hidden by it cannot.
+    const over = (dx: number) => pointed({ points: [point('diamond', 0, 0, { shape: 'diamond', size: 7 }), dead('dead', dx, 0)] }, none, f, cx + dx, cy)?.key;
+    expect([over(1), over(5)]).toEqual(['diamond', 'dead']);
     // Of two to be had the one on top wherever it covers the other; where the other shows, that one.
     const two = [point('first', 0, 0, { size: 5 }), point('second', 3, 0, { size: 5 })];
     expect([2.5, 7].map((dx) => pointed({ points: two }, none, f, cx + dx, cy)?.key)).toEqual(['first', 'second']);
