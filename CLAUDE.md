@@ -128,6 +128,9 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   `tailscale serve --bg --tcp=<port> tcp://127.0.0.1:<port>` (`--http` mode answers 404 by IP). Load the IP link
   before sending it. Pick a port that is free in both `lsof` and `tailscale serve status`, leave other entries
   alone, and remove yours when done (`tailscale serve --tcp=<port> off`).
+- **Browser tests and CI shards.** `scripts/ci-shards.mjs` plans the shards from recorded times; never edit them by
+  hand. Avoid `mode: 'serial'`, which keeps a file in one shard: use a `lock` when tests only must not overlap. No `›`
+  in a test title (README, "Browser shards").
 - **Tests must not depend on the wall clock.** The leaderboard rate limiter counts in fixed windows of
   real time, so a test that submits twice can straddle a window boundary and flake. Pin the harness clock
   (`makeLeaderboard(..., { now })`, starting at a window boundary) for anything involving rate limits,
@@ -142,6 +145,10 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   succeeds only when every CI job did. Don't merge on a red or unfinished run.
 - **Merge with a merge commit, never squash or rebase.** Queue PRs with `gh pr merge <n> --merge --auto`;
   they merge once CI passes.
+- **`main` reuses a PR's green run of the same tree** instead of testing again. It applies only when the PR's branch was
+  up to date with `main`, so update the branch from `main` before merging. The repository variable `CI_REUSE=off` turns it off.
+- **A PR that changes nothing the Rust jobs read skips them**, and `main` runs them after the merge. What they read is traced from
+  `core/` (`node scripts/ci-rust-inputs.mjs <path>...` says whether a file counts); there is no list to edit.
 - **Deploys are automatic.** A green CI run on `main` runs `.github/workflows/deploy.yml` (while the
   repository variable `DEPLOY_ENABLED` is `true`). A red `main` deploys nothing, so later merges wait
   behind it. Manual redeploys and rollbacks: Actions → Deploy → Run workflow (README, "Deploy pipeline").
