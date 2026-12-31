@@ -105,3 +105,28 @@ export const mapView = (page: Page, path: string[]) => page.evaluate((path) => {
   const { x: X, y: Y } = f.look.axes, s = (v: number) => -1 / Math.sqrt(v), { x, y } = f.view;
   return { x: [...x] as number[], y: [...y] as number[], zoom: [(s(X[1]) - s(X[0])) / (x[1] - x[0]), (s(Y[1]) - s(Y[0])) / (y[1] - y[0])], area: { l: f.l, t: f.t, r: f.r, b: f.b } };
 }, path);
+
+/**
+ * The map's zoom buttons, and where the picture and what is in the row over it are. `wrong`: a button that is over the picture, meets
+ * another control or leaves the row, or cannot be pressed while there is something to take back.
+ */
+export function zoomButtons(where: Locator): Promise<{ shown: number; places: number[][]; wrong: string[] }> {
+  return where.evaluate((root) => {
+    const box = (e: Element) => e.getBoundingClientRect();
+    const meet = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+    const head = root.querySelector('.pl-where-head')!, pic = root.querySelector('.pl-where-pic')!, wrong: string[] = [];
+    const all = [...root.querySelectorAll<HTMLElement>('.pl-plot-zoom button')], rest = [...head.children].filter((e) => !e.matches('.pl-plot-zoom'));
+    const on = all.filter((b) => b.offsetWidth > 0);
+    if (all.length !== 2) wrong.push(`${all.length} buttons`);
+    if (box(root.querySelector('.pl-plot-zoom')!).width < 40) wrong.push('no room is kept');
+    for (const b of on) {
+      const r = box(b), name = b.ariaLabel;
+      if (r.width < 15 || r.height < 15) wrong.push(`${name} has no room`);
+      if (meet(r, box(pic))) wrong.push(`${name} is over the picture`);
+      if (r.right > box(root).right + 0.5 || r.left < box(root).left - 0.5) wrong.push(`${name} leaves the map`);
+      for (const e of rest) if (meet(r, box(e))) wrong.push(`${name} meets ${e.textContent}`);
+      if (document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) !== b) wrong.push(`${name} is covered`);
+    }
+    return { shown: on.length, places: [pic, head, ...rest].map((e) => { const r = box(e); return [r.left, r.top, r.width, r.height]; }), wrong };
+  });
+}

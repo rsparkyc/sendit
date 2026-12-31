@@ -298,7 +298,7 @@ test('exploring zoomed in: marks come apart, no drag is a step, a click takes wh
   await pl.locator('select[title="Body to explore from"]').selectOption('jupiter');
   expect((await next()).filter((p) => !p.seen)).toEqual([]);
 
-  // The buttons for it are clear of the others at any width, small and enlarged.
+  // The buttons for it are clear of the others at any width, small and enlarged, and the planet to begin from can be read.
   await atRest(page, MAP);
   await zoomAt(page, MAP, (await next())[0].at.map(Math.round) as [number, number], 4);
   await expect(reset).toBeVisible();
@@ -311,10 +311,10 @@ test('exploring zoomed in: marks come apart, no drag is a step, a click takes wh
         style.textContent = `.planner .pl-where :not(svg, svg *) { ${font} !important; }`;
         root.style.width = `${w}px`;
         const shown = (q: string) => [...root.querySelectorAll<HTMLElement>(q)].filter((e) => e.getClientRects().length).map((e) => ({ name: e.className || e.textContent!, r: e.getBoundingClientRect() }));
-        const zoom = shown('.pl-where .pl-plot-zoom > *'), all = [...zoom, ...shown('.pl-where-head > *, .pl-explore-foot > *, .pl-view-tabs button')], plot = root.querySelector('.pl-where-plot')!.getBoundingClientRect();
+        const zoom = shown('.pl-where .pl-plot-zoom > *'), all = [...zoom, ...shown('.pl-where-head > :not(.pl-plot-zoom), .pl-explore-foot > *, .pl-view-tabs button, .pl-where-pic')], head = root.querySelector('.pl-where-head')!.getBoundingClientRect();
         if (zoom.length < 1) out.push(`${w} ${font}: no zoom buttons`);
         zoom.forEach(({ name, r }, i) => {
-          if (r.left < plot.left || r.right > plot.right || r.top < plot.top || r.bottom > plot.bottom) out.push(`${w} ${font}: ${name} leaves the picture`);
+          if (r.left < head.left || r.right > head.right || r.top < head.top || r.bottom > head.bottom) out.push(`${w} ${font}: ${name} leaves its row`);
           for (const o of all.slice(i + 1)) if (Math.min(r.right, o.r.right) - Math.max(r.left, o.r.left) > 0.5 && Math.min(r.bottom, o.r.bottom) - Math.max(r.top, o.r.top) > 0.5) out.push(`${w} ${font}: ${name} is on ${o.name}`);
         });
       }
@@ -324,5 +324,17 @@ test('exploring zoomed in: marks come apart, no drag is a step, a click takes wh
     });
     expect(wrong).toEqual([]);
   }
+  await pl.getByRole('button', { name: /^Smaller/ }).click();
+  await pl.evaluate((e) => Object.assign(e.style, { width: '984px', height: '620px' }));
+  await expect.poll(() => pic.evaluate((e) => (e as HTMLElement).offsetWidth)).toBeLessThan(240);
+  const readable = (title: string) => expect.poll(() => pl.locator(`select[title="${title}"]`).evaluate((e: HTMLSelectElement) => {
+    const c = document.createElement('canvas').getContext('2d')!, s = getComputedStyle(e);
+    c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    const room = e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    return [...e.options].map((o) => o.text).filter((t) => c.measureText(t).width > room + 0.5);
+  })).toEqual([]);
+  await readable('Body to explore from');
+  await pl.getByRole('button', { name: 'Explore', exact: true }).click();
+  await readable('Pass to look at');
   expect(errors).toEqual([]);
 });

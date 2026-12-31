@@ -202,12 +202,13 @@ export class PassView {
   }
 }
 
-/** The button that gives a map all the room above the footer, and takes it back: `set` is told which. */
-export function enlarger(set: (on: boolean) => void): { readonly btn: HTMLButtonElement; readonly on: boolean; set(on: boolean): void } {
-  let big = false;
+/** The button that gives a map all the room above the footer, and takes it back: `set` is told which. `sign`: where a word is too long for it, it is a sign. */
+export function enlarger(set: (on: boolean) => void): { readonly btn: HTMLButtonElement; readonly on: boolean; set(on: boolean): void; sign(on: boolean): void } {
+  let big = false, sign = false;
   const btn = button('', () => to(!big), 'small');
   const show = () => {
-    btn.textContent = big ? 'Smaller' : 'Enlarge';
+    btn.ariaLabel = big ? 'Smaller' : 'Enlarge';
+    btn.textContent = sign ? '⤢' : btn.ariaLabel;
     btn.title = big ? 'Make the map smaller again' : 'Enlarge the map';
   };
   const to = (on: boolean) => {
@@ -217,5 +218,14 @@ export function enlarger(set: (on: boolean) => void): { readonly btn: HTMLButton
     set(on);
   };
   show();
-  return { btn, get on() { return big; }, set: to };
+  return {
+    btn,
+    get on() { return big; },
+    set: to,
+    sign(on) {
+      if (on === sign) return;
+      sign = on;
+      show();
+    },
+  };
 }

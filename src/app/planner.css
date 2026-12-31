@@ -225,10 +225,10 @@
 /* A map of orbits (pass-map.ts), where the next pass can go or a tour of moons: a picture, and under it room for its longest texts. The Tisserand Graph is in the map's place, taller and just as wide, so that the results beside it stay as they are. */
 .pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
 .pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(147px, min(66cqh + 27px, 100% - 170px), 507px); }
-/* Enlarged, it has all there is above the footer but for the start of what follows, which says that there is more: the map scrolls away with the rest, and what was found is there too (map-room.ts). */
-:is(.pl-chain-main, .pl-tour-column):has(> .pl-strip.big) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+/* Enlarged, it has all there is above the footer but for the start of what follows, which says that there is more: the map scrolls away with the rest, and what was found is there too (map-room.ts, which also keeps the place scrolled to: a browser's own way of that moves it when the progress bar comes, which makes the map lower by as much). */
+:is(.pl-chain-main, .pl-tour-column):has(> .pl-strip.big) { overflow: hidden auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 :is(.pl-chain-main, .pl-tour-column) > .pl-strip.where.big { flex: none; min-height: calc(100% - 44px); }
-:is(.pl-chain-main, .pl-tour-column) > .pl-strip.big ~ .pl-scroll { flex: none; overflow: visible; }
+:is(.pl-chain-main, .pl-tour-column) > .pl-strip.big ~ .pl-scroll { flex: none; box-sizing: border-box; overflow: visible; }
 .pl-strip.big > .pl-views > .pl-where { flex: 1 0 auto; }
 .pl-strip.big .pl-where { overflow: visible; }
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
@@ -242,6 +242,15 @@
 .pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
 :is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 :is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }
+/* The map's own row is one line. Its zoom buttons keep their room in it while there is nothing to take back; where it gets narrow, the word before the choice goes (up a line of its own, out of sight), then the choice gets shorter. */
+.pl-where-head { flex-wrap: nowrap; column-gap: 4px; }
+.pl-where-head > :not(.ui-btn, .pl-plot-zoom) { flex: 0 1 auto; min-width: 0; }
+.pl-where-head > label { flex-wrap: wrap; align-content: flex-end; box-sizing: border-box; height: calc(var(--ctl-h) + 4px); margin: -2px; padding: 2px; overflow: hidden; }
+.pl-where-head > label > select { width: auto; min-width: 0; max-width: 100%; }
+.pl-where-head > .ui-btn { flex: none; }
+.pl-where-head > .pl-plot-zoom { position: static; flex: 0 0 46px; height: 22px; align-items: center; justify-content: flex-end; gap: 2px; margin-left: auto; }
+.pl-where-head > .pl-plot-zoom > .ui-btn { min-width: 22px; }
+.pl-where-head > .pl-plot-zoom ~ .ui-btn { margin-left: 0; }
 .pl-where-plot { position: relative; flex: 1 1 0; min-height: 130px; display: flex; }
 .pl-where-pic { position: relative; flex: 1 1 0; outline-offset: -2px; touch-action: none; user-select: none; -webkit-user-select: none; }
 .pl-zoom-box { position: absolute; box-sizing: border-box; border: 1.5px solid #fff; outline: 1px solid #0b0f18; background: rgb(255 255 255 / 0.14); pointer-events: none; }
@@ -259,7 +268,7 @@
 .pl-where.noted .pl-where-text { visibility: hidden; }
 .pl-where-caveat { color: var(--text-2); }
 /* Too narrow for both on one line: the tabs, and the controls under them. */
-@container (max-width: 450px) {
+@container (max-width: 560px) {
   .pl-strip.big .pl-view-tabs { right: 0; width: auto; border-right: 0; }
   .pl-strip.big > .pl-views .pl-where-head { padding: 31px 6px 4px; }
 }

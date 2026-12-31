@@ -989,10 +989,13 @@ export class ChainEditor {
   }
 
   private renderStops(): void {
-    const n = this.stops.length;
     // (Safari lets go of the scroll position while the legs are replaced.)
-    const scroll = this.room?.scroller;
-    const top = scroll?.scrollTop ?? 0;
+    if (this.room) this.room.keep(() => this.replaceStops());
+    else this.replaceStops();
+  }
+
+  private replaceStops(): void {
+    const n = this.stops.length;
     this.dates = [];
     this.grips = [];
     const rows: HTMLElement[] = [];
@@ -1038,7 +1041,6 @@ export class ChainEditor {
     this.legsBox.replaceChildren(...this.panels.map((p) => p.root));
     this.resetWindows();
     this.syncDates();
-    if (scroll && scroll.scrollTop !== top) scroll.scrollTop = top;
   }
 
   /**

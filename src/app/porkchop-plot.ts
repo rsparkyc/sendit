@@ -144,6 +144,8 @@ export interface Gesture {
 }
 
 export interface AxesHost {
+  /** Its buttons are signs, not words: they are in a row with others. */
+  signs?: boolean;
   /** Where the plotting area is. */
   area(): PlotRect;
   /** How far the axes may go. */
@@ -182,7 +184,7 @@ export class PlotAxes {
   /** Where the mouse is over the plot. */
   pointer: PlotPoint | null = null;
   gesture: Gesture | null = null;
-  /** For the plot to put over its picture: the buttons, and how to zoom, said for a moment. */
+  /** For the plot to put over its picture, or the buttons beside it: these, and how to zoom, said for a moment. */
   readonly buttons: HTMLElement;
   readonly hintBox = el('div', { className: 'pl-hint', textContent: `${PLOT_KEY} + scroll to zoom` });
   private readonly outBtn = button('Zoom out', () => this.back(false), 'small');
@@ -194,6 +196,11 @@ export class PlotAxes {
 
   /** `root`: the plot, over which the wheel zooms; `on`: what takes the pointer. */
   constructor(readonly root: HTMLElement, private readonly on: HTMLElement, private readonly host: AxesHost) {
+    if (host.signs) for (const [b, sign] of [[this.outBtn, '−'], [this.resetBtn, '↺']] as const) {
+      b.title = b.ariaLabel = b.textContent!;
+      b.textContent = sign;
+      b.classList.add('icon');
+    }
     this.buttons = el('div', { className: 'pl-plot-zoom' }, this.outBtn, this.resetBtn);
     this.syncButtons();
     watchKey();
