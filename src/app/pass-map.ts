@@ -66,9 +66,9 @@ export class OrbitMap {
   /** Where the pointer was last. */
   private was: [number, number] | null = null;
 
-  constructor(private readonly host: OrbitMapHost, { head = null, foot = null }: { head?: HTMLElement | null; foot?: HTMLElement | null } = {}) {
+  constructor(private readonly host: OrbitMapHost, { head = [], foot = [] }: { head?: readonly HTMLElement[]; foot?: readonly HTMLElement[] } = {}) {
     // (The button is over the picture, not in a corner of it: a small map has no room there beside nine planets' names.)
-    this.root = el('div', { className: 'pl-where' }, el('div', { className: 'pl-where-head' }, head, this.big.btn), this.pic, el('div', { className: 'pl-where-said' }, this.text, this.note), foot);
+    this.root = el('div', { className: 'pl-where' }, el('div', { className: 'pl-where-head' }, ...head, this.big.btn), this.pic, el('div', { className: 'pl-where-said' }, this.text, this.note), ...foot);
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
       this.draw();
@@ -203,7 +203,7 @@ export class OrbitMap {
   private takes(): boolean {
     const { at, layers: l } = this;
     if (!at || !l || this.closed) return false;
-    return !!(at.key === undefined ? l.any : l.points.find((p) => p.key === at.key)?.takes);
+    return !!(at.key === undefined ? (typeof l.any === 'function' ? l.any(at) : l.any) : l.points.find((p) => p.key === at.key)?.takes);
   }
 
   private take(key: boolean): void {
@@ -270,8 +270,8 @@ export class OrbitMap {
 
   /** To the next place where two bodies' lines cross, of those whose lines are clear, the first the one it is about. */
   private nextCross(way: number): void {
-    const { strong, home = '' } = this.layers!;
-    const all = this.graphNow().crosses.filter((c) => c.ids.every((id) => strong.has(id)));
+    const { strong, home = '', crosses } = this.layers!;
+    const all = crosses === false ? [] : this.graphNow().crosses.filter((c) => c.ids.every((id) => strong.has(id)));
     all.sort((a, b) => Number(b.ids.includes(home)) - Number(a.ids.includes(home)));
     if (!all.length) return;
     const i = all.findIndex((c) => same(this.at, { orbit: c.orbit }));
@@ -282,7 +282,26 @@ export class OrbitMap {
 
 // -- Tisserand Graph ------------------------------------------------------------------
 
+/** What has the map while the player explores (explore-map.ts): what it shows, says and does then, and its controls. */
+export interface MapGuest {
+  readonly head: HTMLElement;
+  readonly foot: HTMLElement;
+  readonly system: MapSystem;
+  readonly able: boolean;
+  /** `from`: where the chain starts. */
+  open(from: string): void;
+  close(): void;
+  room(): string[][];
+  layers(): MapLayers;
+  read(at: Spot | null): string[];
+  take(at: Spot, key: boolean): boolean;
+  /** Set by the map: something on it changed; and: the player has the chain again. */
+  draw: () => void;
+  leave: () => void;
+}
+
 export interface PassMapHost {
+  explore: MapGuest;
   /** The system the chain is in: its center, its bodies, and the units and words for them. */
   view: SystemView;
   ratios: readonly Ratio[];
@@ -331,9 +350,9 @@ export function passLayers(s: PassScene, d: Pick<PassMapData, 'stops' | 'stop'>,
       const one = passes === 1;
       return { key: markKey({ m, n }), orbit: { rp, ra }, shape: 'dot', color: one ? '#fff' : color, dark: true, size: one ? 5 : 3.5, hollow: !one, label: `${m}:${n}`, takes: one, pump, cls: 'pl-mark', data: { ratio: `${m}:${n}`, passes } };
     }),
-    ...(p?.targets ?? []).filter((t) => onLook(t, look)).map(({ id, w, rp, ra, pump, passes }): MapPoint => {
+    ...(p?.targets ?? []).filter((t) => onLook(t, look)).map(({ id, w, rp, ra, pump, passes, nth }): MapPoint => {
       const one = passes === 1;
-      return { key: `body:${id}`, orbit: { rp, ra }, shape: 'diamond', color: bodyColor(id), size: one ? 7 : 5, hollow: !one, takes: one && d.stops[d.stop + 1]?.id !== id, pump, to: { id, w }, cls: 'pl-target', data: { body: id, passes } };
+      return { key: `body:${id}${nth ? `:${nth}` : ''}`, orbit: { rp, ra }, shape: 'diamond', color: bodyColor(id), size: one ? 7 : 5, hollow: !one, takes: one && d.stops[d.stop + 1]?.id !== id, pump, to: { id, w }, cls: 'pl-target', data: { body: id, passes } };
     }),
     // (Its orbit can be chosen, as any other.)
     ...s.legs.flatMap((o, i): MapPoint[] => (o ? [{ key: `leg:${i + 1}`, orbit: { rp: o.rp, ra: o.ra }, shape: 'badge', color: '#fff', size: 7.5, label: String(i + 1), takes: true, cls: 'pl-map-leg', data: { leg: i + 1 } }] : [])),
@@ -359,20 +378,36 @@ export class PassMap {
   private legs: LegChoice[] = [];
   private asked: Asked | null = null;
   private answer: Answer = 'now';
+  /** The map is the explorer's; of the chain nothing is shown, but it is kept up with. */
+  private exploring = false;
+  /** Why the chain's own picture would wait now ('': it does not), and whether it is of an earlier chain. */
+  private why = '';
+  private old = false;
+  private readonly exploreBtn = button('Explore', () => this.explore(!this.exploring), 'small');
+  private readonly heads: HTMLElement;
+  private readonly feet: HTMLElement;
 
   constructor(private readonly host: PassMapHost) {
+    const { explore } = host;
     this.planBtn.title = 'Plan this leg: put it in the chain and find dates with these v∞';
     this.map = new OrbitMap({
       name: ({ noun }) => `Orbit after the pass: arrow keys move along the line, with Shift to the next return or ${noun}; Page Up and Page Down go to where two ${noun}s’ lines cross, and from there the arrow keys go anywhere, with Shift to the nearest point; Enter adds the pass, or chooses the orbit`,
-      room: () => roomFor(host.view),
-      read: (at) => this.read(at),
-      take: (at, key) => this.take(at, key),
+      // (Of both, so that the map keeps its size.)
+      room: () => together(roomFor(host.view), explore.room()),
+      read: (at) => (this.exploring ? explore.read(at) : this.read(at)),
+      take: (at, key) => (this.exploring ? explore.take(at, key) : this.take(at, key)),
       enlarge: (on) => host.enlarge(on),
       caveat: CAVEAT,
     }, {
-      head: el('label', {}, 'Leaving ', this.stopSel),
-      foot: el('div', { className: 'pl-where-leg' }, this.legSel, this.planBtn),
+      head: [(this.heads = el('label', {}, 'Leaving ', this.stopSel)), explore.head, this.exploreBtn],
+      foot: [(this.feet = el('div', { className: 'pl-where-leg' }, this.legSel, this.planBtn)), explore.foot],
     });
+    explore.draw = () => {
+      if (this.exploring) this.map.update(explore.system, explore.layers());
+    };
+    explore.leave = () => this.explore(false);
+    this.exploreBtn.hidden = !explore.able;
+    this.switch();
     this.root = this.map.root;
     this.root.hidden = true;
     this.map.show(host.view);
@@ -381,6 +416,36 @@ export class PassMap {
       if (!this.map.stale) this.refresh();
     };
     this.offer();
+  }
+
+  /** Explore, with the chain left as it is; or have the chain back. */
+  explore(on: boolean): void {
+    if (on === this.exploring) return;
+    const { explore, view } = this.host;
+    this.map.point(null);
+    this.exploring = on;
+    this.switch();
+    if (on) {
+      explore.open(this.chain?.ids[0] ?? '');
+      this.map.wait('');
+      explore.draw();
+      return;
+    }
+    explore.close();
+    this.map.wait(this.why);
+    if (this.shown) this.draw();
+    else this.map.show(view);
+    if (this.old) this.map.expire();
+    this.offer();
+  }
+
+  private switch(): void {
+    const { exploring: on } = this;
+    const { head, foot } = this.host.explore;
+    this.heads.hidden = this.feet.hidden = on;
+    head.hidden = foot.hidden = !on;
+    this.exploreBtn.setAttribute('aria-pressed', String(on));
+    this.exploreBtn.title = on ? 'Stop exploring: the chain is as it was' : 'Explore: click from one to the next with no destination and no dates; the chain stays as it is';
   }
 
   /** Look at the pass at a stop (0-based). */
@@ -397,14 +462,17 @@ export class PassMap {
 
   /** The chain is another one now, and its stop numbers may be another stop's; until `update` has it, the map takes no input. */
   expire(): void {
-    this.map.expire();
+    this.old = true;
+    if (!this.exploring) this.map.expire();
     this.planBtn.disabled = true;
   }
 
   /** The chain at the dates shown; null: not known (`why`), and what is drawn is an earlier one. `answer`: what it is to the leg asked for. */
   update(ids: readonly string[], result: ChainResult | null, why: string, answer: Answer): void {
-    this.map.wait(result ? '' : why);
+    this.why = result ? '' : why;
+    if (!this.exploring) this.map.wait(this.why);
     if (!result) return;
+    this.old = false;
     const other = this.chain?.ids.join() !== ids.join();
     this.chain = { ids, result };
     this.answer = answer;
@@ -437,6 +505,7 @@ export class PassMap {
   }
 
   private draw(): void {
+    if (this.exploring) return;
     const { d, s } = this.shown!;
     this.map.update(this.host.view, passLayers(s, d, this.host.view, this.chosen ?? this.asked));
   }
@@ -584,8 +653,11 @@ export class PassMap {
 /** v∞ at the two ends of leg `leg` (0-based), m/s. */
 export const legSpeeds = (r: ChainResult, leg: number): [number, number] => [leg === 0 ? Math.sqrt(r.c3) : r.flybys[leg - 1].vInfOutMag, leg === r.legs.length - 1 ? r.arrivalVInf : r.flybys[leg].vInfInMag];
 
+/** Room for the texts of either. */
+const together = (a: string[][], b: string[][]): string[][] => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [...(a[i] ?? []), ...(b[i] ?? [])]);
+
 /** A picker's choices and the one chosen, touched only where they changed (it may be open). */
-function options(sel: HTMLSelectElement, all: readonly (readonly [string, string])[], value: string): void {
+export function options(sel: HTMLSelectElement, all: readonly (readonly [string, string])[], value: string): void {
   const key = JSON.stringify(all);
   if (sel.dataset.all !== key) {
     sel.dataset.all = key;

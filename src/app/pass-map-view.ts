@@ -36,7 +36,9 @@ export interface Mark extends Ratio, CurvePoint { passes: number }
  * Another planet that the line reaches, at the orbit that meets it slowest (of those in reach of one pass, if there are
  * any). `fastest`: the least v∞ there of the orbit that meets it fastest, of the same ones; `w` is the slowest's, m/s.
  */
-export interface Target extends CurvePoint { id: string; name: string; w: number; fastest: number; passes: number }
+export interface Target extends CurvePoint { id: string; name: string; w: number; fastest: number; passes: number;
+  /** Of several orbits to one planet, which. */
+  nth?: number }
 
 export interface Pass {
   /** The first stop: no flyby, and the launch can leave in any direction. */
@@ -375,15 +377,17 @@ export interface MapLayers {
   passes: readonly { pass: Pass; color: string; whole: boolean }[];
   /** The one of them the arrow keys follow. */
   main?: Pass | null;
-  /** From orbit to orbit, in order; `planned`: not flown. */
-  ways?: readonly { from: Orbit; to: Orbit; color: string; planned?: boolean }[];
+  /** From orbit to orbit, in order (`by`: the orbits between, else straight); `planned`: not flown. */
+  ways?: readonly { from: Orbit; to: Orbit; color: string; planned?: boolean; by?: readonly Orbit[] }[];
   /** An apoapsis, or an orbit. */
   goal?: { ra: number } | { at: Orbit } | null;
   /** Key of the point that is picked out elsewhere on the page. */
   aimed?: string | null;
   chosen?: Orbit | null;
-  /** A click takes any orbit, not only a point. */
-  any?: boolean;
+  /** A click takes any orbit, not only a point; or those of which this holds. */
+  any?: boolean | ((at: Spot) => boolean);
+  /** False: where two bodies' lines cross is no place of its own to point at. */
+  crosses?: boolean;
 }
 
 /** A place on the map: a point (`key`), a place on `main`'s line (`pump`), where two bodies' lines cross (`ids`), or just an orbit. */
@@ -415,8 +419,8 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
     if (whole) out.push(line('', all, DARK, 4), line('pl-line', all, color, 1.5, ' stroke-dasharray="6 3"'));
     out.push(line('', reach, DARK, 8), line('pl-reach', reach, color, 5));
   }
-  for (const { from, to, color, planned } of l.ways ?? []) {
-    const way = path([from, to]);
+  for (const { from, to, color, planned, by = [] } of l.ways ?? []) {
+    const way = path([from, ...by, to]);
     out.push(...(planned ? [line('', way, color, 2, ' stroke-dasharray="3 3"')] : [line('pl-tour-way', way, DARK, 4), line('', way, color, 2)]));
   }
   const on = at?.key === undefined ? undefined : l.points.find((p) => p.key === at.key);
@@ -473,7 +477,7 @@ const HOLLOW = 3;
  * What a place on the picture, px, is about: a point when one is near, where two bodies' lines cross, `main`'s line, or just the
  * orbit there; null: no orbit (outside, or farthest below closest).
  */
-export function pointed(l: Pick<MapLayers, 'points' | 'main'>, g: Graph, f: MapFrame, px: number, py: number): Spot | null {
+export function pointed(l: Pick<MapLayers, 'points' | 'main' | 'crosses'>, g: Graph, f: MapFrame, px: number, py: number): Spot | null {
   const { x, y, orbit } = mapScale(f);
   const off = (o: Orbit) => Math.hypot(x(o.rp) - px, y(o.ra) - py);
   const near = <T>(all: readonly T[], of: (t: T) => Orbit, within: number): { t: T; d: number } | null => {
@@ -501,7 +505,7 @@ export function pointed(l: Pick<MapLayers, 'points' | 'main'>, g: Graph, f: MapF
   // Beside them: the nearest, but a hollow one only when it is clearly nearer.
   const [full, hollow] = [false, true].map((h) => near(all.filter((p) => !!p.hollow === h), (p) => p.orbit, NEAR_POINT));
   const point = touched ?? (full && !(hollow && hollow.d < full.d - HOLLOW) ? full : hollow);
-  const cross = near(g.crosses, (c) => c.orbit, NEAR_CROSS);
+  const cross = near(l.crosses === false ? [] : g.crosses, (c) => c.orbit, NEAR_CROSS);
   // (A point has crossings beside it: off the point itself, the nearer is meant.)
   if (point && !(cross && !touched && cross.d < point.d - 1)) return spotOf(point.t);
   if (cross) return { orbit: cross.t.orbit, ids: cross.t.ids };

@@ -41,6 +41,7 @@ import { leftForCapture, remedyButton, type Remedy } from './chain-remedy';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
 import { ChainResults } from './chain-results';
 import { legSpeeds, PassMap, type Answer, type Asked } from './pass-map';
+import { Explorer } from './explore-map';
 import type { LegChoice } from './leg-choice';
 import type { DatesJob, FoundDates, RouteDates } from './route-dates';
 import { RouteList } from './route-list';
@@ -48,7 +49,7 @@ import { sandboxSpheres } from './core-ascent';
 import { bodyColor, legReference, MIN_TOF_DAYS, nextDate, planeOf, verdict, type ChainPicture, type PickBody } from './flyby-view';
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
 import { systemView, type SystemView } from './system-view';
-import { aimMiss, ChainSolver, dayTime, dropBadResonances, flightTimes, flyable, GridJob, lineFlyby, memberOf, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, turnSide, type ArrivalOrbit, type ChainResult, type ChainSpec, type DateSearch, type GridWindow, type LegAim, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes, type Route } from './planning-layer';
+import { aimMiss, ChainSolver, dayTime, dropBadResonances, flightTimes, flyable, GridJob, lineFlyby, memberOf, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, turnSide, type ArrivalOrbit, type ChainResult, type ChainSpec, type DateSearch, type GridWindow, type LegAim, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes, type RoutePlan } from './planning-layer';
 import type { FromPlanner } from './protocol';
 import { fmtDv } from './numfmt';
 import { stopDrag } from './stop-drag';
@@ -209,6 +210,9 @@ export class ChainEditor {
   /** Where the part under the map was scrolled to when that was enlarged. */
   private under = 0;
   private readonly where: PassMap;
+  private readonly explorer: Explorer;
+  /** The dates being looked for are for what was explored. */
+  private findingExplored: object | null = null;
   private readonly routes: RouteList;
   /** The flybys' close-ups, by stop (0-based), and where leg 1 starts: the launch. */
   private passes = new Map<number, PassView>();
@@ -308,9 +312,11 @@ export class ChainEditor {
     const { speed, noun, range, about, system } = view;
     this.results = new ChainResults(view);
     this.look = system.root ? {} : { plane: planeOf(system.pole), color: bodyColor(view.central), bar: null };
+    this.explorer = new Explorer({ view, ratios: RETURNS, find: (plan) => this.findExplored(plan), drop: () => this.dropExplored() });
     this.where = new PassMap({
       view,
       ratios: RETURNS,
+      explore: this.explorer,
       add: (stop, ratio, crank) => this.addReturn(stop, ratio, crank),
       go: (stop, id) => this.addNext(stop, id),
       plan: (leg, orbit) => this.planLeg(leg, orbit),
@@ -734,7 +740,7 @@ export class ChainEditor {
    * A suggested route becomes the chain, on the dates found for it: one Undo step. Without them they are looked for,
    * around the departure the list goes by.
    */
-  private useRoute(r: Route, found: FoundDates | null): void {
+  private useRoute(r: RoutePlan, found: FoundDates | null): void {
     this.remember();
     const around = this.routeStart();
     const { seq, times, legs } = this.routeChain(r, around);
@@ -759,6 +765,57 @@ export class ChainEditor {
     this.status.textContent = `${said} ${this.foundText(found, seq, null, found.at > 0)}`;
   }
 
+  /**
+   * Dates for a tour explored on the Tisserand Graph, found as a route's are: the chain is not touched until there are some, and
+   * then it is that tour, as one Undo step. Null then; else why there are none, or '' when it was stopped.
+   */
+  private async findExplored(plan: RoutePlan): Promise<string | null> {
+    const mine = (this.findingExplored = {});
+    const say = (state: string, text: string) => {
+      this.status.dataset.search = state;
+      this.status.textContent = text;
+    };
+    // (The list of routes has the same workers: it goes on when it is looked at again.)
+    this.routes.pause();
+    const job = this.datesJob(plan);
+    const { from, to, until } = this.departures(this.searchYears, this.routeStart());
+    const leaving = `leaving from ${this.view.date(from)} to ${this.view.date(to)}`;
+    say('busy', `Looking for dates for ${plan.stops.map(nameOf).join(', ')}, ${leaving}…`);
+    let found: FoundDates | null = null;
+    try {
+      const all = await this.host.routeDates.dates([job], (_, f) => {
+        found = f;
+      });
+      if (this.findingExplored !== mine) return '';
+      if (!all || !found) {
+        say('stopped', 'The search was stopped: press Find dates to look again.');
+        return '';
+      }
+    } catch (e) {
+      if (this.findingExplored === mine) say('failed', `The search failed: ${(e as Error).message}`);
+      this.host.routeDates.stop();
+      return (e as Error).message;
+    } finally {
+      if (this.findingExplored === mine) this.findingExplored = null;
+    }
+    const got: FoundDates = found;
+    if (got.flyable) {
+      this.useRoute(plan, got);
+      return null;
+    }
+    const why = this.whyNone(got.result, until);
+    say('none', `No dates found where every flyby is high enough, ${leaving}${job.tries.length > 1 ? ' and farther' : ''}${why} Your chain is as it was, and so is what you explored: change a step, or the search range.`);
+    return why;
+  }
+
+  private dropExplored(): void {
+    if (!this.findingExplored) return;
+    this.findingExplored = null;
+    this.host.routeDates.stop();
+    this.status.textContent = '';
+    delete this.status.dataset.search;
+  }
+
   /** Where the dates of routes are looked for: around the departure there is, or if that is before the mission starts, from its start on. */
   private routeStart(): number {
     const { epoch } = this.host.plan();
@@ -767,7 +824,7 @@ export class ChainEditor {
   }
 
   /** A route as a chain that leaves at t, on the flight times it was found with. */
-  private routeChain(r: Route, t: number): { seq: string[]; times: number[]; legs: LegSpec[] } {
+  private routeChain(r: RoutePlan, t: number): { seq: string[]; times: number[]; legs: LegSpec[] } {
     return {
       seq: [...r.stops],
       times: r.stops.map((_, i) => (i === 0 ? t : (t += Math.round(r.legs[i - 1].tof / this.view.tick) * this.view.tick))),
@@ -776,7 +833,7 @@ export class ChainEditor {
   }
 
   /** The search for a route's dates: the one “Search dates” would do for it as the chain. */
-  private datesJob(r: Route): DatesJob {
+  private datesJob(r: RoutePlan): DatesJob {
     const around = this.routeStart();
     const chain = this.routeChain(r, around);
     const to = r.stops[r.stops.length - 1];
@@ -1385,6 +1442,7 @@ export class ChainEditor {
     this.coming?.release();
     this.cover = this.coming = null;
     this.dropJobs();
+    this.dropExplored();
     this.routes.pause();
   }
 
@@ -1912,8 +1970,13 @@ export class ChainEditor {
   /** The search found nothing that can be flown: which pass is too low, and what to try. */
   private noneText(r: ChainMsg, job: ChainJob): string {
     const low = r.result.ok ? this.lowText(r.result) : '';
-    const { until } = job.search!;
-    return `No dates found where every flyby is high enough, leaving ${this.leaving(job)}${until === undefined ? '' : ` and arriving by ${this.view.date(until)}, the mission’s time limit`}. ${low ? `At the closest, the pass too low is ${low}.` : 'Some leg had no solution on any of them.'} The dates are left as they were. Try another pass of ${low ? `that ${this.view.noun} (a white dot on the Tisserand Graph)` : `a ${this.view.noun} on the way`}, another order, a wider search range, or the Routes tab.`;
+    return `No dates found where every flyby is high enough, leaving ${this.leaving(job)}${this.whyNone(r.result, job.search!.until)} The dates are left as they were. Try another pass of ${low ? `that ${this.view.noun} (a white dot on the Tisserand Graph)` : `a ${this.view.noun} on the way`}, another order, a wider search range, or the Routes tab.`;
+  }
+
+  /** The rest of that sentence, and what was wrong with the best there was. */
+  private whyNone(r: ChainResult, until = Infinity): string {
+    const low = r.ok ? this.lowText(r) : '';
+    return `${until < Infinity ? ` and arriving by ${this.view.date(until)}, the mission’s time limit` : ''}. ${low ? `At the closest, the pass too low is ${low}.` : 'Some leg had no solution on any of them.'}`;
   }
 
   private async useChain(): Promise<void> {

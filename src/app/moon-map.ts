@@ -130,7 +130,7 @@ export class MoonMap {
         if (i >= 0) this.next.aim(i);
       },
       enlarge,
-    }, { head: this.title });
+    }, { head: [this.title] });
     this.root = this.map.root;
   }
 
