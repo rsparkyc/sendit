@@ -1,7 +1,7 @@
 /** Which changes let a pull request skip the Rust jobs (scripts/ci-rust-inputs.mjs; README, "Skipping the Rust jobs"). */
 import { describe, expect, it } from 'vitest';
 
-interface Trace { reached: Map<string, string | null>; folders: Map<string, string>; wanted: Map<string, string> }
+interface Trace { reached: Map<string, string | null>; folders: Map<string, string>; wanted: Map<string, string>; gone: Map<string, string> }
 interface Inputs {
   trace(files: string[], read: (f: string) => string): Trace;
   traceCheckout(): Trace;
@@ -39,6 +39,25 @@ describe('the trace', () => {
     expect(reason('src/lib.ts')).toBeTruthy();
     expect(reason('src/a/index.ts')).toBeTruthy();
     expect(reason('test/kept/two.json')).toBe('they read test/kept/');
+  });
+
+  it('counts what was in a folder that is gone', () => {
+    const left = Object.keys(world).filter((f) => !f.startsWith('test/kept/') && !f.startsWith('src/lib/'));
+    const after = I.trace(left, (f) => world[f]);
+    expect(I.rustReason(['test/kept/one.json'], after)).toBe('core/ts/x.vec.ts names test/kept/');
+    expect(I.rustReason(['src/lib/index.ts'], after)).toBeTruthy();
+    expect(I.rustReason(['src/lib/more.txt'], after)).toBe('src/a.ts names src/lib/');
+    expect(I.rustReason(['src/keptother/x.ts'], after)).toBeNull();
+  });
+
+  /** What lets one commit stand in for another, however far apart: a change that matters in one direction does in the other. */
+  it('sees from either commit that something it reads differs', () => {
+    const files = Object.keys(world), count = (from: Record<string, string>, changed: string[]) => I.rustReason(changed, I.trace(Object.keys(from), (f) => from[f])) !== null;
+    for (const f of files) {
+      const less = Object.fromEntries(Object.entries(world).filter(([x]) => x !== f));
+      if (f === 'core/scripts/test.sh') continue; // (traceCheckout refuses without it)
+      expect(count(less, [f]), `${f} deleted`).toBe(count(world, [f]));
+    }
   });
 
   it('counts whatever it does not know', () => {

@@ -11,8 +11,10 @@
  * include_str!, a path given to fs) and, in scripts and Rust, each path in the text. A path to a folder, or one that is put
  * together in a template, counts for the whole folder. Nothing is kept by hand, so there is no list to go stale.
  *
- * Why the checked-out commit is enough: what a file names can only change with that file, and a file that is reached counts.
- * So does each name where a file could turn up or go missing (`wanted`), deleted files included.
+ * Why the checked-out commit is enough, however far back the other commit is: only what differs between the two trees
+ * matters, not what happened between them. What a file names can only change with that file, and a file that is reached
+ * counts. So does each name where a file could turn up or go missing (`wanted`), also in a folder that is gone (`gone`).
+ * When none of these differ, a trace of the other commit takes the same steps and ends at the same files.
  * What it cannot see is a path put together from pieces; test/ci-rust-inputs.test.ts keeps an eye on the files that could.
  */
 import { execFileSync } from 'node:child_process';
@@ -40,10 +42,11 @@ export function named(file, text) {
 
 /**
  * What the files in core/ reach. `files`: every file of the commit; `read(file)`: its text.
- * reached: file -> the file that names it (null in core/); folders: that count whole; wanted: names without a file.
+ * reached: file -> the file that names it (null in core/); folders: that count whole; wanted: names without a file;
+ * gone: names without a folder, each with the file that names it.
  */
 export function trace(files, read) {
-  const all = new Set(files), reached = new Map(), folders = new Map(), wanted = new Map();
+  const all = new Set(files), reached = new Map(), folders = new Map(), wanted = new Map(), gone = new Map();
   const isFolder = new Set(files.flatMap((f) => f.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))));
   const queue = files.filter((f) => f.startsWith('core/') && !isDoc(f)).map((f) => [f, null]);
   const reach = (f, by) => { if (!reached.has(f) && !isDoc(f)) queue.push([f, by]); };
@@ -70,8 +73,11 @@ export function trace(files, read) {
             folders.set(folder, file);
             for (const f of files) if (f.startsWith(`${folder}/`)) reach(f, file);
           }
-          if (open) continue;
-        }
+          if (open) {
+            if (!isFolder.has(folder) && !gone.has(folder)) gone.set(folder, file);
+            continue;
+          }
+        } else if (!all.has(place) && !gone.has(place)) gone.set(place, file);
         const stem = place.replace(/\.[cm]?jsx?$/, '');
         for (const c of new Set([place, stem].flatMap((p) => [...ENDINGS.map((e) => p + e), ...ENDINGS.slice(1).map((e) => `${p}/index${e}`)]))) {
           if (all.has(c)) reach(c, file);
@@ -80,11 +86,11 @@ export function trace(files, read) {
       }
     }
   }
-  return { reached, folders, wanted };
+  return { reached, folders, wanted, gone };
 }
 
 /** Why a change to these files runs the Rust jobs, or null when none of them can matter. */
-export function rustReason(changed, { reached, folders, wanted }) {
+export function rustReason(changed, { reached, folders, wanted, gone }) {
   const suites = [...reached.keys()].filter((f) => /\.(test|vec)\.ts$/.test(f));
   for (const f of changed) {
     if (reached.has(f)) return `they read ${f}`;
@@ -92,6 +98,8 @@ export function rustReason(changed, { reached, folders, wanted }) {
     const folder = [...folders.keys()].find((d) => f.startsWith(`${d}/`));
     if (isDoc(f)) continue;
     if (folder) return `they read ${folder}/`;
+    const lost = [...gone.keys()].find((d) => f.startsWith(`${d}/`));
+    if (lost) return `${gone.get(lost)} names ${lost}/`;
     if (OWN.includes(f) || SETTINGS.test(f) || !AREAS.test(f)) return `${f} is not known to leave them alone`;
     // Vitest takes the files it is told to run as part of a path.
     if (suites.some((s) => f.includes(s))) return `they would run ${f}`;

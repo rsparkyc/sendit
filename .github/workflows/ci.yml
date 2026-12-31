@@ -15,7 +15,7 @@ name: CI
 #   changes   decides what runs (scripts/ci-changes.mjs): a documentation-only change (*.md, docs/) skips every
 #             verification job but ui-exceptions, and so does a push to main whose tree the merged PR's green run
 #             already tested (README, "Reusing the pull request's result"). If that run skipped the Rust jobs, main runs
-#             those alone
+#             those alone, unless they passed on main before and nothing they read has changed since
 #   ui-exceptions  the exceptions to the shared controls (test/shared-controls.json) did not grow, or the owner's
 #             label "ui-exception" is on the PR (README, "Shared controls")
 #   gate      "CI passed": the single required check for merging into main (every job above succeeded, or
@@ -52,15 +52,16 @@ jobs:
   # Decides what this run has to do (scripts/ci-changes.mjs). `code`: something besides documentation changed (Markdown,
   # docs/), so it is verified and, on main, deployed. `run`: the verification jobs run here, but for the Rust jobs, which
   # go by `rust`. `run` differs from `code` only on a push to main whose tree the merged PR's green run tested; `rust` is
-  # false on a PR that changes nothing those jobs read, and on main when that same run of the PR ran them. The gate always
-  # reports, so the required check never hangs.
+  # false on a PR that changes nothing those jobs read, and on main when that same run of the PR ran them, or when the last
+  # run of main that ran them passed and nothing they read has changed since. The gate always reports, so the required
+  # check never hangs.
   changes:
     name: Changed files
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-      # To look up the merged PR and its runs (used on main only).
+      # To look up the merged PR, its runs and those of main (used on main only).
       actions: read
       pull-requests: read
     outputs:

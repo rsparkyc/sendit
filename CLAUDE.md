@@ -150,8 +150,8 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   they merge once CI passes.
 - **`main` reuses a PR's green run of the same tree** instead of testing again. It applies only when the PR's branch was
   up to date with `main`, so update the branch from `main` before merging. The repository variable `CI_REUSE=off` turns it off.
-- **A PR that changes nothing the Rust jobs read skips them**, and `main` runs them after the merge. What they read is traced from
-  `core/` (`node scripts/ci-rust-inputs.mjs <path>...` says whether a file counts); there is no list to edit.
+- **A PR that changes nothing the Rust jobs read skips them**, and so does `main` after the merge if they passed on `main` before and
+  nothing they read has changed since; otherwise `main` runs them. What they read is traced from `core/` (`node scripts/ci-rust-inputs.mjs <path>...` says whether a file counts); there is no list to edit.
 - **Deploys are automatic.** A green CI run on `main` runs `.github/workflows/deploy.yml` (while the
   repository variable `DEPLOY_ENABLED` is `true`). A red `main` deploys nothing, so later merges wait
   behind it. Manual redeploys and rollbacks: Actions → Deploy → Run workflow (README, "Deploy pipeline").

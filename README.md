@@ -1372,7 +1372,8 @@ run it relied on, or says why everything runs.
   everything runs. So it does for a direct push, a pull request from a fork, a run that is missing, not green or older than 7
   days, two runs of the tree that disagree, or when GitHub does not answer.
 - **Only what ran counts.** Every job of that run must have succeeded. The one exception: when it skipped the Rust jobs, all of
-  them, `main` runs those and reuses the rest; the deploy waits for them. If it skipped any other job, or only some of the
+  them, `main` reuses the rest and runs those (the deploy waits for them), or relies on an earlier run of `main` for them
+  ("Skipping the Rust jobs" below). If it skipped any other job, or only some of the
   Rust jobs, everything runs on `main`. `REQUIRED_JOBS` and `RUST_JOBS` in the script list the jobs; a unit test holds
   them to `ci.yml`.
 - **What it believes.** Only GitHub's own records, never an artifact, cache, output or log of the pull request's run. The tree
@@ -1395,8 +1396,23 @@ failed, or its deploy stood back for a newer commit. The documentation commit's 
 
 ### Skipping the Rust jobs
 
-A pull request that changes nothing the `rust` jobs read skips them. (`main` then runs them after the merge, before the deploy.)
-`scripts/ci-rust-inputs.mjs` works out what they read, from the checked-out commit, each time; there is no list to maintain:
+A pull request that changes nothing the `rust` jobs read skips them. After the merge `main` skips them too when an earlier run of
+`main` already passed them on the same files; otherwise it runs them, before the deploy.
+
+**On `main`** an earlier run counts only where the pull request's run is reused but skipped the Rust jobs:
+
+- It is the newest run of `main` (push or scheduled) that ran them, at most 7 days old, and it passed all eight. If one failed
+  or was canceled, no older run is looked for: the Rust jobs run on `main` until they pass there again. What the other
+  jobs of that run did does not matter.
+- Nothing they read differs between its commit and the pushed one, which must descend from it.
+- A run that skipped them is passed over and never counts itself. So is one that was canceled before it had any job.
+- When GitHub does not answer or anything is odd, the Rust jobs run; the rest of the pull request's run is still reused.
+
+Every other run of `main` runs them whatever changed: when `main` had moved, the scheduled run, "Re-run all jobs", `CI_REUSE` off.
+The run's Summary page links the run relied on, or says why they run.
+
+**What they read:**
+`scripts/ci-rust-inputs.mjs` works it out from the checked-out commit each time; there is no list to maintain.
 
 - **Everything counts unless it is known not to matter.** Left out are documentation and, in `src/`, `test/`, `server/`, `e2e/`,
   `scripts/`, `infra/`, `public/` and the HTML pages, the files that the trace does not reach. All of `core/`, `.github/`,
