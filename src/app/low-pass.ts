@@ -3,7 +3,7 @@
  * plan. It is said, not changed: only the player knows whether a flight is meant to come down.
  */
 import { ATMOSPHERE_HEIGHT } from '../mission/world';
-import { esc } from './dom';
+import { esc, noteHtml } from './dom';
 import { lowestPass } from './lowest-pass';
 import { BODIES } from './physics';
 import { fromSurface } from './units';
@@ -22,5 +22,5 @@ export function lowPassText(id: string, altitude: number): string | null {
 /** The same as a box to go above a report, or nothing. */
 export const lowPassHtml = (id: string, altitude: number): string => {
   const text = lowPassText(id, altitude);
-  return text ? `<div class="pl-warn pl-lowpass">${esc(text)}</div>` : '';
+  return text ? noteHtml('warn', esc(text), 'pl-lowpass') : '';
 };

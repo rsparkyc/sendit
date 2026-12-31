@@ -5,7 +5,7 @@
  * geometry; each group a fold that says on its line what is set. Display
  * settings persist (view-settings.ts).
  */
-import { button, checkbox, checkRow, el, groupParent, section, setText, setValue, slider, sliderRow } from './dom';
+import { button, checkbox, checkRow, el, groupParent, note, section, setText, setValue, slider, sliderRow } from './dom';
 import { DurationField } from './duration-field';
 import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
@@ -27,8 +27,8 @@ export class ViewOptions {
   private readonly drawn: DurationField;
   /** What the reference plane is for: with a target set, the node markers are against its plane, not this one. */
   private readonly planeName = el('span');
-  private readonly planeNote = el('div', { className: 'hint plane-note' });
-  private readonly nodeSummary = el('div', { className: 'hint node-summary' });
+  private readonly planeNote = note('hint', '', 'plane-note');
+  private readonly nodeSummary = note('hint', '', 'node-summary');
 
   constructor(
     private readonly store: Store<AppState>,
@@ -192,7 +192,7 @@ export class ViewOptions {
   private readonly folds: Record<'units' | 'path' | 'points' | 'geometry', HTMLDetailsElement>;
   /** The disc's radius, beside its slider, and in km under it. */
   private readonly radiusText = el('span', { className: 'disc-value' });
-  private readonly radiusNote = el('div', { className: 'hint' });
+  private readonly radiusNote = note('hint');
   private readonly pathRows: { id: string; name: string; state: HTMLElement; select: HTMLSelectElement }[] = [];
   private pathFold!: HTMLDetailsElement;
   /** The list in parts: the Sun's own, then each planet's moons. */
@@ -204,7 +204,7 @@ export class ViewOptions {
     const modes = this.settings.pathModes;
     const parts = new Map<number, { list: HTMLElement; rows: number[] }>();
     BODIES.forEach((bd, i) => {
-      const state = el('span', { className: 'path-state hint' });
+      const state = el('span', { className: 'hint path-state' }); // (a word beside the name, not a note of its own)
       const select = el('select', { ariaLabel: `${bd.name}'s orbit line` }, ...PATH_MODES.map(([value, textContent]) => el('option', { value, textContent })));
       select.onchange = () => {
         const m = select.value as PathMode;
@@ -272,7 +272,7 @@ export class ViewOptions {
   }
 
   private spanSel!: HTMLSelectElement;
-  private readonly spanNote = el('div', { className: 'hint span-note' });
+  private readonly spanNote = note('hint', '', 'span-note');
 
   /**
    * Tell the span control whether the flight ends on a closed orbit (period in s, NaN if not).

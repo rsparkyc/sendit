@@ -35,7 +35,7 @@ async function offPath(page: Page): Promise<number> {
   return prev;
 }
 
-const groundSpeed = async (page: Page): Promise<number> => parseFloat((await page.locator('.ground-box .kv').first().locator('b').innerText()).replace(/,/g, ''));
+const groundSpeed = async (page: Page): Promise<number> => parseFloat((await page.locator('.ground-box .ui-kv').first().locator('b').innerText()).replace(/,/g, ''));
 const undoDepth = (page: Page): Promise<number> => page.evaluate(() => (window as any).sendit.editor.history.past.length);
 
 test.use({ viewport: { width: 1440, height: 900 } });

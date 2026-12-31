@@ -75,11 +75,11 @@ test('closed by default, one click opens and closes it; aims the burn with the p
   await tool.locator('select[title="Pass side"]').selectOption('angle');
   await tool.locator('input[title^="Pass side angle"]').fill('');
   await go(page).click();
-  await expect(tool.locator('.pl-fail')).toContainText('pass side angle');
+  await expect(tool.locator('.ui-note.error')).toContainText('pass side angle');
   await tool.locator('select[title="Pass side"]').selectOption('keep');
   await tool.locator('input[aria-label="Closest-approach altitude, km"]').fill('-5');
   await go(page).click();
-  await expect(tool.locator('.pl-fail')).toContainText('0 km or more');
+  await expect(tool.locator('.ui-note.error')).toContainText('0 km or more');
   expect(await nodes(page)).toEqual(was);
 
   await tool.locator('input[aria-label="Closest-approach altitude, km"]').fill('300');
