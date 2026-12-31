@@ -2015,6 +2015,28 @@ Old entries stay in the table under model 5. They could be re-verified later: `r
 those that still succeed, except for the missions with a new version, which need `--from` the old one. It would need a change first: a stored plan is flown as the model it was made
 with, so model 5's would fly the older field.
 
+#### Release: Mars's moons (physics model 7; mission versions unchanged)
+
+Issue #420. Phobos and Deimos are in the game: on the map with their real shapes, pulling on a craft near Mars, passed, aimed at and hit ("Force model" above; paths, errors, costs and limits in
+`docs/mars-moons.md`). They go along given paths and pull on the craft alone, so the planets and moons there were move as before, to the last bit.
+
+- **Campaign.** All 71 references complete their missions as they were, with the same delta-v and time as they score. No mission was solved again: pars, limits and versions stay.
+  Of the 84 results frozen for model 6 (`engine-full-model6.json`), 72 are the same in model 7 to the last bit; the other twelve are `mars-flyby` and `mars-orbit` from each site.
+- **Historical flights.** All three fly as they did, to the last bit; only the model written in their plans is new.
+- **Players' plans.** A save or link of model 5 or 6 becomes one of model 7 with its clock, seeds and flown burns. If the flight had begun, a notice says what may differ: for model 6, only the way near Mars. Models 3
+  and 4 open at their start, as before.
+- **Leaderboard.** Only model 7 is accepted. The verifier's worst case stays the one low over the Moon, about 26 s of its 45 s ("Verifier" above).
+- **Frozen fixtures** of earlier releases are unchanged. The `-model6` ones are now checked on their own release's missions (`core/fixtures/frozen/mission-data-model6.json`, `src/fixtures/release6.ts`). New beside
+  them: `engine-full-model7.json`, `lambda-parity-model7.json`, `src/fixtures/core-check-model7.json` and `model7-replay.ts`.
+
+To release. **Every board starts empty and nothing is re-verified**, as with models 5 and 6: the physics version is part of a board's key.
+
+1. Merge the PR, after the releases above are deployed and their re-verification has finished. The automatic deploy stops at the release gate; nothing is deployed yet.
+2. Actions > Deploy > Run workflow, from main, with `version_change_acknowledged` checked. The leaderboard's template does not change.
+3. The gate prints `reverify` commands and calls them pending. Do **not** run them for this release.
+
+Old entries stay in the table under model 6.
+
 ## Deploy pipeline
 
 On a push to main, once every CI job has passed (there, or in the pull request's run of the same tree:

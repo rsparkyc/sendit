@@ -20,3 +20,14 @@ const flight = (center: string, state: State, duration: number, burns: PlanBurn[
   burns,
 });
 const nudge = (body: string): PlanBurn[] => [{ start: 90_000, duration: 20, engine: 0, direction: [0, 0, 1], frame: { kind: 'orbital', body }, seed: SEED }];
+export const PHOBOS_PASS = flight('mars', [8367132, 1725477, -3584587, -29.054, 2560.447, 1281.359], 2 * 86_400, nudge('mars'));
+export const DEIMOS_PASS = flight('mars', [21293472, 1626415, -9712612, 189.151, 1495.797, 672.943], 2 * 86_400, nudge('mars'));
+export const PHOBOS_IMPACT = flight('mars', [8356446, 1611474, -3669870, -29.054, 2560.447, 1281.359], 2 * 86_400, nudge('mars'));
+export const AWAY = flight('earth', [6_678_137, 0, 0, 0, 1200, 9900], 3 * 86_400, nudge('earth'));
+/** How it ends, the replay digest, and the SHA-256 of the whole result, evaluation and samples (canonical.ts). */
+export const CASES: Record<string, { plan: typeof PHOBOS_PASS; outcome: string; digest: string; full: string }> = {
+  'past Phobos': { plan: PHOBOS_PASS, outcome: 'completed', digest: '14a4785913541b1e', full: '5f3c2ca41916b363dd6aa2be133dfdc9faefb4d4a9429d7a4bd62ebe760aa83d' },
+  'past Deimos': { plan: DEIMOS_PASS, outcome: 'completed', digest: '4fee97e1c480b1e5', full: '2720b5cfcf8a8af53ec8fa08d038719609464f37b4c46dc57e23961853f7ff8a' },
+  'into Phobos': { plan: PHOBOS_IMPACT, outcome: 'impact', digest: '35475c2b6354ab28', full: '6a60d10310a05f8f303b610024cfbb27326407d2f5b8ae1db0429088a91af327' },
+  away: { plan: AWAY, outcome: 'completed', digest: '1def2e4db0e57e25', full: '5bd4a4c9fc9ff9b21714805a423bf491e669dfc342f712b3dd01f775ad221e0b' },
+};
