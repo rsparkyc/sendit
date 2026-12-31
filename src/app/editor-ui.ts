@@ -18,7 +18,7 @@ import { KNOWN, allKnown, openShare } from './tracking';
 import { SPREAD_HINT, TRACKING_HINT, spreadText } from './tracking-view';
 import { burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
 import { ask, showShareLink } from './ask-dialog';
-import { button, checkbox, el, esc, fact, fillBodySelect, formatMet, note, noteHtml, section, setLevel, setSummary, setText, setValue, type ValueRow, valueRow, valueRowHtml } from './dom';
+import { button, checkbox, el, entryButton, esc, fact, fillBodySelect, formatMet, note, noteHtml, section, setLevel, setSummary, setText, setValue, type ValueRow, valueRow, valueRowHtml } from './dom';
 import { burnCount, separationCount } from './burn-countdown';
 import { setTimeEl, tickCounts, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -73,7 +73,7 @@ import { burnLabel, NAME_MAX } from './node-names';
 import { engineFields, LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
-import type { AppState, ReplayView, Store } from './store';
+import { pickCrossing, pickEvent, type AppState, type ReplayView, type Store } from './store';
 import { DAY, formatCalendar, tdbToUtc, utcMsToTdb } from './time';
 
 /** Controls for what is in the past: shown, but out of reach. */
@@ -121,8 +121,8 @@ export class MissionPanel {
   /** For the window's title bar. */
   readonly resetBtn = button('Reset plan', null, 'small', { title: 'Default launch and spacecraft, no burns, not yet flown' });
   readonly root: HTMLElement;
-  private readonly sel = el('select', { title: 'Mission', className: 'mission-select' });
-  private readonly variant = el('select', { title: 'Variant of this mission: each has its own limits, par and leaderboard', className: 'variant-select', ariaLabel: 'Variant' });
+  private readonly sel = el('select', { className: 'ui-input mission-select', title: 'Mission' });
+  private readonly variant = el('select', { className: 'ui-input', title: 'Variant of this mission: each has its own limits, par and leaderboard', ariaLabel: 'Variant' });
   private readonly blurb = el('div', { className: 'blurb' });
   private readonly objectives = el('ul', { className: 'objectives' });
   private readonly score = el('div', { className: 'score' });
@@ -321,12 +321,12 @@ const FIRST_ORBIT: OrbitElements = { periAlt: 300e3, apoAlt: 300e3, incDeg: 0, r
 
 export class StartPanel {
   readonly root: HTMLElement;
-  private readonly kind = el('select', { title: 'How the flight starts' });
+  private readonly kind = el('select', { className: 'ui-input', title: 'How the flight starts' });
   private readonly lockNote = note('hint', '', 'lock-note');
   private readonly launchBox = el('div', { className: 'launch-box ui-rows' });
   private readonly orbitBox = el('div', { className: 'orbit-box ui-rows' });
   // Launch.
-  private readonly site = el('select', { title: 'Launch site' });
+  private readonly site = el('select', { className: 'ui-input', title: 'Launch site' });
   /** What the chosen site costs or buys in this mission: its reference solution and its limits. */
   private readonly siteInfo = el('div');
   private siteKey = '';
@@ -343,7 +343,7 @@ export class StartPanel {
   private readonly azWarn = note('error');
   private readonly azChoices = el('div', { className: 'row wrap' });
   // Orbit.
-  private readonly center = el('select', { title: 'Body the orbit is about' });
+  private readonly center = el('select', { className: 'ui-input', title: 'Body the orbit is about' });
   private readonly epoch: TimeField;
   private readonly orbitIn: Record<keyof OrbitElements, NumberField>;
   private readonly orbitOut = note('hint');
@@ -611,7 +611,7 @@ export class StartPanel {
 
 export class CraftPanel {
   readonly root: HTMLElement;
-  private readonly preset = el('select', { title: 'Start from a preset spacecraft' });
+  private readonly preset = el('select', { className: 'ui-input', title: 'Start from a preset spacecraft' });
   private readonly wet: NumberField;
   private readonly dry: NumberField;
   private readonly engines = el('div', { className: 'engines' });
@@ -1300,6 +1300,7 @@ export class EventsPanel {
     this.followCrossings = new Paced(() => this.renderCrossings(), busy);
     ctx.store.subscribe((s, p) => {
       if (s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent || s.spread !== p.spread) follow.ask();
+      if (s.selectedCrossing !== p.selectedCrossing) this.followCrossings.ask();
     });
     this.render();
   }
@@ -1325,12 +1326,12 @@ export class EventsPanel {
         e.stopPropagation();
         this.ctx.focusBody(ev.body);
       }, 'small', { title: `Focus camera on ${bodyName(ev.body)}`, ariaLabel: `Focus camera on ${bodyName(ev.body)}` });
-      const rowEl = el('div', { className: `event-row ${x.failure ? 'failure' : ''} ${x.role} k-${ev.kind}${s.selectedEvent === x.index ? ' selected' : ''}`, dataset: { index: String(x.index), marker: `ev:${x.index}` } },
+      const rowEl = el('div', { className: `ui-entry event-row ${x.failure ? 'failure' : ''} ${x.role} k-${ev.kind}${s.selectedEvent === x.index ? ' selected' : ''}`, dataset: { index: String(x.index), marker: `ev:${x.index}` } },
         timeEl(ev.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: eventLabel(x, bodyName) }),
         el('span', { className: 'eval', title: spreadText(spreadOf(s.spread, ev), ev.altitude) ? SPREAD_HINT : '', textContent: `${fromSurface(ev.altitude, ev.body)}${spreadText(spreadOf(s.spread, ev), ev.altitude)} · ${formatSpeed(ev.speed)}` }),
         focus);
-      rowEl.onclick = () => this.ctx.store.set({ selectedEvent: x.index, t: ev.t, paused: true, loadingTarget: ev.t });
+      rowEl.onclick = () => this.ctx.store.set({ ...pickEvent(x.index), t: ev.t, paused: true, loadingTarget: ev.t });
       activatable(rowEl);
       return rowEl;
     };
@@ -1343,29 +1344,29 @@ export class EventsPanel {
       const key = `${g[0].ev.body}:${g[0].index}`;
       const open = this.expanded.has(key) || g.some((x) => x.index === s.selectedEvent);
       const alts = g.map((x) => x.ev.altitude);
-      const sum = el('button', { className: 'event-row apsis-group', type: 'button', ariaExpanded: String(open) },
+      const sum = entryButton([
         timeEl(g[0].ev.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: `${open ? '▾' : '▸'} ${g.length} apsides at ${bodyName(g[0].ev.body)} (near-circular)` }),
-        el('span', { className: 'eval' }, `${fromSurface(Math.min(...alts), g[0].ev.body)} – ${fromSurface(Math.max(...alts), g[0].ev.body)} · until `, timeEl(g[g.length - 1].ev.t - epoch)));
-      sum.onclick = () => {
+        el('span', { className: 'eval' }, `${fromSurface(Math.min(...alts), g[0].ev.body)} – ${fromSurface(Math.max(...alts), g[0].ev.body)} · until `, timeEl(g[g.length - 1].ev.t - epoch)),
+      ], () => {
         if (this.expanded.has(key)) this.expanded.delete(key);
         else this.expanded.add(key);
         this.render();
-      };
+      }, 'event-row apsis-group', { ariaExpanded: String(open) });
       this.list.append(sum);
       if (open) for (const x of g) this.list.append(row(x));
     }
     if (distant.length) {
       const open = this.expanded.has('distant') || distant.some((x) => x.index === s.selectedEvent);
-      const sum = el('button', { className: 'event-row apsis-group distant-group', type: 'button', ariaExpanded: String(open) },
+      const sum = entryButton([
         el('span', { className: 'emet', textContent: '' }),
         el('span', { className: 'ename', textContent: `${open ? '▾' : '▸'} Distant bodies (${distant.length})` }),
-        el('span', { className: 'eval', textContent: `closest points to ${distant.map((x) => bodyName(x.ev.body)).join(', ')}: not encounters, not drawn on the map` }));
-      sum.onclick = () => {
+        el('span', { className: 'eval', textContent: `closest points to ${distant.map((x) => bodyName(x.ev.body)).join(', ')}: not encounters, not drawn on the map` }),
+      ], () => {
         if (this.expanded.has('distant')) this.expanded.delete('distant');
         else this.expanded.add('distant');
         this.render();
-      };
+      }, 'event-row apsis-group distant-group', { ariaExpanded: String(open) });
       this.list.append(sum);
       if (open) for (const x of distant) this.list.append(row(x));
     }
@@ -1396,16 +1397,17 @@ export class EventsPanel {
 
   private renderCrossings(): void {
     const { list, epoch, label } = this.crossings;
+    const selected = this.ctx.store.get().selectedCrossing;
     this.planeList.replaceChildren();
     this.fitTimes();
     if (!list.length) return;
     this.planeList.append(el('div', { className: 'sub', textContent: `Nodes on ${label}` }));
     const row = (c: PlaneCrossing) => {
-      const r = el('div', { className: `event-row pnode ${c.ascending ? 'asc' : 'desc'}`, dataset: { marker: `pn:${list.indexOf(c)}` } },
+      const r = el('div', { className: `ui-entry event-row pnode ${c.ascending ? 'asc' : 'desc'}${c === selected ? ' selected' : ''}`, dataset: { marker: `pn:${list.indexOf(c)}` } },
         timeEl(c.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: c.ascending ? '▲ Ascending node' : '▼ Descending node' }),
         el('span', { className: 'eval', textContent: `${c.inclinationDeg.toFixed(2)}° relative inclination` }));
-      r.onclick = () => this.ctx.store.set({ t: c.t, paused: true, loadingTarget: c.t });
+      r.onclick = () => this.ctx.store.set({ ...pickCrossing(c), t: c.t, paused: true, loadingTarget: c.t });
       activatable(r);
       return r;
     };
@@ -1415,17 +1417,17 @@ export class EventsPanel {
         continue;
       }
       const key = `pn:${g[0]}`;
-      const open = this.expanded.has(key);
+      const open = this.expanded.has(key) || g.some((i) => list[i] === selected);
       const a = list[g[0]], b = list[g[g.length - 1]];
-      const sum = el('button', { className: 'event-row apsis-group', type: 'button', ariaExpanded: String(open) },
+      const sum = entryButton([
         timeEl(a.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: `${open ? '▾' : '▸'} ${g.length} node crossings at ${a.inclinationDeg.toFixed(2)}°` }),
-        el('span', { className: 'eval' }, 'until ', timeEl(b.t - epoch)));
-      sum.onclick = () => {
-        if (open) this.expanded.delete(key);
+        el('span', { className: 'eval' }, 'until ', timeEl(b.t - epoch)),
+      ], () => {
+        if (this.expanded.has(key)) this.expanded.delete(key);
         else this.expanded.add(key);
         this.renderCrossings();
-      };
+      }, 'event-row apsis-group', { ariaExpanded: String(open) });
       this.planeList.append(sum);
       if (open) for (const i of g) this.planeList.append(row(list[i]));
     }

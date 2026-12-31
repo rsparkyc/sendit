@@ -31,7 +31,7 @@
  */
 import type { KeptTour } from './kept-tour';
 import { cellAt, CHAIN_SPAN, chainFloor, chainPicture, cheapestInView, LEG_SPAN, NX, plotWindow, slideWindow, windowFor, windowView, type ColorMode, type PlotStyle, type Zoom } from './chain-plot';
-import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Preview } from './porkchop-plot';
+import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotAxes, type PlotDot, type Preview } from './porkchop-plot';
 import { freeLine, snapToFree } from './free-flyby';
 import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
 import type { PlotPicture } from './porkchop-view';
@@ -41,6 +41,7 @@ import { leftForCapture, remedyButton, type Remedy } from './chain-remedy';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
 import { ChainResults } from './chain-results';
 import { legSpeeds, PassMap, type Answer, type Asked } from './pass-map';
+import { Explorer } from './explore-map';
 import type { LegChoice } from './leg-choice';
 import type { DatesJob, FoundDates, RouteDates } from './route-dates';
 import { RouteList } from './route-list';
@@ -48,9 +49,10 @@ import { sandboxSpheres } from './core-ascent';
 import { bodyColor, legReference, MIN_TOF_DAYS, nextDate, planeOf, verdict, type ChainPicture, type PickBody } from './flyby-view';
 import { assetChunkRange, BODIES, BODY_DATA, type Ephemeris } from './physics';
 import { systemView, type SystemView } from './system-view';
-import { aimMiss, ChainSolver, dayTime, dropBadResonances, flightTimes, flyable, GridJob, lineFlyby, memberOf, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, turnSide, type ArrivalOrbit, type ChainResult, type ChainSpec, type DateSearch, type GridWindow, type LegAim, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes, type Route } from './planning-layer';
+import { aimMiss, ChainSolver, dayTime, dropBadResonances, flightTimes, flyable, GridJob, lineFlyby, memberOf, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, turnSide, type ArrivalOrbit, type ChainResult, type ChainSpec, type DateSearch, type GridWindow, type LegAim, type LegGrid, type LegSpec, type LegType, type Resonance, type ReturnTimes, type RoutePlan } from './planning-layer';
 import type { FromPlanner } from './protocol';
 import { fmtDv } from './numfmt';
+import { MapRoom } from './map-room';
 import { stopDrag } from './stop-drag';
 import { NumberField } from './number-field';
 import { openingChain } from './opening-chain';
@@ -60,7 +62,7 @@ import { DAY } from './time';
 import { TimeField } from './time-field';
 import { DAY_SLACK, dayAt, dayStart, fmtDay } from './timefmt';
 import { fromSurface, onDistanceMode } from './units';
-import { FlybyDistance, fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
+import { busyLine, FlybyDistance, fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
 import type { MissionPlan } from './mission-layer';
 
 const DEG = 180 / Math.PI;
@@ -195,8 +197,6 @@ interface Panel {
 export class ChainEditor {
   readonly root: HTMLElement;
   private readonly results: ChainResults;
-  /** What the results stand before where they are not beside the map. */
-  private after!: Element;
   /** What stays over the part that scrolls: the map, and beside it, in a wide window, the results. */
   private readonly strip = el('div', { className: 'pl-strip' });
   /** The tabs of the three views in one place. */
@@ -204,13 +204,12 @@ export class ChainEditor {
   private readonly map = new ChainMap();
   /** The Tisserand Graph is enlarged: it stays so while another view, which never is, is looked at. */
   private enlarged = false;
-  /** There is room for the results beside the map. */
-  private roomy = false;
-  /** Where the part under the map was scrolled to when that was enlarged. */
-  private under = 0;
-  /** Where the map enlarged and all under it was last scrolled to. */
-  private scrolled = 0;
+  /** The map, what scrolls under it, and the results. (Not there yet while the tab is put together.) */
+  private readonly room?: MapRoom;
   private readonly where: PassMap;
+  private readonly explorer: Explorer;
+  /** The dates being looked for are for what was explored. */
+  private findingExplored: object | null = null;
   private readonly routes: RouteList;
   /** The flybys' close-ups, by stop (0-based), and where leg 1 starts: the launch. */
   private passes = new Map<number, PassView>();
@@ -253,7 +252,7 @@ export class ChainEditor {
   /** On the last stop's card. */
   private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, this.moonsBtn, el('div', { className: 'pl-capture-fields' }, this.periapsis.root, this.apoapsis.root), this.captureCost);
   /** Under the last stop's pickers: after as much as a grip takes. */
-  private readonly captureRow = el('div', { className: 'pl-capture-row' }, el('div', { className: 'pl-grip-room', ariaHidden: 'true' }, el('span', { textContent: '⠿' }), el('span', { className: 'pl-grip-name' })), this.captureBox);
+  private readonly captureRow = el('div', { className: 'pl-capture-row' }, el('div', { className: 'ui-btn icon grip pl-grip-room', ariaHidden: 'true' }, el('span', { textContent: '⠿' }), el('span', { className: 'pl-grip-name' })), this.captureBox);
   private last: ChainMsg | null = null;
   private busy = false;
   private pending: { loud: boolean } | null = null;
@@ -310,15 +309,17 @@ export class ChainEditor {
     const { speed, noun, range, about, system } = view;
     this.results = new ChainResults(view);
     this.look = system.root ? {} : { plane: planeOf(system.pole), color: bodyColor(view.central), bar: null };
+    this.explorer = new Explorer({ view, ratios: RETURNS, find: (plan) => this.findExplored(plan), drop: () => this.dropExplored() });
     this.where = new PassMap({
       view,
       ratios: RETURNS,
+      explore: this.explorer,
       add: (stop, ratio, crank) => this.addReturn(stop, ratio, crank),
       go: (stop, id) => this.addNext(stop, id),
       plan: (leg, orbit) => this.planLeg(leg, orbit),
       enlarge: (on) => {
         this.enlarged = on;
-        this.enlarge(on);
+        this.room?.enlarge(on);
         this.draw();
       },
     });
@@ -426,12 +427,13 @@ export class ChainEditor {
       fold('How this works',
         el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then move the dot in each leg's plot. Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. The pink line marks free flybys: speed in and out of the flyby are the same, so it needs no burn. Close to the line the dot snaps onto it, to a part of a day, so you can slide along it and choose by altitude or departure cost; the arrow keys go by whole days. The line is about the flyby its leg leaves from (in leg 1, the one it goes to). Where it is faint the flyby would be too low. ${PLOT_HELP} A plot zoomed away from its dot comes back to it when the dot moves. The Zoom buttons under “Budget, colors and search” set all plots at once.` }),
         el('div', { className: 'hint', textContent: `“Search dates” looks at every departure in the search range, and at flight times from a third of each leg’s Hohmann time to ${view.range.unit === 'years' ? 'two years' : view.long(730 * view.tick)} or more beyond it, in steps of ${view.tick === DAY ? 'a few days' : 'part of an orbit'}, and then works out the best exactly. It finds the least burns with every flyby high enough. The crank angle of a resonant return is searched too. When nothing in the range can be flown, or nothing comes near the v∞ asked for on the map, it looks farther once, and says so. In a mission with a time limit the last arrival is within it. It never makes a chain that can be flown worse.` }),
-        el('div', { className: 'hint', textContent: `The “Tisserand Graph” tab over the map shows every orbit about ${about} as a point: how close to ${about} it comes across, how far out it goes up. Each ${noun} has lines in its color: all orbits on one line meet that ${noun} at the same v∞, the number on it, in km/s. The ${noun}s this chain can use are clear, the others faint. Where the lines of two ${noun}s cross, one orbit meets both, at those two speeds. Click there, or anywhere else: under the map you choose which leg that orbit is to be, and “Plan this leg” puts it in the chain and looks for the dates that come closest to those speeds. What was asked and what was found are then shown together. The numbered points are the legs of this chain as flown; point at one to read what it is.` }),
+        el('div', { className: 'hint', textContent: `The “Tisserand Graph” tab over the map shows every orbit about ${about} as a point: how close to ${about} it comes across, how far out it goes up. Each ${noun} has lines in its color: all orbits on one line meet that ${noun} at the same v∞, the number on it, in km/s. The ${noun}s this chain can use are clear, the others faint. Where the lines of two ${noun}s cross, one orbit meets both, at those two speeds. Click there, or anywhere else: under the map you choose which leg that orbit is to be, and “Plan this leg” puts it in the chain and looks for the dates that come closest to those speeds. What was asked and what was found are then shown together. The numbered points are the legs of this chain as flown; point at one to read what it is. The graph zooms as the plots do: drag to draw a box, scroll with ${PLOT_KEY} held, or pinch; drag with ${PLOT_KEY} or Shift held to move along. Closer in there are more lines.` }),
         el('div', { className: 'hint', textContent: `A pass keeps v∞ and turns it, so it can only move the orbit along one line, drawn thick as far as one pass at the lowest safe altitude gets; more passes of the same ${noun} go farther along it. Leaving the first stop, the line is what the launch can give, in any direction. White dots are orbits that come back to that ${noun} (3:4 is 3 of its years, 4 times around for you), where the next pass can take over: click one to add it. Diamonds are the other ${noun}s the line reaches, each where it meets that ${noun} slowest; a dark one takes more than one pass. Click one to go there next. All of this takes the ${noun}s’ orbits as circles in one plane and knows no dates, so real speeds differ${memberOf(system, 'mercury') ? ', most at Mercury, whose orbit is stretched and tilted' : ''}. The search and the plots use the real ${noun}s.${view.bodies.some((b) => !b.lines) ? ` A ${noun} that hardly turns a ship, or whose orbit is far out of the others’ plane, has no lines.` : ''}` }),
+        el('div', { className: 'hint', textContent: `“Explore” on the Tisserand Graph is for trying things out: no destination, no dates, and this chain stays as it is. Pick a ${noun} and click an orbit that meets it to leave on; then click on from each ${noun} you reach: a white dot, a diamond, or anywhere on the thick line. The numbered points are your steps; click one, or a ${noun} in the row below, to go back and try another way. A ${noun} you passed before has its diamonds where it really is by then; a hollow one says how far off it is. “Find dates” looks for real dates for your steps and makes them the chain, as one Undo step. “Explore” again brings back the chain.` }),
         el('div', { className: 'hint', textContent: `The “Routes” tab over the map looks for whole sequences and their dates: from the first stop to a ${noun} you choose, with a limit on the departure v∞ and on the number of flybys. It follows the same lines from ${noun} to ${noun}, turning no more at each pass than the lowest safe altitude allows, with ${noun}s on circles in one plane. It does know that a ${noun} passed twice must have come around in time, but not where the ${noun}s are on any date: a route is a candidate, not a trajectory. The best have a small launch and a slow arrival, take less time, and need fewer ${noun}s in the right place. So each is then searched for dates, as “Search dates” does, around the chain’s departure (or after the mission starts, if that is later), and the list goes by what those dates take: every number in it is of real dates. Click one to make it the chain on those dates. Another departure date, search range or capture searches them all again; if nothing good comes up, change those. Tours that need a burn between ${noun}s are not found.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then for each later leg the smallest burn that gives its next pass, at the time after the flyby when it takes the least (or at the flyby, where the chain has a burn), and with a capture the burn into its orbit at the last closest approach. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
         el('div', { className: 'hint', textContent: `Plausibility check only: ${noun}-center to ${noun}-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burns window.` })),
-    ], [this.useOut, this.status, this.sum,
+    ], [this.useOut, busyLine(this.sum, this.status),
       el('div', { className: 'pl-row' }, this.useBtn,
         btn('Search dates', () => void this.search(), '', 'Search dates: find the cheapest dates within the search range that let every flyby be high enough'),
         this.undoBtn)]);
@@ -442,53 +444,8 @@ export class ChainEditor {
     this.strip.append(el('div', { className: 'pl-views' }, this.views.root, this.map.root, this.routes.root, this.where.root));
     this.views.show('map');
     main.append(this.strip, body);
-    main.addEventListener('scroll', () => { if (this.visible) this.scrolled = main.scrollTop; }, { passive: true });
-    this.after = this.results.root.nextElementSibling!;
-    new ResizeObserver(([e]) => {
-      const { width, height } = e.contentRect;
-      // (0: another tab is shown.)
-      if (width === 0) return;
-      this.roomy = width >= BESIDE_W && height > BESIDE_H;
-      this.arrange();
-    }).observe(this.root);
+    this.room = new MapRoom({ root: this.root, strip: this.strip, found: this.results.root, beside: this.strip, before: this.results.root.nextElementSibling!, least: { w: BESIDE_W, h: BESIDE_H } });
     this.useBtn.disabled = true;
-  }
-
-  /**
-   * The results beside the map, or at the end of what scrolls (in a narrow window, or with the map enlarged): one element,
-   * moved, with its scroll position and focus.
-   */
-  private arrange(): void {
-    const { root } = this.results;
-    const beside = this.roomy && !this.strip.classList.contains('big');
-    if (beside === (root.parentElement === this.strip)) return;
-    const focus = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-    const top = root.scrollTop;
-    this.root.classList.toggle('beside', beside);
-    if (beside) this.strip.append(root);
-    else this.after.before(root);
-    root.scrollTop = top;
-    focus?.focus({ preventScroll: true });
-  }
-
-  /**
-   * The Tisserand Graph as large as the tab, or in its usual place. Large, it scrolls away with all the rest under it
-   * (planner.css), from its top; then the rest is back where it was scrolled to.
-   */
-  private enlarge(on: boolean): void {
-    if (on === this.strip.classList.contains('big')) return;
-    const body = this.legsBox.parentElement!;
-    if (on) this.under = body.scrollTop;
-    this.strip.classList.toggle('big', on);
-    this.arrange();
-    body.parentElement!.scrollTop = 0;
-    body.scrollTop = on ? 0 : this.under;
-  }
-
-  /** What scrolls the legs: the part under the map, or the map with it (enlarged, or in a very low window). */
-  private get scroller(): HTMLElement | null {
-    const body = this.legsBox.parentElement;
-    return body && getComputedStyle(body).overflowY === 'visible' ? body.parentElement : body;
   }
 
   // -- Sequence -------------------------------------------------------------------
@@ -737,7 +694,7 @@ export class ChainEditor {
    * A suggested route becomes the chain, on the dates found for it: one Undo step. Without them they are looked for,
    * around the departure the list goes by.
    */
-  private useRoute(r: Route, found: FoundDates | null): void {
+  private useRoute(r: RoutePlan, found: FoundDates | null): void {
     this.remember();
     const around = this.routeStart();
     const { seq, times, legs } = this.routeChain(r, around);
@@ -762,6 +719,70 @@ export class ChainEditor {
     this.status.textContent = `${said} ${this.foundText(found, seq, null, found.at > 0)}`;
   }
 
+  /**
+   * Dates for a tour explored on the Tisserand Graph, found as a route's are: the chain is not touched until there are some, and
+   * then it is that tour, as one Undo step. Null then; else why there are none, or '' when it was stopped.
+   */
+  private async findExplored(plan: RoutePlan): Promise<string | null> {
+    const mine = (this.findingExplored = {});
+    const say = (state: string, text: string) => {
+      this.status.dataset.search = state;
+      this.status.textContent = text;
+    };
+    // (The list of routes has the same workers: it goes on when it is looked at again.)
+    this.routes.pause();
+    const job = this.datesJob(plan);
+    const { from, to, until } = this.departures(this.searchYears, this.routeStart());
+    const leaving = `leaving from ${this.view.date(from)} to ${this.view.date(to)}`;
+    // (How long it takes at the least, as the search has it. Planet positions end some day.)
+    const least = job.tries[0].search.tof.reduce((a, [lo], i) => {
+      const r = job.legs[i].resonance;
+      return a + (r ? (r === 'half' ? 0.5 : r.m) * this.periodOf(job.seq[i]) : lo);
+    }, 0);
+    const end = this.range.to;
+    if (from + least > end) {
+      const why = `It takes too long: ${this.view.noun} positions end on ${this.view.date(end)}.`;
+      say('none', `${why} Your chain is as it was, and so is what you explored: go back a step.`);
+      this.findingExplored = null;
+      return why;
+    }
+    const late = this.routeChain(plan, this.routeStart()).times.at(-1)! > end ? ` As explored it ends after ${this.view.noun} positions do, on ${this.view.date(end)}: only faster ways could be tried.` : '';
+    say('busy', `Looking for dates for ${plan.stops.map(nameOf).join(', ')}, ${leaving}…`);
+    let found: FoundDates | null = null;
+    try {
+      const all = await this.host.routeDates.dates([job], (_, f) => {
+        found = f;
+      });
+      if (this.findingExplored !== mine) return '';
+      if (!all || !found) {
+        say('stopped', 'The search was stopped: press Find dates to look again.');
+        return '';
+      }
+    } catch (e) {
+      if (this.findingExplored === mine) say('failed', `The search failed: ${(e as Error).message}`);
+      this.host.routeDates.stop();
+      return (e as Error).message;
+    } finally {
+      if (this.findingExplored === mine) this.findingExplored = null;
+    }
+    const got: FoundDates = found;
+    if (got.flyable) {
+      this.useRoute(plan, got);
+      return null;
+    }
+    const why = this.whyNone(got.result, until);
+    say('none', `No dates found where every flyby is high enough, ${leaving}${job.tries.length > 1 ? ' and farther' : ''}${why}${late} Your chain is as it was, and so is what you explored: change a step, or the search range.`);
+    return why;
+  }
+
+  private dropExplored(): void {
+    if (!this.findingExplored) return;
+    this.findingExplored = null;
+    this.host.routeDates.stop();
+    this.status.textContent = '';
+    delete this.status.dataset.search;
+  }
+
   /** Where the dates of routes are looked for: around the departure there is, or if that is before the mission starts, from its start on. */
   private routeStart(): number {
     const { epoch } = this.host.plan();
@@ -770,7 +791,7 @@ export class ChainEditor {
   }
 
   /** A route as a chain that leaves at t, on the flight times it was found with. */
-  private routeChain(r: Route, t: number): { seq: string[]; times: number[]; legs: LegSpec[] } {
+  private routeChain(r: RoutePlan, t: number): { seq: string[]; times: number[]; legs: LegSpec[] } {
     return {
       seq: [...r.stops],
       times: r.stops.map((_, i) => (i === 0 ? t : (t += Math.round(r.legs[i - 1].tof / this.view.tick) * this.view.tick))),
@@ -779,7 +800,7 @@ export class ChainEditor {
   }
 
   /** The search for a route's dates: the one “Search dates” would do for it as the chain. */
-  private datesJob(r: Route): DatesJob {
+  private datesJob(r: RoutePlan): DatesJob {
     const around = this.routeStart();
     const chain = this.routeChain(r, around);
     const to = r.stops[r.stops.length - 1];
@@ -803,7 +824,7 @@ export class ChainEditor {
   /** What is in the map's place now: the top-down map, suggested routes, or where the next pass can go. */
   private inPlace(what: InPlace): void {
     this.strip.classList.toggle('where', what !== 'map');
-    this.enlarge(what === 'where' && this.enlarged);
+    this.room?.enlarge(what === 'where' && this.enlarged);
     this.draw();
   }
 
@@ -945,7 +966,7 @@ export class ChainEditor {
     if (!found) this.settleReturns();
     // The last result is for another chain: "Use this chain" waits for the next one.
     this.last = null;
-    this.status.textContent = '';
+    this.status.textContent = this.status.title = '';
     delete this.status.dataset.search;
     this.where.expire();
     this.routes.expire();
@@ -968,10 +989,13 @@ export class ChainEditor {
   }
 
   private renderStops(): void {
-    const n = this.stops.length;
     // (Safari lets go of the scroll position while the legs are replaced.)
-    const scroll = this.scroller;
-    const top = scroll?.scrollTop ?? 0;
+    if (this.room) this.room.keep(() => this.replaceStops());
+    else this.replaceStops();
+  }
+
+  private replaceStops(): void {
+    const n = this.stops.length;
     this.dates = [];
     this.grips = [];
     const rows: HTMLElement[] = [];
@@ -998,8 +1022,8 @@ export class ChainEditor {
       this.dates.push(date);
       const role = i === 0 ? 'Depart' : i === n - 1 ? 'Arrive' : 'Flyby';
       const what = `Move stop ${i + 1} (${nameOf(s.id)})`;
-      const grip = el('button', { type: 'button', className: 'pl-grip', title: `${what}: drag, or press the arrow keys`, ariaLabel: `${what}, ${role}: arrow keys change its place` },
-        el('span', { className: 'pl-grip-dots', textContent: '⠿', ariaHidden: 'true' }), el('span', { className: 'pl-grip-name', textContent: `${i + 1}. ${role}` }));
+      const grip = button('', null, 'icon grip pl-grip', { title: `${what}: drag, or press the arrow keys`, ariaLabel: `${what}, ${role}: arrow keys change its place` });
+      grip.append(el('span', { className: 'pl-grip-dots', textContent: '⠿', ariaHidden: 'true' }), el('span', { className: 'pl-grip-name', textContent: `${i + 1}. ${role}` }));
       stopDrag(this.list, grip, i, (to) => this.move(i, to));
       this.grips.push(grip);
       const rm = btn('✕', () => this.removeStop(i), 'pl-rm', `Remove stop ${i + 1}`);
@@ -1017,7 +1041,6 @@ export class ChainEditor {
     this.legsBox.replaceChildren(...this.panels.map((p) => p.root));
     this.resetWindows();
     this.syncDates();
-    if (scroll && scroll.scrollTop !== top) scroll.scrollTop = top;
   }
 
   /**
@@ -1375,8 +1398,7 @@ export class ChainEditor {
   /** The tab is shown: hold the ephemeris the plots need and draw them. */
   show(): void {
     this.visible = true;
-    // (Chromium comes back from another tab up to some lines off, with what is above laid out anew.)
-    if (this.strip.classList.contains('big')) this.strip.parentElement!.scrollTop = this.scrolled;
+    this.room?.back();
     this.reopen();
     // A first result for the starting chain, unless that would cancel a job started in another tab.
     if (!this.last && !this.host.plannerBusy()) this.request();
@@ -1390,12 +1412,18 @@ export class ChainEditor {
     this.coming?.release();
     this.cover = this.coming = null;
     this.dropJobs();
+    this.dropExplored();
     this.routes.pause();
   }
 
   /** The legs' plots. */
   get plots(): PorkchopPlot[] {
     return this.panels.flatMap((p) => (p.plot ? [p.plot.view] : []));
+  }
+
+  /** What the wheel zooms, and Escape gives up a drag of: the plots and the Tisserand Graph. */
+  get zoomable(): (PorkchopPlot | PlotAxes)[] {
+    return [...this.plots, this.where.axes];
   }
 
   /** Redraw on the next frame. */
@@ -1628,7 +1656,7 @@ export class ChainEditor {
   /** Puts it back there: when a row above grows by a line, Safari loses the scroll position by whole screens. */
   private steady(at: number | null): void {
     const now = this.heldAt();
-    if (at !== null && now !== null && Math.abs(now - at) >= 1) this.scroller!.scrollTop += now - at;
+    if (at !== null && now !== null && Math.abs(now - at) >= 1) this.room!.scroller.scrollTop += now - at;
   }
 
   /**
@@ -1831,6 +1859,8 @@ export class ChainEditor {
     const say = (state: string, text: string) => {
       this.status.dataset.search = state;
       this.status.textContent = [after, text].filter(Boolean).join(' ');
+      // (On one line while it looks, so that nothing moves: planner.css.)
+      this.status.title = state === 'busy' ? this.status.textContent : '';
     };
     const around = this.around();
     const by = this.searchedBy(around, this.lastId);
@@ -1917,8 +1947,13 @@ export class ChainEditor {
   /** The search found nothing that can be flown: which pass is too low, and what to try. */
   private noneText(r: ChainMsg, job: ChainJob): string {
     const low = r.result.ok ? this.lowText(r.result) : '';
-    const { until } = job.search!;
-    return `No dates found where every flyby is high enough, leaving ${this.leaving(job)}${until === undefined ? '' : ` and arriving by ${this.view.date(until)}, the mission’s time limit`}. ${low ? `At the closest, the pass too low is ${low}.` : 'Some leg had no solution on any of them.'} The dates are left as they were. Try another pass of ${low ? `that ${this.view.noun} (a white dot on the Tisserand Graph)` : `a ${this.view.noun} on the way`}, another order, a wider search range, or the Routes tab.`;
+    return `No dates found where every flyby is high enough, leaving ${this.leaving(job)}${this.whyNone(r.result, job.search!.until)} The dates are left as they were. Try another pass of ${low ? `that ${this.view.noun} (a white dot on the Tisserand Graph)` : `a ${this.view.noun} on the way`}, another order, a wider search range, or the Routes tab.`;
+  }
+
+  /** The rest of that sentence, and what was wrong with the best there was. */
+  private whyNone(r: ChainResult, until = Infinity): string {
+    const low = r.ok ? this.lowText(r) : '';
+    return `${until < Infinity ? ` and arriving by ${this.view.date(until)}, the mission’s time limit` : ''}. ${low ? `At the closest, the pass too low is ${low}.` : 'Some leg had no solution on any of them.'}`;
   }
 
   private async useChain(): Promise<void> {

@@ -15,7 +15,7 @@
  * What is shown is rounded; the time behind it is only ever changed by a step, a typed text or a day picked.
  */
 import { openCalendar } from './calendar-popover';
-import { button, el, setText } from './dom';
+import { button, clockButton, el, setText } from './dom';
 import { PartField, type PartFieldOptions } from './part-field';
 import { PART_STEP, readTime, shownDate, showTime, stepPart, examples, toDate, type Precision, type ShownTime, type TimePart, type TimeView } from './time-parts';
 import { bothTimes, nextTimeMode, onTimeMode, otherTime, PREDICTED_UTC, predictedNote, setTimeMode, timeMode, TIME_MODE_LABEL } from './timefmt';
@@ -54,8 +54,7 @@ export class TimeField extends PartField<TimePart, ShownTime> {
   constructor(private readonly o: TimeFieldOptions) {
     super(o, { text: '', parts: [], clock: 'utc', predicted: false });
     if (o.met) {
-      this.clock = el('button', { className: 'ui-time-clock', type: 'button' });
-      this.clock.onclick = () => setTimeMode(nextTimeMode(timeMode()));
+      this.clock = clockButton('', () => setTimeMode(nextTimeMode(timeMode())), 'ui-time-clock');
     } else this.clock = el('span', { className: 'ui-time-clock' });
     this.calendar = button('', () => this.pickDay(), 'icon ui-time-cal', { title: 'Pick a day', innerHTML: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v3M10.5 2v3"/></svg>' });
     this.calendar.setAttribute('aria-label', `${o.name}: calendar`);

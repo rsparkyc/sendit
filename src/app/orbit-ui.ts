@@ -82,7 +82,7 @@ export function orbitAbout(src: OrbitSource, t: number, id: string, plane: 'equa
 export class OrbitPanel {
   readonly root: HTMLElement;
   private readonly titleEl = el('div', { className: 'orbit-title' });
-  private readonly pin = el('select', { className: 'orbit-body', title: 'Reference body of the orbit readout' });
+  private readonly pin = el('select', { className: 'ui-input', title: 'Reference body of the orbit readout' });
   private readonly grid = el('div', { className: 'orbit-grid' });
   private readonly note = note('hint', 'Osculating elements: the two-body orbit that matches the position and velocity at this instant. This is an N-body flight, so they drift as other bodies and the planet’s oblateness pull; the replay’s real next apsis is shown alongside when known.', 'orbit-note');
   /**

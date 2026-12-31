@@ -30,9 +30,10 @@ import { Editor } from './editor';
 import { bodyName, groundSpeedText, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel, MissionPanel, NodesPanel, ResultsPanel, StartPanel, type UiContext } from './editor-ui';
 import { EventLister, thinEvents, isApsis, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
 import { chooseApsides, type ApsisChoice, type ApsisWhy } from './apsides';
+import { followCrossing, type FlightCrossings } from './crossing-pick';
 import { crossingsJob, crossingsNear, type PlacedCrossings, type PlaneCrossing } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated, saveViewSettings } from './view-settings';
-import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
+import { bodyGlow, GLOW_QUICK, glowParts, keepParts, OrbitGlow, partsUntil, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
 import { ViewOptions } from './view-ui';
 import { Timeline } from './timeline';
 import { ClockBar, REWIND_HINT } from './clock-ui';
@@ -92,7 +93,7 @@ import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
 import { nearestSample, pathBlocks, type PathBlocks } from './path-pick';
 import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArcs, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
-import { isEven, LineSegments, sameVertices, sharedSamples, sharing, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
+import { isEven, LineSegments, sameEnd, sameVertices, sharedSamples, sharing, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -112,13 +113,15 @@ import { BodyShadows, explainShadow, LEAST_PX, oneMark, shadowName, uncrowded, t
 import { ProfileMap } from './profile-map';
 import { passTable } from './profile-ui';
 import { atPass, bodyName as passBody, EXPLAIN_SHIP, explainPass, livePairs, nowLabel, pairOf, passAround, passLate, passPairs, passShown, plannedLabel, shipAtPassLabel, shipLabel, shipOff } from './profile-view';
+import { noteLeft, takeLeft } from './left-address';
 import { loadSaved, tourFor, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
-import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
+import { pickCrossing, pickEvent, Store, WARP_RATES, type AppState, type ReplayView } from './store';
 import { ownSelects } from './select-list';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
 import { TimeKeys } from './time-keys';
 import { averageInterval, sliceMs } from './frame-interval';
+import { farMoons } from './far-moons';
 import { createFullscreenButton, maybeShowInstallHint, toggleFullscreen } from './fullscreen';
 import { calendarToTdb, formatCalendar, JULIAN_YEAR, parseCalendar, tdbToCalendar, utcMsToTdb } from './time';
 import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './trajectory';
@@ -175,6 +178,14 @@ const soi = new Map<string, number>();
 // ---------------------------------------------------------------------------
 // Initial state: shared link (#m=..&p=..) > saved work > sandbox. View params (#t=, frame=, ...) still apply.
 
+// A reload opens the address as it was before the page was left (left-address.ts).
+try {
+  const [nav] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+  const left = takeLeft(sessionStorage, location.hash, nav?.type);
+  if (left !== location.hash) history.replaceState(null, '', left);
+} catch {
+  // Storage blocked: the address as it is.
+}
 const params = new URLSearchParams(location.hash.slice(1));
 /** The whole view from a link's `v=` (view-hash.ts); it wins over the loose view params. Null without one or if malformed. */
 const urlView = decodeView(params.get('v'));
@@ -234,6 +245,7 @@ const store = new Store<AppState>({
   selectedNode: urlView?.node != null && urlView.node < ed0.plan.burns.length ? urlView.node : null,
   selectedSeparation: urlView?.sep != null && urlView.sep < (ed0.plan.separations?.length ?? 0) ? urlView.sep : null,
   selectedEvent: null,
+  selectedCrossing: null,
   replay: null,
   ahead: null,
   cut: null,
@@ -331,7 +343,7 @@ function labelPick(key: string): void {
     const c = crossings[Number(key.slice(3))];
     if (!c) return;
     const t = c.t;
-    store.set({ t, paused: true, loadingTarget: t });
+    store.set({ ...pickCrossing(c), t, paused: true, loadingTarget: t });
     showTapPop(t - store.get().plan.epoch, at.x, at.y, `${c.ascending ? 'Ascending' : 'Descending'} node: the orbit crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. A plane change is cheapest here.`, lockButtons(key));
     return;
   }
@@ -384,7 +396,7 @@ function labelPick(key: string): void {
     const i = Number(key.slice(3));
     const ev = bestEstimate(store.get())?.result.events[i];
     if (!ev) return; // of the flight before an edit: gone in a moment
-    store.set({ selectedEvent: i, t: ev.t, paused: true, loadingTarget: ev.t });
+    store.set({ ...pickEvent(i), t: ev.t, paused: true, loadingTarget: ev.t });
     const x = allListed.find((y) => y.index === i);
     // (A pass as high as planned has no ring of its own on the map: from here to when it was to be.)
     const plan = x && pairOf(pairsShown(), x.ev), look = button('Look at its planned time', null, '', { title: 'Move the time cursor to when this pass was planned: the planned ship is here then, and yours where it is at that moment' });
@@ -1302,17 +1314,33 @@ function saveNow(): void {
   save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile, st.tour);
   writeHash();
 }
-addEventListener('pagehide', saveNow);
+/** The address when the page last started being left: the one a reload opens, though the clock may write newer ones before `pagehide`. */
+let leftFrom: string | null = null;
+addEventListener('beforeunload', () => { leftFrom = location.hash; });
+addEventListener('pagehide', () => {
+  // (A link pasted into the address bar and not opened yet is where the page is going: no note.)
+  const at = location.hash, to = at === knownHash ? hashNow() : null;
+  saveNow();
+  try {
+    noteLeft(sessionStorage, to === null ? [] : [leftFrom ?? at, at], to ?? at);
+  } catch {
+    // Storage full or blocked: a reload opens the address last written before.
+  }
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
-/** Put the plan and the current view in the address bar (no history entry); nothing while the plan is invalid. */
-function writeHash(): void {
-  if (location.hash !== knownHash) return;
+/** The plan and the current view as a hash; null while the plan is invalid. */
+function hashNow(): string | null {
   const st = store.get();
   const h = planHash(st.missionId, flightRecord(st), st.nodeNames, st.aims, st.nodeGround, st.profile);
-  if (!h) return;
-  const full = `${h}&v=${viewParam()}`;
-  if (location.hash !== full) {
+  return h && `${h}&v=${viewParam()}`;
+}
+
+/** Put them in the address bar (no history entry). */
+function writeHash(): void {
+  if (location.hash !== knownHash) return;
+  const full = hashNow();
+  if (full && location.hash !== full) {
     history.replaceState(null, '', full);
     knownHash = location.hash;
   }
@@ -1367,6 +1395,7 @@ store.subscribe((s, p) => {
   else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims || s.profile !== p.profile || s.tour !== p.tour) saveSoon();
   if (s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
+  if (s.selectedCrossing !== p.selectedCrossing) viewDirty = true;
 });
 store.subscribe((s, p) => {
   // A burn fired, or seeds were discarded: keep that before anything else happens.
@@ -1429,8 +1458,7 @@ function showTapPop(t: number | null, x: number, y: number, text?: string, extra
   if (!extra.length) popKey = null;
   const kids: HTMLElement[] = [];
   const head = el('div', { className: 'tp-head' });
-  const close = el('button', { className: 'tp-close', type: 'button', textContent: '✕', ariaLabel: 'Dismiss' });
-  close.onclick = hideTapPop;
+  const close = button('✕', hideTapPop, 'icon', { ariaLabel: 'Dismiss' });
   const parts = t === null ? null : pointParts(t);
   head.append((parts && t !== null ? timeEl(t, 0, 'tp-time') : el('span', { className: 'tp-time', textContent: title })), close);
   kids.push(head);
@@ -1542,7 +1570,7 @@ function candidatesAt(x: number, y: number, touch: boolean, withBodies: boolean,
   if (withBodies) {
     const pr = { x: 0, y: 0 };
     for (let i = 0; i < n; i++) {
-      if (!scene.project(lastFramePos, 3 * i, camera.position, pr)) continue;
+      if (leftOut[i] || !scene.project(lastFramePos, 3 * i, camera.position, pr)) continue;
       const dist = Math.hypot(lastFramePos[3 * i] - camera.position[0], lastFramePos[3 * i + 1] - camera.position[1], lastFramePos[3 * i + 2] - camera.position[2]);
       const rad = scene.pixelRadius(BODIES[i].radius, dist);
       const d = Math.hypot(pr.x - px, pr.y - py);
@@ -1567,7 +1595,7 @@ function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void
     if (c.key.startsWith('node:') || c.key.startsWith('burn:')) store.set({ selectedNode: Number(c.key.split(':')[1]) });
     if (c.key.startsWith('sep:')) store.set({ selectedSeparation: Number(c.key.slice(4)), selectedNode: null });
     if (/^(node|burn|sep):/.test(c.key)) layout.openWindow('burn');
-    if (c.key.startsWith('ev:')) store.set({ selectedEvent: Number(c.key.slice(3)) });
+    if (c.key.startsWith('ev:') || c.key.startsWith('pn:')) store.set(pickOf(c.key));
     if (t !== null) focusCraftAt(t);
   } else if (c.kind === 'site') {
     // Lagrange points are not a camera focus (yet): a double tap explains them, as a single tap does.
@@ -1585,6 +1613,11 @@ function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void
 }
 let lastFocusPick: PickCandidate | null = null;
 
+/** What selects the event or the node crossing of a marker's key. */
+function pickOf(key: string): Partial<AppState> {
+  const i = Number(key.slice(3)), c = key.startsWith('pn:') ? crossings[i] : undefined;
+  return key.startsWith('ev:') ? pickEvent(i) : c ? pickCrossing(c) : {};
+}
 /** Absolute time of a node, burn-end, event or AN / DN marker. */
 function markerTime(key: string): number | null {
   if (key.startsWith('pn:')) return crossings[Number(key.slice(3))]?.t ?? null;
@@ -1680,6 +1713,8 @@ function selectPoint(tm: number, x: number, y: number): void {
 const lastFramePos = new Float64Array(3 * n);
 /** Label items of the last rendered frame (canvas px), for hit tests; launch sites in frame coordinates. */
 let lastItems: LabelItem[] = [];
+/** The moons without a name or a dot in the last frame, one with their planet from there (far-moons.ts). */
+let leftOut: readonly boolean[] = [];
 /** This frame's label layout (clusters: a tap on a cluster expands it). */
 let lastLayout: Placed[] = [];
 const siteFrame = new Map<string, Float64Array>();
@@ -2151,7 +2186,7 @@ window.addEventListener('keydown', (e) => {
     case 'help': hud.showKeys(); return;
     case 'lockLabel': {
       const row = (e.target as HTMLElement).closest?.<HTMLElement>('[data-marker]')?.dataset.marker;
-      const key = row ?? popKey ?? (s.selectedEvent !== null ? `ev:${s.selectedEvent}` : null);
+      const key = row ?? popKey ?? (s.selectedEvent !== null ? `ev:${s.selectedEvent}` : s.selectedCrossing && crossings.includes(s.selectedCrossing) ? `pn:${crossings.indexOf(s.selectedCrossing)}` : null);
       if (key) toggleLock(key);
       return;
     }
@@ -2159,9 +2194,9 @@ window.addEventListener('keydown', (e) => {
     case 'fullscreen': if (fullscreenBtn) { e.preventDefault(); void toggleFullscreen(); } return;
     case 'clearSelection':
       // One thing at a time: with nothing selected or popped up on the map, Escape closes the planner.
-      if (tapPop.hidden && i === null && s.selectedSeparation === null && s.selectedEvent === null) planner.close();
+      if (tapPop.hidden && i === null && s.selectedSeparation === null && s.selectedEvent === null && s.selectedCrossing === null) planner.close();
       hideTapPop();
-      store.set({ selectedNode: null, selectedSeparation: null, selectedEvent: null });
+      store.set({ selectedNode: null, selectedSeparation: null, selectedEvent: null, selectedCrossing: null });
       return;
     case 'togglePlay': e.preventDefault(); togglePlay(); return;
     case 'lookAtNow': e.preventDefault(); lookAt(nowT(s)); return;
@@ -2401,15 +2436,16 @@ function glowPeriod(i: number, c: number | null): number {
 const GLOW_ORBIT_SAMPLES = 600;
 /**
  * The glow of the trajectory as drawn, from the craft's osculating period about its dominant body along it. `before`: the glow of the line
- * drawn before, whose first `same` vertices these are too: they keep theirs, and only the rest is looked at.
+ * drawn before, whose first `same` and last `rest` vertices these are too: they keep theirs, and only what is between is looked at.
  */
-function craftGlow(path: FramePath, before?: { glow: LineGlow; same: number } | null): LineGlow | null {
+function craftGlow(path: FramePath, before?: { glow: LineGlow; same: number; rest: number } | null): LineGlow | null {
   const r = bestEstimate(store.get());
   const times = path.times;
   const end = drawn.faintRest ? Infinity : drawn.t;
-  const last = Math.min(times.length - 1, vertexAt(times, end) + 1);
+  const rest = before && craftParts ? before.rest : 0, restAt = times.length - rest;
+  const last = Math.min(times.length - 1, vertexAt(times, end) + 1, restAt);
   if (!r || last < 1) return null;
-  const first = before && craftParts ? Math.min(before.same, last) - 1 : 0;
+  const first = before && craftParts ? Math.max(0, Math.min(before.same, last) - 1) : 0;
   const at = new Set<number>();
   const looks = first > 0 ? GLOW_ORBIT_SAMPLES / 5 : GLOW_ORBIT_SAMPLES;
   for (let k = 0; k <= looks; k++) at.add(first + Math.round((k * (last - first)) / looks));
@@ -2423,13 +2459,15 @@ function craftGlow(path: FramePath, before?: { glow: LineGlow; same: number } | 
   const ts = [...at].sort((a, b) => a - b).map((v) => times[v]);
   const orbits = ts.map(orbitAt);
   const parts = glowParts({ t: ts, period: orbits.map((x) => x.period), body: orbits.map((x) => x.body) }, end);
-  if (first > 0) {
-    const t = times[first];
-    craftParts = [...craftParts!.filter((p) => p.t0 < t).map((p) => (p.t1 > t ? { ...p, t1: t } : p)), ...parts];
-    return trajectoryGlow(times, craftParts, before!.glow.data.subarray(0, 3 * first));
-  }
-  craftParts = parts;
-  return trajectoryGlow(times, craftParts);
+  const t = times[first], had = before?.glow.data;
+  const head = first > 0 ? partsUntil(craftParts!, t) : [];
+  craftParts = [...head, ...parts, ...(rest ? keepParts(craftParts!, times[restAt]) : [])];
+  return trajectoryGlow(times, craftParts, first > 0 ? had!.subarray(0, 3 * first) : undefined, rest ? had!.subarray(had!.length - 3 * rest) : undefined);
+}
+/** Whether the last `rest` vertices can keep the glow they had: they start past a gap, where it may skip, and had it as far as the line is drawn now. */
+function keepsGlow(path: FramePath, rest: number): boolean {
+  const z = path.times.length - 1, end = drawn.faintRest ? Infinity : drawn.t;
+  return !!craftParts?.length && !!path.gaps?.includes(z - rest) && craftParts[craftParts.length - 1].t1 >= Math.min(end, path.times[z]);
 }
 
 /** Vertex where the drawn line's blue starts: the ignition of the first burn ahead (the last vertex when none is). */
@@ -2650,15 +2688,20 @@ function drawTrajectory(frame: FrameSpec, path: FramePath & Partial<SmoothPath>,
     legBright.clear();
   }
   const was = lineShown;
-  // The vertices that are the last line's too (before a dragged burn, say) are left as they are.
-  const head = again || !was || was.frame !== frame || was.coverage !== trajectoryCoverage || !path.from ? 0 : sharedSamples(was.path.from.tr, path.from.tr).head;
-  let same = head > 0 ? sameVertices(was!.path, path as SmoothPath, head) : 0;
+  // The vertices that are the last line's too (before a dragged burn, say, and at the end what is not flown anew yet) are left as they are.
+  const like = !again && was && was.frame === frame && was.coverage === trajectoryCoverage && path.from ? was.path : null;
+  const head = like ? sharedSamples(like.from.tr, path.from!.tr).head : 0;
+  let same = head > 0 ? sameVertices(like!, path as SmoothPath, head) : 0;
+  let rest = like ? sameEnd(like, path, same) : 0;
+  // (The same line again, whole.)
+  if (like && same + rest === path.times.length && like.times.length === path.times.length) [same, rest] = [same + rest, 0];
   trajectoryPathCache = path;
   if (!again) updateDrawn();
-  if (glowOn !== !!was?.glow) same = 0;
-  const glow = !glowOn ? null : again && craftParts ? trajectoryGlow(path.times, craftParts) : craftGlow(path, same > 1 ? { glow: was!.glow!, same } : null);
-  if (glowOn && !glow) same = 0;
-  lineSegments.begin(again, same - 1);
+  if (glowOn !== !!was?.glow) same = rest = 0;
+  if (glowOn && !keepsGlow(path, rest)) rest = 0;
+  const glow = !glowOn ? null : again && craftParts ? trajectoryGlow(path.times, craftParts) : craftGlow(path, same > 1 || rest ? { glow: was!.glow!, same, rest } : null);
+  if (glowOn && !glow) same = rest = 0;
+  lineSegments.begin(again, same - 1, rest);
   lineShown = path.from ? { path: path as SmoothPath, frame, coverage: trajectoryCoverage, glow } : null;
   orbitGlow.set(n, glow);
   // Green and purple up to the first burn ahead (split at the cursor each frame); blue from its ignition on.
@@ -3061,6 +3104,7 @@ function computeCrossings(deadline: number): void {
     crossingTarget = aim && aim.target.key;
     crossingGaps = gaps;
     locksDirty = true;
+    keepCrossing(r, `${BODIES[center].id} ${usePlane}`);
     nodeSummaryCenter = BODIES[center].name;
     listCrossings();
     targetKnown();
@@ -3069,6 +3113,17 @@ function computeCrossings(deadline: number): void {
   stepCrossings(deadline);
   // The ones before are of another plane, or placed in another frame: not to be left up.
   if (crossingWork && (crossingFrame !== frame || crossingLabel !== label)) clearCrossings();
+}
+/** The crossings the selected one was last found among. */
+let crossingsSeen: FlightCrossings | null = null;
+/** New crossings have come: find the selected one among them, or let go of it when the flight has it no more (not while a drag or missing ephemeris may bring it back). */
+function keepCrossing(r: ReplayView, plane: string): void {
+  const now: FlightCrossings = { list: crossings, epoch: r.plan.epoch, burns: burnSpans(r), plane };
+  const c = store.get().selectedCrossing;
+  const at = c && crossingsSeen ? followCrossing(c, crossingsSeen, now, freshTo(r)) : 'none';
+  if (c && typeof at === 'string' && crossingsSeen?.plane === plane && (r.preview !== null || crossingGaps.any)) return;
+  crossingsSeen = now;
+  if (c) store.set({ selectedCrossing: typeof at === 'string' ? null : at });
 }
 let nodeSummaryCenter = '';
 /** The crossings numbers are read from: none of the flight before an edit. */
@@ -3312,7 +3367,7 @@ const lockLabels = new LockLabels(overlay, canvas, {
     const l = locks.find((x) => x.id === id);
     if (!l || !l.key) return;
     const t = store.get().plan.epoch + l.lock.t;
-    store.set({ t, paused: true, loadingTarget: t, ...(l.key.startsWith('ev:') ? { selectedEvent: Number(l.key.slice(3)) } : {}) });
+    store.set({ t, paused: true, loadingTarget: t, ...pickOf(l.key) });
     showTapPop(null, l.lock.x + 40, l.lock.y, l.title, lockButtons(l.key));
   },
   unlock: (id) => setLocks(locks.filter((x) => x.id !== id)),
@@ -3365,7 +3420,7 @@ function lockPoints(r: NonNullable<AppState['replay']>): { points: MapPoint[]; b
     kind: c.ascending ? 'asc' : 'desc', body: '', t: c.t - e, key: `pn:${k}`, text: `${c.ascending ? 'AN' : 'DN'} ${c.inclinationDeg.toFixed(2)}°`,
     title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination.`, color: MAP.planeNode,
   }));
-  return { points: points.sort((a, b) => a.t - b.t), burns: r.plan.burns.map((b) => ({ start: b.start, end: b.start + b.duration })) };
+  return { points: points.sort((a, b) => a.t - b.t), burns: burnSpans(r) };
 }
 const NO_POINT: Record<Lock['kind'], string> = { periapsis: 'Periapsis', apoapsis: 'Apoapsis', closest: 'Closest approach', asc: 'AN', desc: 'DN', impact: 'Impact', 'atmosphere-entry': 'Atmosphere entry', 'atmosphere-exit': 'Atmosphere exit', enter: 'Enters SOI', exit: 'Leaves SOI' };
 
@@ -3375,6 +3430,10 @@ function lockChange(l: LockRun, r: ReplayView): void {
   if (on && takesGrab(r)) grab!.locks.set(l.id, l.height!);
   l.text = `${on ? withChange(l.bare, l.height!, grab!.locks.get(l.id)) : l.bare}${l.which}`;
 }
+
+/** Up to where the flight shown is the edited one, mission time: a preview that has flown the whole flight is current to its end. */
+const freshTo = (r: ReplayView): number => (r.preview === null || dragPreview.reached === Infinity ? Infinity : r.preview);
+const burnSpans = (r: ReplayView): Span[] => r.plan.burns.map((b) => ({ start: b.start, end: b.start + b.duration }));
 
 /** Find each lock's point on the flight now shown. */
 function resolveLocks(frame: FrameSpec): void {
@@ -3393,8 +3452,7 @@ function resolveLocks(frame: FrameSpec): void {
   const seen = lockSeen;
   if (seen && seen.burns.length !== now.burns.length) for (const l of locks) l.lock = afterEdit(l.lock, seen.points, seen.burns, now.burns);
   lockSeen = now;
-  // A preview that has flown the whole flight is current to its end.
-  const fresh = r.preview === null || dragPreview.reached === Infinity ? Infinity : r.preview;
+  const fresh = freshTo(r);
   const place = placer(frame);
   for (const l of locks) {
     const f = follow(l.lock, now.points, now.burns, fresh);
@@ -4106,15 +4164,15 @@ function tick(now: number): void {
     const discs: { x: number; y: number; r: number }[] = [];
     const aimed = viewSettings.target ? bodyIndex(viewSettings.target) : -1;
     targetMark.update(null);
+    const away = (i: number): number => Math.hypot(framePos[3 * i] - camera.position[0], framePos[3 * i + 1] - camera.position[1], framePos[3 * i + 2] - camera.position[2]);
+    leftOut = farMoons({ parents: PARENTS, orbitPx: (i) => scene.pixelRadius(meta[i].orbit, away(PARENTS[i])), keep: [s.focus, aimed, frameCenter(frame)] });
     for (let i = 0; i < n; i++) {
+      if (leftOut[i]) continue;
       const on = scene.project(framePos, 3 * i, camera.position, proj);
-      const d = Math.hypot(framePos[3 * i] - camera.position[0], framePos[3 * i + 1] - camera.position[1], framePos[3 * i + 2] - camera.position[2]);
+      const d = away(i);
       const px = scene.pixelRadius(BODIES[i].radius, d);
       if (on && px > 4) discs.push({ x: proj.x, y: proj.y, r: px });
       if (on && i === aimed) targetMark.update({ x: proj.x, y: proj.y, r: px, behind: behindBody(framePos, 3 * i, i) });
-      // A moon without ordinary orbits (virtualReach) makes way for its planet where its whole orbit is a few pixels across.
-      const about = meta[i].parent;
-      if (about >= 0 && i !== s.focus && i !== aimed && virtualReach(i) === 0 && scene.pixelRadius(Math.hypot(...[0, 1, 2].map((k) => framePos[3 * i + k] - framePos[3 * about + k])), d) < 12) continue;
       items.push({ key: String(i), text: BODIES[i].name, color: meta[i].color, title: i === aimed ? 'The target. Click to focus, right-click to clear it.' : 'Click to focus, right-click to set it as the target.', priority: (i === s.focus ? 1000 : i === aimed ? 900 : 0) + Math.log10(BODIES[i].gm), x: proj.x, y: proj.y, marker: px < 3, offset: px < 3 ? (i === aimed ? 7 : 0) : px, onScreen: on, ...(i === sunBody && scene.sunFx.state.flare > 0.3 ? { className: 'star' } : {}) });
     }
     // A ship at the drop-off says so itself: the two marks would be one, and the ship the one hidden.
@@ -4177,7 +4235,8 @@ if (burnGone) cutCrossings();
     }
     // Ascending / descending nodes: the ones around the cursor (all of them when few).
     if (viewSettings.showNodes && crossings.length) {
-      const near = crossingsNear(crossings, t);
+      const near = crossingsNear(crossings, t), sel = store.get().selectedCrossing, picked = sel ? crossings.indexOf(sel) : -1;
+      if (picked >= 0 && !near.includes(picked)) near.push(picked);
       let nextA = -1, nextD = -1;
       for (let k = 0; k < crossings.length; k++) {
         if (crossings[k].t < t) continue;
@@ -4192,7 +4251,7 @@ if (burnGone) cutCrossings();
         const on = scene.project(p, 0, camera.position, proj);
         const next = k === nextA || k === nextD;
         const text = `${c.ascending ? 'AN' : 'DN'} ${c.inclinationDeg.toFixed(2)}°${next ? ` · in ${fmtIn(c.t - t)}` : ''}`;
-        items.push({ key: `pn:${k}`, text, color: MAP.planeNode, priority: next ? 600 : 300, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: `marker pnode ${c.ascending ? 'asc' : 'desc'}${old(c.t) ? ' old' : ''}`, title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. Tap to move the time cursor here.`, occluded: on && behindBody(p, 0), t: c.t });
+        items.push({ key: `pn:${k}`, text, color: MAP.planeNode, priority: k === picked ? 800 : next ? 600 : 300, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: `marker pnode ${c.ascending ? 'asc' : 'desc'}${k === picked ? ' selected' : ''}${old(c.t) ? ' old' : ''}`, title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. Tap to move the time cursor here.`, occluded: on && behindBody(p, 0), t: c.t });
       }
     }
     // Launch sites on Earth: in Earth's surface frame, or when Earth is large on screen.

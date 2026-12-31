@@ -527,7 +527,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Sharing** (`share.ts`): `#m=<mission>&p=<plan>` with the plan encoder; the working
   plan is also kept in local storage. Both carry the flight's clock and the seeds of the burns flown, so a reload or
   a link in mid-flight is the same flight, with no new draw (the save is written at each ignition and rewind, while
-  playing, and when the page is hidden). The replay digest is shown under the flight panel
+  playing, and when the page is hidden; the address cannot be written that late, so
+  `left-address.ts` keeps what it should be for a reload). The replay digest is shown under the flight panel
   once every burn flown is known.
 - Panels: `editor-ui.ts` (plain DOM, built once and updated in place from the store;
   helpers in `dom.ts`), events filtering in `events-view.ts`, editing actions in `editor.ts`.
@@ -725,6 +726,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     - Drag with ⌘ (Ctrl on other platforms) or Shift held, or with the wheel pressed: move along.
     - "Zoom out" goes one step back (a box, a move, or the wheel however often it turned), "Reset zoom" to where the plot began. They
       show in the plot's corner when there is something to go back to.
+    - All of this but the dot is `PlotAxes`, which the map of orbits has too (below).
   - *Zooming the porkchop:* the picture there is moves at once, at its own dates; the
     range on screen is computed again as the wheel turns, or once it rests (150 ms) if planet positions have to load. Zooming
     stays between liftoff (or the clock, once the flight has begun) and the mission's time limit, 1950 to 2100, 4 days to 6 years
@@ -763,19 +765,29 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - The tab opens with Earth, Venus, Earth on the first dates after the mission's start on which that can be flown
     (`opening-chain.ts`: five launch windows that come back every 8 years less 2.4 days; looked at over 1950 to 2100, every one can be flown).
   - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and Tisserand Graph.
-    "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls,
+    "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls (in a narrow window those are right under them),
     and it scrolls away with the rest of the tab, which is under it: the stops, the plots and the results.
   - The Tisserand Graph tab, over the pinned map (`PassMap` in `pass-map.ts`, math in `src/planning/tisserand.ts`)
     puts a map of orbits in its place: closest to the Sun across, farthest up. Every planet from Mercury to Pluto has its
     lines there, in its color: all orbits on one line meet that planet at the same v∞, the number on it. The planets of the chain, and those the pass can
     reach, are clear, the others faint. The axes go by orbital speed (−1/√r), so that the inner planets get two thirds of the map and Pluto is still on it,
-    and they never change. "Enlarge" makes the map as large as the tab, with twice as many lines; the results and the plots are then a scroll down.
+    and are the same for every chain. "Enlarge" makes the map as large as the tab, with twice as many lines; the results and the plots are then a scroll down.
     The legs are points, from their real solutions. The thick line is every orbit the flyby looked at can leave on, as a pass keeps v∞: from the
     planet's real position and velocity then, so a leg flown and a return are exactly on it (`test/planning-tisserand.test.ts`); as far as one
     pass at the lowest safe altitude turns, and thin beyond. White dots are returns to that planet; a click adds the pass and its resonant leg.
     Diamonds are the other planets the line reaches, in the chain or not, each at the orbit that meets it slowest; pointing at one
     says the v∞ there and whether one pass is enough, and a click makes it the next stop. A leg's number says which leg it is; a click chooses its orbit. Leaving the first
     stop, the line is the launch's: every direction, no returns, and no flyby needed. Each of these looks for dates at once, and is one Undo step with them.
+  - **"Explore"**, beside the choice of the pass to look at, is for trying things out on that map with no destination, no dates and no search (`Explorer` in `explore-map.ts`, math in `src/planning/explore.ts`).
+    It begins with a planet alone. A click on any orbit that meets it leaves on that orbit; diamonds are the slowest way to each other planet. From then on the map is about the planet just
+    reached, at the v∞ it is met with: white dots return, diamonds go on, and so does any place on the thick line (when the orbit meets several planets, the row under the map asks which).
+    - The steps stay on the map as numbered points and under it as a row of planets; a click on either goes back there, and "Step back" takes back the last change, that one too. Under the map: v∞ and time so far, and the launch's v∞ and C3.
+    - Zoomed in, the view stays after a step when all that can come next is in it; otherwise each axis moves, or shows more, no farther than that takes (`fitView`). So it does when exploring begins or ends.
+    - Planets are on circles in one plane, so a step takes no time and the next line begins exactly where the last one ended. A pass turns no more than its lowest safe altitude allows.
+    - A planet not passed yet may be wherever it is needed. One passed before moves on at its own rate, so its diamonds are the orbits on which it is there; with none in reach of one pass its diamond is hollow and says how far off it is, and can be taken anyway.
+      An orbit crosses a circle twice, so all ways to fly the steps that meet the planets are kept (`Way`), and the time shown is that of the shortest: it can change with a later step.
+    - The chain, its dates and the plan are not touched; "Explore" again shows the chain, and what was explored is kept until the page is left. "Find dates" looks for dates for the steps as the Routes tab does for a route
+      (same workers), and only when there are some makes them the chain: one Undo step. With none it says why and all stays.
   - Any other point of that map is an orbit too, best where the lines of two planets cross. Pointing says its period, the v∞ at each planet it meets, and whether
     the pass looked at gives it. A click chooses it, and the row below lists the legs it can be (`leg-choice.ts`): between two stops that are neighbors already, or with
     one or two new stops. "Plan this leg" puts that in the chain and searches for the dates whose real leg comes closest to those two v∞.
@@ -786,7 +798,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     a flyby: for a plan whose flight arrives there ("Capture with its moons…"), or after a chain (the last stop's "moons" choice). Nothing in it names a planet: the moons, axes, goals and colors come from
     the body list, and `moon-view-made-up.test.ts` runs them about a made-up giant. All the useful moons' lines are on one map of orbits; each dot is the orbit after a stop.
     - That map and the Tisserand Graph are one control (`OrbitMap` in `pass-map.ts`, drawn by `pass-map-view.ts`), so pointing, the keys, "Enlarge" (over the picture, at the right), the waiting state
-      and the text under it are the same in both. Each host (`PassMap`, `MoonMap`) gives it points, lines and a goal (`MapLayers`), the words, and what a click does. `/controls.html` shows it with fixed data.
+      and the text under it are the same in both. So is the room it has in the tab (`map-room.ts`): enlarged, it scrolls away with the goal, the list, the stops and the results, which are under it. The progress bar is in the footer, in room that is always there, so that nothing changes its size or place as it comes and goes.
+    - It zooms and moves by the porkchops' own gestures (`PlotAxes` in `porkchop-plot.ts`), in the space of its axes (−1/√r), so what is under the pointer stays there; from the whole map to 40 times closer.
+      Its "Zoom out" and "Reset zoom" are signs (− and ↺) in the row over it, beside "Enlarge": over the picture they would cover marks. Their room is kept, so nothing moves as they come.
+      A plain wheel scrolls the tab. Zoomed in, a body's lines come in finer steps of v∞, into which the usual ones go (`levelsIn`: as many as the map's height has room for, only those in view), the axes have marks in even steps
+      (`ticksFor`), and a body's name is on one of its lines when the place it has on the whole map is out of view. What the arrow keys go to is brought into view. The view stays while dates change and between the two sizes; another system begins with the whole map. Each host (`PassMap`, `MoonMap`) gives it points, lines and a goal (`MapLayers`), the words, and what a click does. `/controls.html` shows it with fixed data.
     - "Find a tour" searches; "Build by hand" shows every pass that can come next, as dots on the map (larger: less still to spend; hollow: a dead end) and in a list, with a picture of the pass under the map.
       A stop can be chosen again, taken out, or given a date or lowest altitude, and "Find the rest" goes on from the passes picked. What is still to spend does not know the time left, so that is shown beside it.
     - Costs are burns, as a range: what flying a tour has taken, against what the search has (`likely` in `moon-types.ts`). After flying, what it took is shown with what was searched for.
@@ -890,6 +906,12 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the same frame as the plots, so they follow a drag. Their scales go in steps (`steadyExtent`), so a planet keeps its
     size while its pass moves; a very distant pass is off the picture and says so. While planet positions load they
     show the earlier dates dimmed.
+  - A close-up is in the pass's own plane (the one of v∞ in and out), to scale, turned so that the planet's motion about the
+    Sun (or whatever the chain goes around) is up, and seen from the side that has the Sun on the left (`passFrame`). So passes
+    can be compared: a closest approach in the upper half is ahead of the planet and takes speed off, one in the lower half is
+    behind it and adds some, which for a pass without a burn is the sign of *Speed vs Sun*. The dashed line is the planet's
+    orbit. Its motion is mostly not in that plane: the arrow is as long as the part that is, and the angle is under
+    *Numbers*. A motion straight through the picture has no arrow, and north is up. A tour of moons uses the same pictures.
   - Cost is always burns: the departure, each flyby's burn at periapsis, and the arrival (`totalDv`). The table's Total, the
     footer's *Whole chain*, the plots, the search and the budget are all that one sum.
   - A flyby has two numbers, under the same names in the burns table and the close-up: its *periapsis burn*
@@ -1063,6 +1085,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   pixels (more on touch) collapse into one cluster ("Burn 1 +2") that fans out on a tap; items far in
   time from the cursor fade; markers behind a body are drawn faded, without a name (the selected item and failures keep
   theirs), and are not tappable. A marker whose name is hidden is still tappable (the map picks within 28 px on touch).
+  A moon whose orbit is under 28 px in radius on the screen is left out (`far-moons.ts`): no name, no dot, and a click there gets its
+  planet. The focus, the target and the center of the frame always stay.
 - **Which apsides are marked** (`apsides.ts`, #234): always the next apoapsis and periapsis after the time cursor (with the cursor inside a
   burn, the first ones after that burn), the first ones after each burn still to be flown and after the selected burn, and the
   selected and locked ones; of the body whose sphere the craft is in. The others are all marked while the flight lists up to 40

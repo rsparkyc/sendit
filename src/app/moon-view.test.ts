@@ -63,8 +63,8 @@ describe('the map', () => {
       expect(svg.match(/pl-planet-line/g)!.length, c).toBeGreaterThan(0);
     }
   });
-  it('leaves the map about the Sun as it was', () => {
-    expect(mapFrame(400, 300).l).toBe(40);
+  it('leaves the map about the Sun room for the four figures its marks have zoomed in', () => {
+    expect(mapFrame(400, 300).l).toBe(47);
   });
   it('puts a pass’s line through the orbit the ship comes on', () => {
     const view = systemView('jupiter');

@@ -29,7 +29,7 @@ export const PAGE = 'src/controls/page.ts';
 const EXTEND = 'If none fits, extend the shared one, and show what is new in src/controls/page.ts.';
 /** What to use instead, and where it is. */
 export const INSTEAD: Record<Kind, string> = {
-  button: 'button(text, onClick, cls) in src/app/dom.ts; a few choices side by side: a .ui-seg, as StepChoice in src/app/tuner.ts',
+  button: 'button(text, onClick, cls) in src/app/dom.ts (buttonHtml in a string); entryButton() for an entry of a list, clockButton() for a clock; a few choices side by side: a .ui-seg, as StepChoice in src/app/tuner.ts',
   checkbox: 'checkbox({ … }) and checkRow(box, text) in src/app/dom.ts',
   slider: 'slider() in src/app/dom.ts, with sliderRow() where its value stands beside it; NumberField in src/app/number-field.ts where the exact number matters',
   number: 'new NumberField({ … }) in src/app/number-field.ts (compact: true for its box alone)',
@@ -157,7 +157,7 @@ export function scanTs(file: string, code: string): { found: Finding[]; classes:
           if (!CONTROLS.includes(tag)) for (const r of texts(prop(props, 'role'))) if (CONTROL_ROLES.has(r)) add('role', `${callee}('${tag}', { role: '${r}' })`, n.start);
         }
       }
-      if (callee === 'button') classes.push(...words(args[2]));
+      if (['button', 'entryButton', 'clockButton'].includes(callee)) classes.push(...words(args[2]));
       if (callee === 'checkbox') classes.push(...words(prop(args[0], 'className')));
       if (callee === 'setAttribute' && nameOf(args[0]) === 'role') for (const r of texts(args[1])) if (CONTROL_ROLES.has(r)) add('role', `setAttribute('role', '${r}')`, n.start);
       if (callee === 'getContext') add('drawing', 'getContext(…): drawing on a canvas', n.start);
@@ -184,7 +184,7 @@ export function scanTs(file: string, code: string): { found: Finding[]; classes:
 /** Says where a control is and how what is in it is laid out, not how it looks. */
 const PLACE = /^(--[\w-]+|(min-|max-)?(width|inline-size)|margin(-[\w-]+)?|flex(-[\w-]+)?|grid(-[\w-]+)?|order|(align|justify|place)-self|position|inset(-[\w-]+)?|top|right|bottom|left|z-index|display|visibility|float|transition(-[\w-]+)?|pointer-events|touch-action|white-space|gap|(align|justify)-(items|content)|box-sizing)$/;
 const CONTROL_TAG = /^(button|input|select|textarea|summary|details)$/;
-const SHARED_CLASS = /^(btn|ui-(btn|input|seg|fold|check|step|list|time|number|duration|unit|pop|cal|fact)(-[\w-]+)?)$/;
+const SHARED_CLASS = /^(btn|ui-(btn|entry|clock|input|seg|fold|check|step|list|time|number|duration|unit|pop|cal|fact)(-[\w-]+)?)$/;
 /** Said of a control, not the name of one: `primary`, `bad`. */
 const STATES = new Set(['primary', 'small', 'icon', 'quiet', 'bad', 'active', 'selected', 'on', 'panel', 'dead', 'head', 'inc', 'dec', 'tab']);
 

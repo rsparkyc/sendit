@@ -167,9 +167,32 @@ export function setSummary(panel: HTMLElement, text: string): void {
   setText(summaryOf(panel), text);
 }
 
-/** The one button (window.css `ui-btn`); `cls`: `primary`, `small`, `icon`; `props`: its title, aria-label and so on. */
+/** The one button (window.css `ui-btn`); `cls`: `primary`, `small` (and with it `tight`, in a narrow row), `icon`, and with it `grip` for what something is dragged by; `props`: its title, aria-label and so on. */
 export function button(text: string, onClick: ((e: MouseEvent) => void) | null, cls = '', props: Partial<Omit<HTMLButtonElement, 'dataset'>> = {}): HTMLButtonElement {
   const b = el('button', { className: `ui-btn ${cls}`.trim(), textContent: text, type: 'button', ...props });
+  b.onclick = onClick;
+  return b;
+}
+
+/** The same as HTML, for a panel that writes itself anew: `attrs` is more attributes, HTML already. */
+export const buttonHtml = (text: string, cls = '', attrs = ''): string => `<button type="button" class="${`ui-btn ${cls}`.trim()}"${attrs && ` ${attrs}`}>${esc(text)}</button>`;
+
+type ButtonProps = Partial<Omit<HTMLButtonElement, 'dataset'>> & { dataset?: Record<string, string> };
+
+/**
+ * The one entry of a list that is pressed (window.css `ui-entry`): to pick it (`aria-pressed`, or the role `radio` and `aria-checked`),
+ * or to open what is under it (`aria-expanded`). It has its list's font, and the list's CSS places its columns. `cls`: `box` for an
+ * option that stands by itself, its name in a <b> and what is said of it in spans.
+ */
+export function entryButton(content: (Node | string)[], onClick: ((e: MouseEvent) => void) | null, cls = '', props: ButtonProps = {}): HTMLButtonElement {
+  const b = el('button', { className: `ui-entry ${cls}`.trim(), type: 'button', ...props }, ...content);
+  b.onclick = onClick;
+  return b;
+}
+
+/** The one clock that is pressed to be read another way (window.css `ui-clock`), in the font and color of where it stands. For a time in a text or a table: `timeEl` (time-el.ts). */
+export function clockButton(text: string, onClick: ((e: MouseEvent) => void) | null, cls = '', props: ButtonProps = {}): HTMLButtonElement {
+  const b = el('button', { className: `ui-clock ${cls}`.trim(), textContent: text, type: 'button', ...props });
   b.onclick = onClick;
   return b;
 }

@@ -100,15 +100,16 @@ describe('the check itself', () => {
 
   it('sees a stylesheet say how a control looks, and lets it place one', () => {
     const own = new Set(['my-go']);
-    for (const css of ['.x button { color: red; }', '.x > .ui-btn:hover { background: #333; }', 'select { border: 0 }', ':is(.a, .ui-input) { width: 3em; padding: 1px; }', '.x > summary::before { content: "+"; }', '@media (max-width: 9px) { .btn { font-size: 9px; } }', '.my-go { border-radius: 9px; }', '[role="tab"] { color: red }', 'input[type="range"] { accent-color: red }']) expect(scanCss('src/app/x.css', css, own).length, css).toBe(1);
+    for (const css of ['.x button { color: red; }', '.x > .ui-btn:hover { background: #333; }', '.x > .ui-entry { padding: 9px; }', '.ui-clock { color: red }', 'select { border: 0 }', ':is(.a, .ui-input) { width: 3em; padding: 1px; }', '.x > summary::before { content: "+"; }', '@media (max-width: 9px) { .btn { font-size: 9px; } }', '.my-go { border-radius: 9px; }', '[role="tab"] { color: red }', 'input[type="range"] { accent-color: red }']) expect(scanCss('src/app/x.css', css, own).length, css).toBe(1);
     for (const css of ['.x .ui-btn { margin-left: auto; width: 100%; flex: 1; }', '.x button + span { color: red; }', '.x:has(button) { color: red; }', '.x:not(.ui-btn) { color: red; }', '/* button { color: red } */', '.button-row { color: red }', '.x { user-select: none; color: red }', 'button b { color: red }']) expect(scanCss('src/app/x.css', css, own), css).toEqual([]);
     expect(scanTs('src/app/x.ts', "button('Go', go, 'small my-go')").classes).toContain('my-go');
+    for (const make of ["entryButton([], go, 'my-go')", "clockButton('', go, 'my-go')"]) expect(scanTs('src/app/x.ts', make).classes, make).toEqual(['my-go']);
   });
 
   it('reads pages too, and says where', () => {
     expect(scanHtml('x.html', '<style>\n.a { color: red }\nbutton { color: red }\n</style>\n<!-- <button> -->\n<button>Go</button>').map((f) => `${f.line} ${f.kind}`)).toEqual(['3 look', '6 button']);
     const [f] = scanTs('src/app/x.ts', "// ⠿ ▸ 🚀\nconst a = '✕';\nel('button');").found;
-    expect(explain(f)).toBe("src/app/x.ts:3: el('button')\n    Use instead: button(text, onClick, cls) in src/app/dom.ts; a few choices side by side: a .ui-seg, as StepChoice in src/app/tuner.ts.");
+    expect(explain(f)).toBe("src/app/x.ts:3: el('button')\n    Use instead: button(text, onClick, cls) in src/app/dom.ts (buttonHtml in a string); entryButton() for an entry of a list, clockButton() for a clock; a few choices side by side: a .ui-seg, as StepChoice in src/app/tuner.ts.");
   });
 
   const some = (n: number): Records => ({ sharedModules: { 'src/app/dom.ts': '' }, chartModules: { 'src/app/plot.ts': { draws: 'a plot', drawing: 1 } }, notOnPage: {}, exceptions: { 'src/app/a.ts': { button: { n, why: 'to clean up' } } } });

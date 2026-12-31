@@ -3,7 +3,7 @@
  * what it holds. What the fields hold is in this file's closures; nothing is kept.
  */
 import { ask, showShareLink } from '../app/ask-dialog';
-import { button, checkbox, checkRow, el, fact, fillBodySelect, fold, foldNote, note, section, setSummary, setText, slider, sliderRow, tabStrip, tag, valueRow } from '../app/dom';
+import { button, buttonHtml, checkbox, checkRow, clockButton, el, entryButton, fact, fillBodySelect, fold, foldNote, note, section, setSummary, setText, slider, sliderRow, tabStrip, tag, valueRow } from '../app/dom';
 import { DurationField } from '../app/duration-field';
 import { keptFold, panelFold } from '../app/folds';
 import { aboveZero, NumberField, type NumberFieldOptions } from '../app/number-field';
@@ -16,7 +16,7 @@ import { circular, orbitAt, orbitPeriod } from '../app/planning-layer';
 import { closePopover, showPopover } from '../app/popover';
 import { calendarToTdb, DAY, labelTime } from '../app/time';
 import { TimeField, type TimeFieldOptions } from '../app/time-field';
-import { onTimeMode, setTimeMode, TIME_MODE_LABEL, timeMode, type TimeMode } from '../app/timefmt';
+import { fmtTime, nextTimeMode, onTimeMode, setTimeMode, TIME_MODE_LABEL, timeMode, type TimeMode } from '../app/timefmt';
 import { parseDecimal } from '../app/decimal';
 import { openList } from '../app/select-list';
 import { systemView } from '../app/system-view';
@@ -321,17 +321,71 @@ function buttons(): HTMLElement[] {
   const offOn = button('Choose', () => {});
   offOn.setAttribute('aria-pressed', 'true');
   offOn.disabled = true;
+  const grip = button('', null, 'icon grip', { title: 'Drag, or press the arrow keys', ariaLabel: 'Move stop 1: arrow keys change its place', textContent: '⠿ 1. Depart' });
+  const asText = el('div', { innerHTML: `Falls short by 120 m/s. ${buttonHtml('Use the upper stage', 'small')}` });
+  asText.querySelector('button')!.onclick = () => last.set('Use the upper stage');
+  const read = clockButton('', () => setTimeMode(nextTimeMode(timeMode())), '', { title: 'The same time on the next clock' });
+  const mode = held('the clock in use');
+  const tell = () => {
+    setText(read, fmtTime(93784, 0, timeMode(), EPOCH));
+    mode.set(TIME_MODE_LABEL[timeMode()]);
+  };
+  onTimeMode(tell);
+  tell();
   return [item({
     name: 'Button', code: 'button(text, onClick, \'primary\', { title, ariaLabel }) · src/app/dom.ts, .ui-btn',
     use: 'Buttons are dark, and light when they are on. The bold one with a brighter edge does what the window is for; a part of a window has at most one.',
-    notes: ['aria-pressed: "true" is on, "false" is off. Light means on, never “press me”.', 'primary: the main action.', 'small: beside a field, in a table or a title bar.', 'icon: quiet, for a sign alone. Give it an aria-label and a title.'],
+    notes: ['aria-pressed: "true" is on, "false" is off. Light means on, never “press me”.', 'primary: the main action.', 'small: beside a field, in a table or a title bar; small tight: in a narrow row with others.', 'icon: quiet, for a sign alone. Give it an aria-label and a title.', 'icon grip: what something is dragged by. It takes the arrow keys too.', 'buttonHtml: the same as a string, for a panel that writes itself anew.'],
     lines: [
       { caption: 'Primary and normal', body: group(press('Insert burn', 'primary'), press('Refine')), holds: last.root },
-      { caption: 'Small', body: group(press('Small primary', 'primary small'), press('Small', 'small'), press('Small, disabled', 'small', true)) },
-      { caption: 'Icon', body: group(cross) },
+      { caption: 'Small', body: group(press('Small primary', 'primary small'), press('Small', 'small'), press('Tight', 'small tight'), press('Small, disabled', 'small', true)) },
+      { caption: 'Icon, and a grip', body: group(cross, grip) },
+      { caption: 'In a text, made as HTML', body: asText },
       { caption: 'On, off, and beside them a primary and a normal one', body: group(toggle, second, press('Insert burn', 'primary'), press('Refine')), holds: toggled.root },
       { caption: 'Disabled', body: group(press('Insert burn', 'primary', true), press('Refine', '', true), offOn, press('✕', 'icon', true)) },
     ],
+  }), item({
+    name: 'Clock', code: 'clockButton(text, onClick, cls) · src/app/dom.ts, .ui-clock',
+    use: 'A clock that stands by itself (the status bar, the timeline, the name after a time field): a click shows every time on the next clock. In the font and color of where it stands.',
+    notes: ['A time in a text or a table is timeEl(t) · src/app/time-el.ts.'],
+    lines: [{ body: group(read), holds: mode.root }],
+  }), ...entries()];
+}
+
+function entries(): HTMLElement[] {
+  const chosen = held('picked');
+  const names = ['3.61 km/s', '3.84 km/s', '4.02 km/s'];
+  const what = [['412 days', '5 passes'], ['365 days', '4 passes'], ['290 days', '3 passes']];
+  const list = names.map((name, i) => entryButton([el('b', { textContent: name }), ...what[i].map((textContent) => el('span', { textContent })), ...(i === 1 ? [el('span', { className: 'warnc', textContent: 'may be too much' })] : [])], () => pick(i), 'box', { role: 'radio', disabled: i === 2 }));
+  const pick = (k: number) => {
+    list.forEach((b, i) => { b.ariaChecked = String(i === k); });
+    chosen.set(names[k]);
+  };
+  pick(0);
+  const options = el('div', { className: 'cx-stack', role: 'radiogroup', ariaLabel: 'Example options' }, ...list);
+
+  const opened = held('open');
+  const stops = [['1', 'Ganymede', '2031-05-04', '412'], ['2', 'Europa', '2031-05-19', '655'], ['3', 'Io', '2031-06-02', '310']];
+  let open = -1;
+  const rows = stops.map((s, i) => entryButton(s.map((textContent) => el('span', { textContent })), () => {
+    open = open === i ? -1 : i;
+    sync();
+  }, 'cx-columns'));
+  const more = el('div', { className: 'hint cx-under' });
+  const sync = () => {
+    rows.forEach((b, i) => { b.ariaExpanded = String(i === open); });
+    more.remove();
+    if (open >= 0) rows[open].after(more);
+    more.textContent = open < 0 ? '' : `What there is to say of ${stops[open][1]}.`;
+    opened.set(open < 0 ? 'none' : stops[open][1]);
+  };
+  sync();
+  const head = el('div', { className: 'ui-entry-head cx-columns' }, ...['', 'Stop', 'Date', 'Altitude, km'].map((textContent) => el('span', { textContent })));
+  return [item({
+    name: 'List entry', code: 'entryButton([ … ], onClick, \'box\', { role, ariaChecked }) · src/app/dom.ts, .ui-entry, .ui-entry-head',
+    use: 'A whole line of a list that is pressed: to pick it, or to open what is under it. For something done to a line, put a Button in it; for a part of a window, use a Fold.',
+    notes: ['box: an option that stands by itself, its name in a <b>, what is said of it in spans.', 'Without: a row of a table. The list sets the columns and the font; .ui-entry-head names them.', 'Picked: aria-pressed, or role radio and aria-checked. Open: aria-expanded. Do not say either by a class.', 'aimed: the row whose picture shows.'],
+    lines: [{ caption: 'Options, one picked and one out of reach', body: options, holds: chosen.root }, { caption: 'Rows that open', body: el('div', { className: 'cx-stack' }, head, ...rows), holds: opened.root }],
   })];
 }
 
@@ -620,7 +674,7 @@ function charts(): HTMLElement[] {
   return [el('article', { className: 'cx-wide', ariaLabel: 'Map of orbits' },
     about('Map of orbits', 'Every orbit about a body as a point, with each planet’s or moon’s lines of equal v∞ (a Tisserand graph). The Flyby chain’s “Tisserand Graph” and the tour of moons are both this one.',
       'new OrbitMap(host, { head, foot }), update(system, layers) · src/app/pass-map.ts, drawn by src/app/pass-map-view.ts',
-      ['The host says what lies on it (points, lines, ways, a goal), what is said of a place, and what a click does.', 'Pointing, the keys, Enlarge, the waiting state and the steady height of the text are the map’s own.']),
+      ['The host says what lies on it (points, lines, ways, a goal), what is said of a place, and what a click does.', 'Pointing, the keys, Enlarge, zooming, the waiting state and the steady height of the text are the map’s own.', 'It zooms as a porkchop does (PlotAxes in src/app/porkchop-plot.ts): drag a box, or drag with ⌘, Ctrl or Shift to move along. In the planner also with ⌘ or Ctrl and the wheel: its window hands the wheel on.']),
     box, taken.root)];
 }
 

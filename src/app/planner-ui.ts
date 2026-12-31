@@ -22,7 +22,7 @@
  * first, then closes the window.
  */
 import type { ChunkPool } from './chunk-pool';
-import { el, esc, fact, fillBodySelect, formatMet, note, noteHtml, setLevel, tabStrip, type TabStrip } from './dom';
+import { el, entryButton, esc, fact, fillBodySelect, formatMet, note, noteHtml, setLevel, tabStrip, type TabStrip } from './dom';
 import { followBurn, setStages } from './nodes';
 import type { FeatureWindow, Layout } from './layout';
 import { DAY_SLACK, dayAt, dayStart, fmtDay, fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -37,14 +37,14 @@ import {  } from './units';
 import { Canceled, PlannerClient } from './planner-client';
 import { RouteDates } from './route-dates';
 import { NumberField } from './number-field';
-import { button, dayField, field2, fold, foldNote, FlybyDistance, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
+import { busyLine, button, dayField, field2, fold, foldNote, FlybyDistance, pane, PassSidePicker, Progress, Stale, type ChainSide } from './planner-widgets';
 import { CoursePane } from './course-ui';
 import { Corrector } from './corrector';
 import { AimTool } from './aim-tool';
 import type { Aim } from './aims';
 import { commanded } from './profile';
 import { argMin, nearestSample, porkchopRequest, QUANTITIES, transferAt, transferPicture, transferType, vInfVector, type Grid, type Quantity, type Transfer } from './porkchop-view';
-import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Preview } from './porkchop-plot';
+import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotAxes, type PlotDot, type Preview } from './porkchop-plot';
 import { inView, snapStep, WheelTurn, type AxisLimits, type PlotLimits, type PlotPoint, type PlotView, type Span } from './plot-zoom';
 import type { FromPlanner, StageReport } from './protocol';
 import { bestEstimate } from './ahead';
@@ -114,6 +114,7 @@ export class PlannerWindow {
   private before: Transfer | null = null;
   private readonly readout = el('div', { className: 'pl-readout' });
   private readonly status = note('hint', '', 'pl-status');
+  private readonly inserted = note('hint', 'The departure burn is in the plan.', '', { hidden: true });
   private readonly insertBtn = button('Insert departure burn', () => void this.insertDeparture(), 'primary');
   /** What inserting does to the launch, or why it cannot. */
   private readonly launchNote = note('hint', '', 'pl-launchnote');
@@ -233,7 +234,7 @@ export class PlannerWindow {
       chain: { text: 'Flyby chain', panel: chain },
       course: { text: 'Correct course', panel: course },
     }, (id) => this.switched(id), '', { main: true });
-    const root = el('div', { className: 'pl-root' }, this.tabs.root, this.progress.root, el('div', { className: 'pl-body' }, transfer, chain, course));
+    const root = el('div', { className: 'pl-root' }, this.tabs.root, el('div', { className: 'pl-body' }, transfer, chain, course));
     // A button pressed with the mouse gives the focus back to the window, so Space still means play; one reached with
     // the keyboard keeps its own Space and Enter.
     root.addEventListener('click', (e) => {
@@ -258,10 +259,15 @@ export class PlannerWindow {
     this.tabs.show('transfer');
   }
 
+  /** What the wheel zooms, and Escape gives up a drag of. */
+  private get zoomable(): (PorkchopPlot | PlotAxes)[] {
+    return [this.chart, ...this.chainUi.zoomable, this.moonUi.axes];
+  }
+
   /** The wheel anywhere in the window: scrolls it, or with Ctrl or ⌘ (or a pinch) zooms the plot under the pointer. */
   private readonly wheelTurn = new WheelTurn();
   private onWheel(e: WheelEvent): void {
-    const plot = [this.chart, ...this.chainUi.plots].find((p) => p.view && p.root.contains(e.target as Node));
+    const plot = this.zoomable.find((p) => p.view && p.root.contains(e.target as Node));
     const use = this.wheelTurn.use(e, !!plot);
     if (use === 'scroll') {
       if (this.wheelTurn.began) plot?.hint();
@@ -321,7 +327,7 @@ export class PlannerWindow {
   /** Escape in the window: a drag on a plot is given up, a text field is left, else the window closes. */
   private escape(e: KeyboardEvent): void {
     e.stopPropagation(); // not also the map's Escape (clear the selection)
-    if ([this.chart, ...this.chainUi.plots].some((p) => p.cancel())) return;
+    if (this.zoomable.some((p) => p.cancel())) return;
     if ((e.target as HTMLElement).matches('input:not([type="range"], [type="checkbox"])')) this.win.root.focus({ preventScroll: true });
     else this.close();
   }
@@ -356,10 +362,16 @@ export class PlannerWindow {
     const moons = id === 'chain' && this.atMoons;
     // (In the page only while it shows: its parts go by the names the chain's have.)
     if (moons !== this.moonUi.root.isConnected) {
-      if (moons) this.chainUi.root.after(this.moonUi.root);
+      if (moons) {
+        this.chainUi.root.after(this.moonUi.root);
+        this.moonUi.shown();
+      }
       else this.moonUi.root.remove();
     }
     this.chainUi.root.hidden = moons;
+    // One bar for the jobs of all tabs, in the footer of the one that shows.
+    const shown = id === 'chain' ? (moons ? this.moonUi : this.chainUi).root : id === 'course' ? this.course.root : this.readout.parentElement!;
+    shown.querySelector('.pl-busy-line')!.append(this.progress.root);
     if (id === 'transfer') this.chart.draw();
     if (id === 'course') this.course.show();
     if (id === 'chain' && this.isOpen && !moons) {
@@ -405,7 +417,7 @@ export class PlannerWindow {
     this.refineBox.append(
       this.altIn.root, field2('Pass', this.side.select), this.side.angleField, this.altIn.low, this.refineBtn);
     return pane('pl-transfer', [main, el('div', { className: 'pl-side' }, this.datesFold, this.launchFold, legend)],
-      [el('div', { className: 'pl-use' }, this.readout, this.launchNote, this.insertBtn, this.refineBox, this.result)]);
+      [el('div', { className: 'pl-use' }, this.readout, this.launchNote, busyLine(this.insertBtn, this.inserted), this.refineBox, this.result)]);
   }
 
   /** Other bodies or another mission: the chart, and what was chosen on it, no longer apply. */
@@ -430,6 +442,7 @@ export class PlannerWindow {
     this.launchFold.hidden = !sel;
     this.launchNote.hidden = !sel || inPlan;
     this.insertBtn.hidden = inPlan;
+    this.inserted.hidden = !inPlan;
     this.insertBtn.disabled = !sel || this.launchNote.classList.contains('error');
     this.refineBox.hidden = !inPlan;
     if (inPlan) this.altIn.bodyChanged();
@@ -781,22 +794,19 @@ export class PlannerWindow {
     const list = el('div', { className: 'pl-oplist', role: 'radiogroup', ariaLabel: 'Launch opportunities' });
     for (const o of ops) {
       const chosen = o === this.chosenOp;
-      const b = el('button', {
-        type: 'button',
-        className: `pl-op${o.allowed ? '' : ' blocked'}`,
-        disabled: !o.allowed,
-        innerHTML: `<b>${esc(fmtDate(o.t))}</b> <span>azimuth ${o.azimuthDeg.toFixed(2)}°</span> <span>${o.allowed ? (inTime(o) ? `${((sel.tDep - o.t) / 3600).toFixed(1)} h before departure` : 'too late for this departure') : 'outside the range-safety corridor'}</span>`,
-      });
-      b.setAttribute('role', 'radio');
-      b.setAttribute('aria-checked', String(chosen));
-      b.onclick = () => {
+      const b = entryButton([], () => {
         this.chosenOp = o;
         for (const x of list.children) {
           x.setAttribute('aria-checked', String(x === b));
         }
         sayChosen();
         this.syncUse();
-      };
+      }, 'box', {
+        role: 'radio',
+        ariaChecked: String(chosen),
+        disabled: !o.allowed,
+        innerHTML: `<b>${esc(fmtDate(o.t))}</b> <span>azimuth ${o.azimuthDeg.toFixed(2)}°</span> <span>${o.allowed ? (inTime(o) ? `${((sel.tDep - o.t) / 3600).toFixed(1)} h before departure` : 'too late for this departure') : 'outside the range-safety corridor'}</span>`,
+      });
       list.append(b);
     }
     this.opsBox.append(note('hint', `Liftoffs from ${launchSite(l.site).name} into a ${inc.toFixed(1)}° parking orbit whose plane contains the departure asymptote (two planes, each crossed once a day). Proposed: the last allowed one before departure.`), list);

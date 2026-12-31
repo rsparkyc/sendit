@@ -1,7 +1,7 @@
 // Capture at a planet by flybys of its moons (moon-editor.ts, #310): picked by hand from the map and the list, taken back, kept over
 // a reload, flown into the plan as one line of burns, undone. The flight that arrives is a saved one (Earth, Venus, Earth, Earth, Jupiter).
 import { readFileSync } from 'node:fs';
-import { measure, noteTrouble } from './orbit-map';
+import { atRest, mapView, measure, noteScroll, noteTrouble, noted, scrollersIn, wheelOver, zoomAt, zoomButtons } from './orbit-map';
 import { expect, test, type Page } from './test';
 import { openWindow } from './windows';
 
@@ -74,6 +74,9 @@ test('a tour of moons by hand: picked on the map and in the list, taken back, an
   await expect(rows).toHaveCount(2); // the capture and the first pass
   await next.nth(1).hover();
   await expect(tour.locator('.pl-tour-close svg')).toBeVisible();
+  // (That picture is turned by the moon's motion about the planet, not about the Sun.)
+  await expect(tour.locator('.pl-tour-close svg .pl-pass-motion')).toHaveCount(1);
+  await expect(tour.locator('.pl-tour-close svg title')).toContainText('its orbit around Jupiter');
 
   // The next one from the map, then back.
   const [dot] = await measure(tour.locator('.pl-where'), ['circle.pl-next-dot[data-next="0"]']);
@@ -223,7 +226,7 @@ test('a tour of moons that is flown again for less: the first one is shown, and 
   expect(await page.evaluate(() => (window as any).sendit.store.get().tour.flown.ok)).toBe(true);
 });
 
-test('a tour of moons: the map enlarged to all the room above the footer, and back', async ({ page }) => {
+test('a tour of moons: the map enlarged scrolls away to the goal, the list and the results, and back', async ({ page }) => {
   test.setTimeout(300_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -239,6 +242,17 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
   const text = tour.locator('.pl-where-text');
   const enlarge = tour.getByRole('button', { name: 'Enlarge', exact: true }), smaller = tour.getByRole('button', { name: 'Smaller', exact: true });
   const where = tour.locator('.pl-where');
+  const column = tour.locator('.pl-tour-column'), found = tour.locator('.pl-tour-found'), foot = tour.locator('.pl-foot');
+  const top = (l: typeof tour) => l.evaluate((e) => e.scrollTop);
+  /** Reached by the wheel over what scrolls. */
+  const shown = async (l: typeof tour) => {
+    for (let i = 0; i < 30; i++) {
+      const [a, b] = [(await l.boundingBox())!, (await column.boundingBox())!];
+      if (a.y >= b.y && a.y + a.height <= b.y + b.height) return;
+      await wheelOver(column, a.y < b.y ? -120 : 120);
+    }
+    throw new Error('not reached by the wheel');
+  };
   /** The map's size, once it stays. */
   const size = async () => { const [b] = await measure(where, ['.pl-where-pic']); return [Math.round(b.width), Math.round(b.height)]; };
   /** The picture is drawn for the size it has. */
@@ -256,29 +270,37 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
     await drawn();
     const waits = () => noteTrouble(where, ['moonUi', 'map', 'map'], ['Looking for the passes that can come next…']);
     expect(await waits()).toEqual([]);
-    const was = await size();
+    const was = await size(), footWas = await foot.boundingBox();
+    // What is under the map, or beside it, scrolled a little.
+    const scrolls = width > 760 ? found : tour.locator('.pl-scroll');
+    await scrolls.evaluate((e) => { e.scrollTop = 25; });
+    const wasAt = await top(scrolls);
     await page.screenshot({ path: `${SHOTS}/moon-map-${width}.png` });
     await enlarge.click();
     expect((await size())[1]).toBeGreaterThan(was[1] + 80);
     await drawn();
     if (width > 760) expect((await size())[0]).toBeGreaterThan(was[0] + 300);
     expect(await waits()).toEqual([]);
-    // It ends where the footer begins, and what is hidden takes no key.
-    const [strip, foot] = [(await tour.locator('.pl-strip').boundingBox())!, (await tour.locator('.pl-foot').boundingBox())!];
-    expect(Math.abs(strip.y + strip.height - foot.y)).toBeLessThan(2);
-    for (const hidden of ['.pl-next button', 'select[title="Goal"]', '.pl-tour-close']) await expect(tour.locator(hidden).first()).toBeHidden();
-    // (Asked of each control: which ones Tab stops at is a setting of the system in WebKit on a Mac.)
-    const takes = (part: string) => tour.locator(part).evaluateAll((all) => all.flatMap((e) => [...e.querySelectorAll<HTMLElement>('button, input, select, summary')]).filter((e) => { e.focus(); return document.activeElement === e; }).length);
-    expect(await takes('.pl-scroll, .pl-tour-found, .pl-tour-close')).toBe(0);
-    expect(await takes('.pl-foot')).toBeGreaterThan(0);
+    // From its top, with the start of what follows under it and the footer where it was. One thing scrolls.
+    const [strip, main] = [(await tour.locator('.pl-strip').boundingBox())!, (await column.boundingBox())!];
+    expect(Math.abs(strip.y - main.y)).toBeLessThan(1);
+    expect(strip.y + strip.height).toBeGreaterThan(main.y + main.height - 60);
+    expect(strip.y + strip.height).toBeLessThan(main.y + main.height - 20);
+    expect(await foot.boundingBox()).toEqual(footWas);
+    expect(await scrollersIn(column)).toEqual([]);
 
     // A dot is where it is drawn: pointed at, then clicked. The next ones are then on the map.
-    const [{ at }, { top }] = await measure(where, ['circle.pl-next-dot:not(.dead)', '.pl-where-pic'], true);
+    const [{ at }, { top: mapTop }] = await measure(where, ['circle.pl-next-dot:not(.dead)', '.pl-where-pic'], true);
     await page.mouse.move(...at);
     await expect(text).toContainText('click to go there');
     const [now, ring] = await measure(where, ['.pl-where-pic', '.pl-here']);
-    expect(now.top, 'the map stays where it is').toBe(top);
+    expect(now.top, 'the map stays where it is').toBe(mapTop);
     expect(Math.hypot(ring.left + ring.width / 2 - at[0], ring.top + ring.height / 2 - at[1])).toBeLessThan(2);
+    // Nor does it for any other dot, though the line of each in the list is marked.
+    for (const dot of await tour.locator('circle.pl-next-dot').evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map((b) => [b.x + b.width / 2, b.y + b.height / 2] as const).slice(0, 12))) await page.mouse.move(...dot);
+    await page.mouse.move(...at);
+    await expect(text).toContainText('click to go there');
+    expect(await top(column)).toBe(0);
     await page.screenshot({ path: `${SHOTS}/moon-map-${width}-large.png` });
     // Off the map nothing is pointed at any more, though the dot that was has been drawn anew since.
     await page.mouse.move(5, 5);
@@ -291,6 +313,103 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
     await expect(tour.locator('.pl-here')).toHaveCount(0);
     await idle(page);
     await expect(tour.locator('circle.pl-next-dot').first()).toBeVisible();
+    // By the wheel over the map to the list, a pass from it, and the results; pointed at after a scroll, a dot is still where it is drawn.
+    await shown(tour.locator('select[title="Goal"]'));
+    const second = tour.locator('.pl-next button:not(.dead)').first();
+    await shown(second);
+    await page.screenshot({ path: `${SHOTS}/moon-map-${width}-large-scrolled.png` });
+    const mid = await top(column);
+    // It stays there in every frame, also while the list is gone and the tab has little left to scroll.
+    const high = () => tour.locator('.pl-strip').evaluate((e) => (e as HTMLElement).offsetHeight);
+    await noteScroll(column);
+    const map = await high(), tab = await column.evaluate((e) => (e as HTMLElement).offsetHeight);
+    await second.click();
+    await expect(rows).toHaveCount(3);
+    await idle(page);
+    await measure(where, []);
+    expect(await noted(column)).toMatchObject({ tops: [mid], maps: [map], tabs: [tab] });
+    // So it does far down, by the stops: at once, and with a search so slow that its bar comes and goes, and all is drawn anew under it.
+    for (const slow of [false, true]) {
+      await shown(rows.last());
+      const low = await top(column);
+      if (slow) await page.evaluate(() => {
+        const { planner } = (window as any).sendit, job = planner.moonJob;
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        planner.moonJob = async (...a: any[]) => {
+          delete planner.moonJob;
+          a[3]('slow', 0, 1);
+          await wait(500);
+          planner.moonUi.render();
+          await wait(100);
+          // (WebKit says late that it scrolled: also when it is back at the same place.)
+          document.querySelector('.pl-tour-column')!.dispatchEvent(new Event('scroll'));
+          await wait(200);
+          return job.apply(planner, a);
+        };
+      });
+      await noteScroll(column);
+      await tour.getByRole('button', { name: 'Take back the last pass' }).click();
+      await expect(rows).toHaveCount(2);
+      await idle(page);
+      await measure(where, []);
+      const seen = await noted(column);
+      expect(seen, slow ? 'slow' : 'at once').toMatchObject({ tops: [low], maps: [map], tabs: [tab] });
+      if (slow) expect(seen).toMatchObject({ bar: true, over: [0] });
+      await shown(second);
+      await second.click();
+      await expect(rows).toHaveCount(3);
+      await idle(page);
+    }
+    await shown(rows.last());
+    await rows.last().click();
+    await expect(tour.locator('.pl-tour-detail')).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/moon-map-${width}-large-results.png` });
+    await rows.last().click();
+    // To another tab and back: where it was left.
+    const left = await top(column);
+    await page.getByRole('tab', { name: 'Transfer', exact: true }).click();
+    await page.getByRole('tab', { name: 'Flyby chain' }).click();
+    await measure(where, []);
+    expect(Math.abs(await top(column) - left)).toBeLessThanOrEqual(1);
+    await wheelOver(column, -1e5);
+    // The zoom buttons come beside its name, not over it, and nothing moves.
+    const MAP = ['moonUi', 'map', 'map'], plain = await zoomButtons(where), p = (await where.locator('.pl-where-pic').boundingBox())!;
+    expect(plain).toMatchObject({ shown: 0, wrong: [] });
+    await zoomAt(page, MAP, [Math.round(p.x + p.width * 0.6), Math.round(p.y + p.height / 2)], 4);
+    expect(await zoomButtons(where)).toEqual({ ...plain, shown: 2 });
+    await page.screenshot({ path: `${SHOTS}/moon-map-${width}-buttons.png` });
+    await tour.getByRole('button', { name: 'Reset zoom' }).click();
+    await atRest(page, MAP);
+    await wheelOver(column, 60);
+    const [dot] = await measure(where, ['circle.pl-next-dot:not(.dead)'], true);
+    await page.mouse.move(...dot.at);
+    await expect(text).toContainText('click to go there');
+    expect(await top(column)).toBe(60);
+    // It zooms about the pointer, with more lines and the same dot there; Reset zoom has the whole of it again.
+    const home = await mapView(page, MAP), few = await tour.locator('.pl-planet-line').count();
+    const said = await text.textContent();
+    await zoomAt(page, MAP, dot.at, 8);
+    expect((await mapView(page, MAP)).zoom[0]).toBeGreaterThan(3);
+    expect(await text.textContent()).toBe(said);
+    expect(await tour.locator('.pl-planet-line').count()).toBeGreaterThan(few);
+    expect(await top(column)).toBe(60);
+    await page.screenshot({ path: `${SHOTS}/moon-map-${width}-zoomed.png` });
+    // With slow frames it is there in a frame or two, not gliding for seconds.
+    await page.evaluate(() => {
+      const w = window as any, frame = w.requestAnimationFrame, { axes } = w.sendit.planner.moonUi.map.map, draw = axes.host.draw, views = new Set([axes.view]);
+      w.requestAnimationFrame = (f: FrameRequestCallback) => setTimeout(() => frame.call(w, f), 300);
+      axes.host.draw = () => { views.add(axes.view); draw(); };
+      w.usual = () => { w.requestAnimationFrame = frame; axes.host.draw = draw; return views.size - 1; };
+    });
+    await tour.getByRole('button', { name: 'Reset zoom' }).click();
+    await expect.poll(() => mapView(page, MAP)).toEqual(home);
+    const steps = await page.evaluate(() => (window as any).usual());
+    expect(steps).toBeGreaterThan(0);
+    expect(steps).toBeLessThanOrEqual(2);
+    await page.mouse.move(5, 5);
+    await tour.getByRole('button', { name: 'Take back the last pass' }).click();
+    await expect(rows).toHaveCount(2);
+    await idle(page);
     // The footer works, and the map stays large.
     await tour.getByRole('button', { name: 'Take back the last pass' }).click();
     await expect(rows).toHaveCount(0);
@@ -302,11 +421,12 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
     await expect(smaller).toBeVisible();
     await smaller.click();
     expect(await size()).toEqual(was);
+    expect(await top(scrolls)).toBe(wasAt);
     await drawn();
     await expect(tour.locator('select[title="Goal"]')).toBeVisible();
     await expect(enlarge).toBeVisible();
   }
-  // What the list says is said on the map while that hides it: here that nothing leads on.
+  // What the list says is said on the map too, as it is out of view while that is large: here that nothing leads on.
   await enlarge.click();
   await page.evaluate(() => {
     const u = (window as any).sendit.planner.moonUi;

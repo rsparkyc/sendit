@@ -2,7 +2,7 @@
  * A tour of moons built by hand (moon-editor.ts, #310): the passes that can come next, one under the other with the least that
  * is still to spend first; what is left of a tour when a pass is taken out or chosen again; and in words why a wish was not kept.
  */
-import { el, esc } from './dom';
+import { el, entryButton, esc } from './dom';
 import { bodyColor } from './flyby-view';
 import type { MoonAsk, MoonChoice, MoonGoalAsked, MoonNext, MoonRefusal, MoonStop, MoonTour } from './moon-types';
 import { likelyOf, nameOf, searchedFor } from './moon-view';
@@ -75,23 +75,22 @@ export class OptionList {
       this.shown = options;
       this.root.dataset.first = String(first);
       this.rows = options.map((o, i) => {
-        const b = el('button', { type: 'button', className: `pl-next-row${o.deadEnd ? ' dead' : ''}`, title: `${nameOf(o.body)} on ${fmtDay(o.t)}${o.deadEnd ? ': no pass can follow this one' : ''}`,
+        const b = entryButton([], () => this.pick(i), `pl-next-row${o.deadEnd ? ' dead' : ''}`, { title: `${nameOf(o.body)} on ${fmtDay(o.t)}${o.deadEnd ? ': no pass can follow this one' : ''}`,
           innerHTML: `<span class="pl-next-moon" style="background:${bodyColor(o.body)}"></span><span>${esc(nameOf(o.body))}</span><span>${fmtDay(o.t)}</span><span>${days(o.days)} d${o.resonance ? ` <small>${o.resonance.m}:${o.resonance.n}</small>` : ''}</span><span>${Math.round(o.altitude / 1e3).toLocaleString('en-US')}</span><span>${o.dv >= 0.05 ? o.dv.toFixed(1) : '·'}</span><span>${o.deadEnd ? 'dead end' : o.rest === null ? 'goal too far' : Math.round(o.dv + o.rest).toLocaleString('en-US')}</span>` });
         b.onpointerenter = b.onfocus = () => this.aim(i);
-        b.onclick = () => this.pick(i);
         return b;
       });
       this.root.replaceChildren(
-        el('div', { className: 'pl-next-row head', innerHTML: `<span></span><span>Next</span><span>Date</span><span>After</span><span title="How high ${first ? 'the capture is made' : 'the pass before has to be'} for it">${first ? 'Capture' : 'Pass before'}, km</span><span>Burn, m/s</span><span title="From here to the goal at the least, with the time and the passes at what they count for">Still to spend, m/s</span>` }),
+        el('div', { className: 'ui-entry-head pl-next-row head', innerHTML: `<span></span><span>Next</span><span>Date</span><span>After</span><span title="How high ${first ? 'the capture is made' : 'the pass before has to be'} for it">${first ? 'Capture' : 'Pass before'}, km</span><span>Burn, m/s</span><span title="From here to the goal at the least, with the time and the passes at what they count for">Still to spend, m/s</span>` }),
         ...this.rows.map((b) => el('div', { role: 'listitem' }, b)));
       this.root.scrollTop = 0;
     }
     this.rows.forEach((b, i) => { b.classList.toggle('aimed', i === aimed); b.disabled = busy; });
   }
 
-  /** Have row i in view (pointed at on the map). Not while the enlarged map hides the list: what holds both would scroll, and the map move under the pointer. */
+  /** Have row i in view (pointed at on the map). Not for an enlarged map, which scrolls with the list. */
   reveal(i: number): void {
-    if (this.root.checkVisibility({ visibilityProperty: true })) this.rows[i]?.scrollIntoView({ block: 'nearest' });
+    this.rows[i]?.scrollIntoView({ block: 'nearest' });
   }
 }
 

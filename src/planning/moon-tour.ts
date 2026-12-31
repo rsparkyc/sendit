@@ -691,17 +691,20 @@ export class TourSearch {
 
   /** Every leg a pass can lead into, one for each time it meets a moon, the soonest and cheapest first. */
   onward(at: Arrival): TourLeg[] {
+    return [...this.legsOn(at)];
+  }
+
+  /** The same one by one, each worked out when it is asked for: to look for one that will do. */
+  *legsOn(at: Arrival): Generator<TourLeg, void> {
     const n = this.node(at, 0, null, null);
     const seen = new Set<string>();
-    const out: TourLeg[] = [];
     for (const g of this.meetings(n)) {
       const l = this.exact(n, g);
       const key = l ? `${l.to},${Math.round(l.t1 / 3600)}` : '';
       if (!l || seen.has(key)) continue;
       seen.add(key);
-      out.push(l);
+      yield l;
     }
-    return out;
   }
 
   /** What the goal takes from a pass, without another moon, m/s, and how the ship leaves for it (a planet's orbit); null: it cannot be. */

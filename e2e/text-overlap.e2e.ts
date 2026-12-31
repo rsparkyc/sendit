@@ -200,7 +200,7 @@ test('Dates break at no hyphen in the narrowest Orbit and in the Routes tab; the
   await pl.evaluate((e) => { (e as HTMLElement).style.width = '340px'; });
   await pl.getByRole('tab', { name: 'Tisserand Graph', exact: true }).click();
   await pl.getByRole('button', { name: /^Enlarge/ }).click();
-  const leaving = pl.locator('.pl-where-head select');
+  const leaving = pl.locator('.pl-where-head select[title="Pass to look at"]');
   await expect.soft(leaving.locator('option:checked')).toHaveText(/^\d\. [A-Z]/);
   expect.soft(await leaving.evaluate((e) => { // as wide as it would like to be
     const now = e.getBoundingClientRect().width;
