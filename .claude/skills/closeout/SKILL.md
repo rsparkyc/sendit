@@ -72,7 +72,7 @@ Only for what this session touched; mark the rest N/A.
 **Nothing left running** (last, once the waiting is over)
 - `TaskStop` every agent, background shell and Monitor this session started, and end its loops and scheduled wakeups, so `/exit` doesn't report running work.
 - Remove this session's `tailscale serve` entries (`tailscale serve --tcp=<port> off`), then stop their servers. Keep one only if the owner is still using it, and name it in the report.
-- For each merged worktree, after checking it's clean and `git merge-base --is-ancestor <branch> origin/main` succeeds: `git worktree remove <path>`, then `git branch -d <branch>`. Never `--force` or `-D` to get past a refusal: find out what is unmerged.
+- For each merged worktree, after checking it's clean and `git merge-base --is-ancestor <branch> origin/main` succeeds: `git worktree remove <path>`, then `git branch -u origin/main <branch>` and `git branch -d <branch>` (without the first, `-d` compares with the main checkout, which is often behind, and refuses). Never `--force` or `-D` to get past a refusal: find out what is unmerged.
 - Check with `ps` for leftover `sleep`/`until` loops, `gh ... --watch`, Playwright browsers, `vite`, `cargo` and `node`, and with `scripts/lease.sh status`. Stop only what this session started; if you can't tell, name it in the report.
 
 ### 3. Fix only what's in scope
