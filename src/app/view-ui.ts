@@ -165,7 +165,7 @@ export class ViewOptions {
         row('Radius', sliderRow(radius, this.radiusText)), this.radiusNote, row('Opacity', sliderRow(opacity, opacityText))),
     };
     const { units, path, points, geometry } = this.folds;
-    this.root = section('Map display', 'traj-view', units, path, this.buildPathList(commit, checkRow(this.animate, 'Animate orbits', 'A soft glow travels along each orbit in the direction of motion, slower on longer orbits (display only)')), points, geometry);
+    this.root = section('Map display', 'traj-view', units, path, this.buildPathList(commit, checkRow(this.animate, 'Animate orbits', 'A glow travels along each orbit in the direction of motion, slower on longer orbits, and along the whole flight with a tail of 10 orbits; the lines of the flight are dimmer meanwhile (display only)')), points, geometry);
     onDistanceMode(() => this.sync());
     onTimeMode(() => this.sync());
     store.subscribe((st, p) => {
