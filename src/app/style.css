@@ -632,8 +632,8 @@ html.touch .scrub-met { min-height: 44px; }
 .target-mark > .bl { left: 0; bottom: 0; border-width: 0 0 2px 2px; }
 .target-mark > .br { right: 0; bottom: 0; border-width: 0 2px 2px 0; }
 .target-panel { display: grid; gap: var(--sp-2); }
-.target-panel .orbit-grid { display: grid; gap: 3px; }
+.target-panel .orbit-grid { display: grid; gap: 1px; }
 .target-panel .ui-fold > summary { font-family: system-ui, sans-serif; }
-.target-panel .ui-fold > div { display: grid; gap: 3px; }
+.target-panel .ui-fold > div { display: grid; gap: 1px; }
 .target-panel .orbit-grid > .orbit-h:first-child { margin-top: 0; }
 .target-panel .ui-fold { margin-top: var(--sp-2); }

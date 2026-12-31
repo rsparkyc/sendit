@@ -119,6 +119,7 @@ input.ui-range.fw-opacity { width: 36px; margin-inline: 2px; }
 
 /* My readouts (readouts-ui.ts). */
 .mr-list, .mr-group { display: grid; gap: 2px; }
+.mr-list > .ui-kv { min-height: 22px; }
 .mr-chooser { display: grid; gap: var(--sp-2); }
 .mr-search { position: sticky; top: 0; z-index: 1; background: #101216; }
 .mr-choices { display: grid; gap: var(--sp-3); }
