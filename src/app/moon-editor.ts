@@ -14,6 +14,7 @@ import { DurationField } from './duration-field';
 import { drawer } from './chain-views';
 import { flybySvg } from './flyby-view';
 import { MapRoom } from './map-room';
+import { PLOT_KEY, type PlotAxes } from './porkchop-plot';
 import { MoonMap } from './moon-map';
 import { orbitSize } from './pass-map-view';
 import { ask as question } from './ask-dialog';
@@ -220,7 +221,7 @@ export class MoonEditor {
       fold('How this works',
         el('div', { className: 'hint', textContent: 'A pass of a moon turns the ship’s way past it. Passing ahead of the moon takes speed off the ship’s orbit about the planet, passing behind it adds some, and neither costs fuel. After a burn into a very long orbit, one pass after another makes the orbit smaller.' }),
         el('div', { className: 'hint', textContent: 'On the map every orbit about the planet is a point: how close it comes to the planet across, how far out it goes up. All orbits on one of a moon’s lines meet that moon at the same v∞, so a pass moves the ship along such a line, and where two moons’ lines cross it can change from one moon to the other. Point at an orbit to read how fast it meets each moon; the lines for those speeds then show too. The arrow keys do the same, with Shift from dot to dot.' }),
-        el('div', { className: 'hint', textContent: 'By hand: each large dot on the map is a pass that can come next. Click one, then the next, and have the rest found whenever you like. How high a pass is follows from where the ship goes after it, so it is known once the next one is picked.' }),
+        el('div', { className: 'hint', textContent: `By hand: each large dot on the map is a pass that can come next. Click one, then the next, and have the rest found whenever you like. How high a pass is follows from where the ship goes after it, so it is known once the next one is picked. The map zooms as the plots of a chain do: drag to draw a box, scroll with ${PLOT_KEY} held, or pinch; drag with ${PLOT_KEY} or Shift held to move along. Closer in there are more lines.` }),
         el('div', { className: 'hint', textContent: 'Finding a tour takes up to a minute; it takes the moons where they really are, and the ship on ellipses between them. Flying it takes two to six minutes: every pass is aimed and flown in the full simulation, and where a pass turns out not to lead on, another way or another tour is tried, so the list can change and get shorter. The last orbit is flown on for a year to see that it lasts. No burn goes exactly as planned: small corrections come on top as you fly.' })),
     ], [this.out, this.sum, el('div', { className: 'pl-row' }, this.flyBtn, this.restBtn, this.backBtn, this.flyHandBtn, this.changeBtn, this.findBtn, this.widerBtn, this.handBtn)]);
     this.picker.append(this.pickerSaid, this.options.root);
@@ -235,6 +236,11 @@ export class MoonEditor {
     this.root.prepend(this.progress.root, head, main);
     help.before(found);
     this.room = new MapRoom({ root: this.root, strip: this.strip, found, beside: main, before: help, least: { w: BESIDE_W, h: BESIDE_H } });
+  }
+
+  /** What the wheel zooms: the map. */
+  get axes(): PlotAxes {
+    return this.map.axes;
   }
 
   /** The tab is shown again. */

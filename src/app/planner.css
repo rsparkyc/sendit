@@ -242,8 +242,12 @@
 .pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
 :is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 :is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }
-.pl-where-pic { position: relative; flex: 1 1 0; min-height: 130px; outline-offset: -2px; }
+.pl-where-plot { position: relative; flex: 1 1 0; min-height: 130px; display: flex; }
+.pl-where-pic { position: relative; flex: 1 1 0; outline-offset: -2px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pl-zoom-box { position: absolute; box-sizing: border-box; border: 1.5px solid #fff; outline: 1px solid #0b0f18; background: rgb(255 255 255 / 0.14); pointer-events: none; }
 .pl-where-pic.can { cursor: pointer; }
+.plot-pan .pl-where-pic { cursor: grab; }
+.pl-where-plot.grabbing .pl-where-pic { cursor: grabbing; }
 /* (The pointer is on the picture, never on a dot of it: a dot is replaced as the map is drawn again, and WebKit then never says that the pointer left.) */
 .pl-where-svg { position: absolute; inset: 0; pointer-events: none; }
 .pl-where-svg > svg { display: block; }

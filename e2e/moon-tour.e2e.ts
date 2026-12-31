@@ -1,7 +1,7 @@
 // Capture at a planet by flybys of its moons (moon-editor.ts, #310): picked by hand from the map and the list, taken back, kept over
 // a reload, flown into the plan as one line of burns, undone. The flight that arrives is a saved one (Earth, Venus, Earth, Earth, Jupiter).
 import { readFileSync } from 'node:fs';
-import { measure, noteTrouble, scrollersIn, wheelOver } from './orbit-map';
+import { mapView, measure, noteTrouble, scrollersIn, wheelOver, zoomAt } from './orbit-map';
 import { expect, test, type Page } from './test';
 import { openWindow } from './windows';
 
@@ -337,6 +337,17 @@ test('a tour of moons: the map enlarged scrolls away to the goal, the list and t
     await page.mouse.move(...dot.at);
     await expect(text).toContainText('click to go there');
     expect(await top(column)).toBe(60);
+    // It zooms about the pointer, with more lines and the same dot there; Reset zoom has the whole of it again.
+    const MAP = ['moonUi', 'map', 'map'], home = await mapView(page, MAP), few = await tour.locator('.pl-planet-line').count();
+    const said = await text.textContent();
+    await zoomAt(page, MAP, dot.at, 8);
+    expect((await mapView(page, MAP)).zoom[0]).toBeGreaterThan(3);
+    expect(await text.textContent()).toBe(said);
+    expect(await tour.locator('.pl-planet-line').count()).toBeGreaterThan(few);
+    expect(await top(column)).toBe(60);
+    await page.screenshot({ path: `${SHOTS}/moon-map-${width}-zoomed.png` });
+    await tour.getByRole('button', { name: 'Reset zoom' }).click();
+    await expect.poll(() => mapView(page, MAP)).toEqual(home);
     await page.mouse.move(5, 5);
     await tour.getByRole('button', { name: 'Take back the last pass' }).click();
     await expect(rows).toHaveCount(2);

@@ -620,7 +620,7 @@ function charts(): HTMLElement[] {
   return [el('article', { className: 'cx-wide', ariaLabel: 'Map of orbits' },
     about('Map of orbits', 'Every orbit about a body as a point, with each planet’s or moon’s lines of equal v∞ (a Tisserand graph). The Flyby chain’s “Tisserand Graph” and the tour of moons are both this one.',
       'new OrbitMap(host, { head, foot }), update(system, layers) · src/app/pass-map.ts, drawn by src/app/pass-map-view.ts',
-      ['The host says what lies on it (points, lines, ways, a goal), what is said of a place, and what a click does.', 'Pointing, the keys, Enlarge, the waiting state and the steady height of the text are the map’s own.']),
+      ['The host says what lies on it (points, lines, ways, a goal), what is said of a place, and what a click does.', 'Pointing, the keys, Enlarge, zooming, the waiting state and the steady height of the text are the map’s own.', 'It zooms as a porkchop does (PlotAxes in src/app/porkchop-plot.ts): drag a box, or drag with ⌘, Ctrl or Shift to move along. In the planner also with ⌘ or Ctrl and the wheel: its window hands the wheel on.']),
     box, taken.root)];
 }
 

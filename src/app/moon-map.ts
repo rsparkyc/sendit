@@ -4,6 +4,7 @@
  * On it the orbits the tour goes through, joined in order and in the color of the moon that turned the ship; what the pass
  * looked at could have done; and the goal. Pointing says what an orbit is, a click on one of the tour's looks at that pass, and one on a pass that can come next takes it.
  */
+import type { PlotAxes } from './porkchop-plot';
 import { el } from './dom';
 import { bodyColor } from './flyby-view';
 import type { MoonGoalAsked, MoonNext, MoonStop } from './moon-types';
@@ -140,6 +141,10 @@ export class MoonMap {
     this.title.textContent = `Orbits about ${view.about}`;
     this.map.wait(d.wait ?? '');
     this.map.update(tourSystem(view), tourLayers(view, d));
+  }
+
+  get axes(): PlotAxes {
+    return this.map.axes;
   }
 
   /** Back to the size it has beside the rest. */
