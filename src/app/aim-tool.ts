@@ -20,7 +20,7 @@ import { hydrateTimes, timeHtml } from './time-el';
 
 export class AimTool {
   /** Opens and closes the form. */
-  readonly button = el('button', { className: 'ui-btn small', type: 'button', textContent: 'Aim for a flyby…', title: 'Adjust this burn, which has not fired yet, so the flight passes a body at the height you choose' });
+  readonly button = button('Aim for a flyby…', null, 'small', { title: 'Adjust this burn, which has not fired yet, so the flight passes a body at the height you choose' });
   readonly root = el('div', { className: 'aim-tool' });
   private readonly body = el('select', { className: 'ui-input', title: 'Flyby body' });
   private readonly alt = new FlybyDistance(300, () => this.body.value);

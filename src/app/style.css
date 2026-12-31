@@ -56,7 +56,10 @@ html.touch .label .text { padding: 8px 6px; margin: -8px -6px; line-height: 16px
 /* Status bar: always visible. */
 .topbar { position: absolute; top: calc(var(--sa-t) + 6px); left: calc(var(--sa-l) + 6px); right: calc(var(--tools-w) + 12px); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); z-index: 5; }
 .tb-clock { display: flex; align-items: center; gap: 4px; }
-.tb-btn { min-width: var(--tap); min-height: var(--tap); padding: 2px 8px; }
+/* (Signs, a little larger than the text of other buttons.) */
+.ui-btn.tb-btn { min-width: var(--tap); min-height: var(--tap); padding: 2px 8px; font-size: 13px; }
+/* (Paused, on the play button: not a switch.) */
+.ui-btn.tb-btn.active { color: #fff; border-color: var(--edge-strong); background: var(--surface-3); }
 .warp { font: 12px var(--mono); white-space: nowrap; min-width: 5.5em; text-align: center; color: var(--fg); }
 .tb-time { display: flex; flex-direction: column; font: 12px/1.25 var(--mono); }
 .tb-met { color: var(--muted); }
@@ -70,11 +73,11 @@ html.touch .label .text { padding: 8px 6px; margin: -8px -6px; line-height: 16px
 .tb-key { font: 12px var(--mono); color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tb-history { display: flex; gap: 2px; }
 .tb-help { font-weight: 700; }
-.tb-fullscreen { display: inline-flex; align-items: center; justify-content: center; padding: 2px 6px; }
+.ui-btn.tb-fullscreen { display: inline-flex; align-items: center; justify-content: center; padding: 2px 6px; }
 .tb-fullscreen svg { display: block; }
 .a2hs-hint { position: absolute; left: calc(var(--sa-l) + 12px); right: calc(var(--sa-r) + 12px); top: calc(var(--sa-t) + 120px); margin: 0 auto; max-width: 360px; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; z-index: 30; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .a2hs-hint span { flex: 1; }
-.a2hs-close { min-width: 44px; min-height: 44px; font-size: 20px; }
+.ui-btn.a2hs-close { min-width: 44px; min-height: 44px; font-size: 20px; }
 .tb-credits { margin-left: auto; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; padding: 4px 2px; white-space: nowrap; }
 html.touch .tb-credits { min-height: 44px; display: inline-flex; align-items: center; padding: 0 6px; }
 @media (max-height: 520px) and (orientation: landscape) {
@@ -91,14 +94,6 @@ html.touch .tb-credits { min-height: 44px; display: inline-flex; align-items: ce
 /* Controls. */
 .row { display: flex; align-items: center; gap: 6px; }
 .row.wrap { flex-wrap: wrap; }
-.btn { font: inherit; color: var(--fg); background: rgba(255,255,255,0.07); border: 1px solid var(--line); border-radius: 5px; padding: 3px 9px; cursor: pointer; min-width: 30px; min-height: 26px; touch-action: manipulation; }
-html.touch .btn { min-height: 44px; min-width: 44px; padding: 6px 12px; }
-.btn:hover { background: rgba(255,255,255,0.14); }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; }
-/* (Paused, on the play button: not a switch. One that is on, and .primary: window.css.) */
-.btn.active { color: #fff; border-color: var(--edge-strong); background: var(--surface-3); }
-.btn.small { font-size: 12px; padding: 2px 7px; }
-.btn.bad { color: var(--bad); border-color: rgba(255, 120, 120, 0.5); }
 input, select { font: 12px var(--mono); color: var(--fg); background-color: rgba(0,0,0,0.45); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; min-height: 26px; min-width: 0; }
 select { font-family: inherit; }
 html.touch input, html.touch select { font-size: 16px; min-height: 44px; padding: 6px 8px; }
@@ -125,13 +120,13 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .ed { padding: 0; }
 .ed.collapsed .sec-body { display: none; }
 .ed .sec-body { padding: 0 12px 10px; display: grid; gap: 6px; }
-.frow { display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; gap: 6px; }
+/* (Its control begins where the box of a stepper row does: window.css .ui-step, whose gap is 2 px.) */
+.frow { display: grid; grid-template-columns: calc(var(--label-w, 86px) - 4px) minmax(0, 1fr); align-items: center; gap: 6px; }
 .frow > span { color: var(--muted); font-size: 12px; }
 .fctl { display: flex; align-items: center; gap: 3px; min-width: 0; }
 .fctl > input { flex: 1; width: 100%; }
 .fctl select, .ed select { min-width: 0; max-width: 100%; }
 .frow > select { width: 100%; }
-.fctl .btn.small { padding: 2px 5px; min-width: 22px; white-space: nowrap; flex: none; }
 .kv b.inc-value { font-size: 14px; }
 .kv b.warn { color: var(--warn); }
 .objectives { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
@@ -160,12 +155,11 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 html.touch .event-row { min-height: 44px; padding: 8px; align-items: center; }
 .event-row:hover { background: rgba(255,255,255,0.06); }
 .event-row.selected { border-color: rgba(255, 138, 61, 0.8); background: rgba(255, 138, 61, 0.12); }
-.btn:disabled { opacity: 0.4; cursor: default; }
 .emet { color: var(--muted); }
 .sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
 .event-row { display: grid; grid-template-columns: 82px 1fr auto; }
 .event-row .eval { grid-column: 2; color: var(--muted); font-size: 11px; }
-.event-row .btn { grid-row: 1 / span 2; grid-column: 3; }
+.event-row > .ui-btn { grid-row: 1 / span 2; grid-column: 3; }
 .event-row.closest .ename { color: #ffd36b; }
 .event-row.failure { background: rgba(255, 60, 60, 0.18); border-color: rgba(255, 80, 80, 0.8); }
 .event-row.failure .ename { color: #ff8080; font-weight: 700; }
@@ -190,7 +184,8 @@ table.burns td { text-align: right; padding: 1px 3px; }
 /* Timeline. */
 .scrubber { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
 .scrub-track { position: relative; flex: 1; min-width: 0; }
-.scrub { width: calc(100% + 16px); margin: 0 -8px; accent-color: #d5deeb; min-height: 26px; } /* 8 px past each end: the thumb (16 px) is then centered on its time, as the ticks are */
+/* The shared slider with a larger thumb, over what the track says of the flight. 8 px past each end: the thumb (16 px) is then centered on its time, as the ticks are. */
+input.ui-range.scrub { --thumb: 16px; width: calc(100% + 16px); height: 26px; margin: 0 -8px; }
 html.touch .scrub { min-height: 44px; }
 .scrub-ticks { position: absolute; left: 0; right: 0; top: -3px; height: 8px; pointer-events: none; }
 .tick { position: absolute; width: 3px; height: 8px; margin-left: -1px; border-radius: 1px; }
@@ -201,7 +196,6 @@ html.touch .scrub { min-height: 44px; }
 .tl-tour:hover { background: rgba(255,138,61,0.65); }
 .span.burn.short { border-right: 3px solid #ff4d4d; }
 .scrub-met { font: 12px var(--mono); min-width: 9em; text-align: right; }
-html.touch .scrubber .btn { min-width: 44px; }
 .scrubber { flex-wrap: wrap; row-gap: 2px; }
 .scrub-track { touch-action: pan-y; padding-bottom: 13px; }
 .scrub-axis { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; pointer-events: none; }
@@ -247,7 +241,7 @@ html.touch .scrub-ticks .span.burn { pointer-events: none; }
 .tl-tip { position: fixed; z-index: 1500; max-width: min(340px, calc(100vw - 12px)); padding: 6px 8px; background: var(--panel-solid); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,0.5); font: 12px/1.4 var(--sans, system-ui); white-space: pre-line; pointer-events: none; }
 .tl-tip[hidden] { display: none; }
 .tl-zoom { display: flex; gap: 3px; align-items: center; }
-.tl-zoom .btn { min-width: 26px; }
+.scrubber .ui-btn { min-width: 26px; min-height: 26px; }
 .tl-presets { max-width: 7.5em; }
 /* Map markers. */
 .label.marker .text { font-size: 11px; color: #cfe0ff; }
@@ -271,7 +265,7 @@ html.touch .scrub-ticks .span.burn { pointer-events: none; }
 .tp-kv { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 3px; margin: 0; font-size: 12.5px; }
 .tp-kv dt { color: var(--muted); }
 .tp-kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--fg); }
-.tp-add { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; touch-action: manipulation; }
+.ui-btn.tp-add { width: 100%; min-height: 36px; display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; touch-action: manipulation; }
 .tp-kbd { display: none; font: 11px var(--mono); padding: 1px 6px; border: 1px solid currentColor; border-radius: 4px; opacity: 0.7; line-height: 1.4; }
 @media (hover: hover) and (pointer: fine) { html:not(.touch) .tp-kbd { display: inline-block; } }
 
@@ -325,7 +319,8 @@ kbd { font: 12px var(--mono); padding: 1px 5px; border: 1px solid var(--line); b
 .lb-error ul { margin: 4px 0; padding-left: 18px; }
 .ok-line { color: var(--accent); font-weight: 600; margin: 0; }
 .lb-tabs { display: flex; gap: 6px; }
-.lb-tabs .tab { flex: 0 1 auto; min-height: var(--tap); border: 1px solid var(--line); border-radius: 5px; padding: 4px 14px; font-size: 13px; }
+.lb-tabs .tab { flex: 0 1 auto; min-height: var(--tap); padding: 4px 14px; font: inherit; color: var(--fg); background: rgba(255,255,255,0.07); border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
+.lb-tabs .tab:hover { background: rgba(255,255,255,0.14); }
 .lb-tabs .tab[aria-selected="true"] { color: #fff; background: var(--surface-3); border-color: var(--edge-strong); }
 .lb-table { width: 100%; border-collapse: collapse; font: 12px var(--mono); }
 .lb-table th, .lb-table td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
@@ -339,7 +334,6 @@ kbd { font: 12px var(--mono); padding: 1px 5px; border: 1px solid var(--line); b
 .lb-id summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
 .lb-id .row { margin-top: 6px; flex-wrap: wrap; }
 .lb-id input { flex: 1 1 12em; }
-html.touch .lb-close { min-width: 44px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
@@ -347,7 +341,6 @@ html.touch .lb-close { min-width: 44px; }
 
 html.touch .fctl { flex-wrap: wrap; gap: 4px; }
 html.touch .fctl > input { flex: 1 0 100%; order: -1; }
-html.touch .fctl .btn.small { min-width: 44px; flex: 1 0 44px; }
 .obj small { font-size: 11px; }
 .apsis-group { width: 100%; text-align: left; font: 12px var(--mono); color: var(--fg); background: rgba(255,255,255,0.03); border: 1px dashed var(--line); }
 .apsis-group .ename { color: var(--muted); }
@@ -483,7 +476,10 @@ html.touch .ascent-detail summary { min-height: 44px; display: flex; align-items
 .chart .cur { stroke: var(--burn); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .chart .curpt { fill: var(--burn); stroke: #000; stroke-width: 1; }
 .chart-read { font: 11px var(--mono); color: var(--fg); min-height: 1.4em; }
-.launch-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+/* One label column for all of the Launch window. */
+.start { --label-w: 65px; }
+.time { --label-w: 48px; } /* (one row) */
+.launch-box { row-gap: 6px; }
 .launch-box > .ascent-summary { position: sticky; top: 0; z-index: 3; background: var(--panel-solid); padding: 4px 6px; margin: 0 -6px 4px; border-bottom: 1px solid var(--line); }
 .launch-box > .ascent-summary.fail { background: #2a0f12; }
 
@@ -578,12 +574,14 @@ html.touch .scrub-met { min-height: 44px; }
 .replay-pending .stack-totals .kv:last-child b, .replay-pending .stage-live > div:has(> b:first-child) { opacity: 0.55; }
 
 /* Orbit lines (Map window): one row per body, with a choice of Auto, Show or Hide. */
+/* (The two sliders of the disc are as long as each other.) */
+.disc-value { min-width: 4.5rem; }
 .path-list { display: grid; gap: 2px; margin: 4px 0; }
 .path-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .path-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .path-row > .path-mode { flex: none; width: 72px; min-height: 24px; padding-block: 1px; }
 .path-row > .path-mode.quiet:not(:hover, :focus, [aria-expanded="true"]) { color: var(--text-2); }
-.path-reset { justify-self: start; min-height: var(--tap, 26px); }
+.path-reset { justify-self: start; }
 
 /* core-failure.ts: the physics engine did not load or failed. */
 .core-failure {
@@ -611,7 +609,7 @@ html.touch .scrub-met { min-height: 44px; }
 .cb-fire:not([hidden]) { display: inline-block; }
 .tl-now { position: absolute; top: -4px; bottom: 11px; width: 2px; margin-left: -1px; background: #7dff9a; pointer-events: none; z-index: 1; }
 .tl-now > span { position: absolute; top: -11px; left: 4px; font: 700 11px var(--mono); color: #7dff9a; }
-.tl-flown { position: absolute; left: 0; top: 11px; height: 5px; border-radius: 3px; background: rgba(125, 255, 154, 0.35); pointer-events: none; }
+.tl-flown { position: absolute; left: 0; top: 11px; height: 4px; border-radius: 2px; background: rgba(125, 255, 154, 0.35); pointer-events: none; }
 .scrubber.zoomed .tl-flown { top: 24px; }
 /* The end of the flight (flight-end.ts): a line at the end of the scale, and beside it, clear of the time cursor's handle, the flag that is dragged or clicked. */
 .tl-endline { position: absolute; top: -2px; bottom: 11px; width: 2px; margin-left: -1px; background: #b9bec7; pointer-events: none; }
@@ -664,7 +662,7 @@ html.touch .scrub-met { min-height: 44px; }
 .lock-label .lk-text { transition: opacity 0.15s; }
 .lock-label.old .lk-text { opacity: 0.5; transition: opacity 0.3s 0.25s; }
 .tp-locks { display: flex; gap: 8px; }
-.tp-locks .btn { flex: 1; min-height: 36px; }
+.tp-locks > .ui-btn { flex: 1; min-height: 36px; }
 .results-status:not(.error) { order: 9; } /* (its line is kept free: at the end, not above the outcome) */
 
 /* The target (target-ui.ts): a reticle's four corners around it, in the color of the nodes against its plane. */
@@ -682,4 +680,3 @@ html.touch .scrub-met { min-height: 44px; }
 .target-panel .ui-fold > div { display: grid; gap: 3px; }
 .target-panel .orbit-grid > .orbit-h:first-child { margin-top: 0; }
 .target-panel .ui-fold { margin-top: var(--sp-2); }
-.tp-target { min-height: 32px; }

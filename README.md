@@ -1180,6 +1180,8 @@ The Burns window is for exact values (`editor-ui.ts` NodesPanel, `nodes.css`): a
 each for the time and the three components. Type a value; press − or + by the step size chosen for the Δv rows (0.001, 0.01, 0.1, 1 or 10 m/s; for one click Shift takes the next larger, Alt the next smaller), or for the time by the part picked in it ("Setting a time" above); drag a
 row's label sideways; or use Arrow Up / Down or the mouse wheel in the field that has the focus. The steps below 0.1 m/s tune the projection, where 0.01 m/s before a
 flyby can move the next pass by 100,000 km and more; the burn is still flown only as closely as its engine allows ("Release: burn execution errors"), as their tooltips say. The name, engine and the remaining numbers are under Details.
+Always in view are the burn's Δv, its length and *Δv left* (`dvLeft` in `nodes.ts`): what the stage that fires it still has after this burn, on the same engine and with all above it as payload
+(the kilograms are in its tooltip and under Details). The readout *Δv left at end* in My readouts is another number: the spacecraft's, after every burn in the plan.
 "Aim for a flyby…" there (`aim-tool.ts`) adjusts the selected burn, one that has not fired yet, so the flight passes a body at the height and on the side asked for. It
 opens under the burn, needs no planner window, and runs the same corrector as the planner's Refine (`corrector.ts`). A result stays with the burn it is for, also when
 another is selected while it is worked out. For a burn that has fired the window offers "Correct course…" instead: a new burn for what the fired one missed by.
@@ -1222,9 +1224,13 @@ above the wanted one about five seconds after they stop being wanted. Tiers wide
 browser reports at least 4 GB of memory, and even then take 8192 only when the body is more than
 1400 CSS px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
 licenses: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app). Most maps
-are public-domain mission mosaics; the Sun, Venus, Saturn, Uranus and Neptune, which have none, use
+are public-domain mission mosaics; the Sun, Venus, Saturn and Neptune, which have none, use
 Solar System Scope maps under CC BY 4.0 (credited there). The Sun's single 1024 tier goes on its unlit
-material once the page is idle. Only the five small Uranian moons stay flat-colored.
+material once the page is idle. Every body has a map
+(`planet-texture-files.test.ts` checks). Two sets are made here from mission images first: Uranus from
+Hubble's OPAL maps (`scripts/make-uranus-map.py`) and its five moons from Voyager 2 images
+(`scripts/make-uranian-moon-maps.py`, needs SPICE). Voyager 2 saw only their southern hemispheres; the
+rest of each is one flat tone, and that is the side in sunlight from 2007 to 2050.
 
 **Sky** (`src/app/sky.ts`). Real stars (8,849, to magnitude 6.5, from NASA's SKY2000 catalog) and the Milky
 Way's glow (from a NASA star map), about 190 kB together, stored in ICRF directions and turned by the

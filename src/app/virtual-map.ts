@@ -10,7 +10,7 @@
  * the pointer also while the view is zoomed, and the rest of the app hears of a change no more often than it draws.
  */
 import './virtual.css';
-import { el, setText } from './dom';
+import { button, el, setText } from './dom';
 import { fmtAngle } from './numfmt';
 import { MAP } from './palette';
 import { BODIES, bodyIndex } from './physics';
@@ -157,8 +157,7 @@ export class VirtualOrbitMap {
       return { at, lead, icon, role: null };
     };
     this.parts = { tilt: part('tilt'), node: part('node'), turn: part('turn'), craft: part('craft'), b: part('b'), a: part('a') };
-    const done = el('button', { className: 'ui-btn primary', type: 'button', textContent: 'Done' });
-    done.onclick = () => this.edit(false);
+    const done = button('Done', () => this.edit(false), 'primary');
     this.bar.append(el('span', {}, el('b', { textContent: 'Shaping the virtual orbit' }), el('small', { textContent: 'Drag its handles · Shift for fine control' })), done);
     window.addEventListener('keydown', (e) => this.key(e), true);
     const kept = loadOrbit((id) => bodyIndex(id) >= 0);
