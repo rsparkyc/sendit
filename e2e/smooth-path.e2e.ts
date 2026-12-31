@@ -95,7 +95,7 @@ test('every revolution of a long flight and of the coast past its next burn is d
   console.log(`Vertices and largest corner: ${JSON.stringify(corners)}`);
   expect(corners.plannedFaint[0]).toBeGreaterThan(5000);
   expect(corners.coastFaint[0]).toBeGreaterThan(20_000);
-  // (With points around the cursor only: 17 and 14.)
+  // (With points around the burn only, the coast's is 14 degrees.)
   for (const part of Object.keys(corners)) expect(corners[part][1], part).toBeLessThan(4);
 });
 
