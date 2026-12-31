@@ -19,12 +19,8 @@
       "draws": "the chain seen from above, and a flyby close up",
       "drawing": 2
     },
-    "src/app/moon-map.ts": {
-      "draws": "a tour of moons, on the pass map's lines",
-      "drawing": 1
-    },
     "src/app/pass-map-view.ts": {
-      "draws": "the pass map: \"Where next?\", a Tisserand graph",
+      "draws": "the map of orbits, a Tisserand graph: \"Where next?\" and a tour of moons",
       "drawing": 1
     },
     "src/app/porkchop-plot.ts": {
@@ -109,7 +105,6 @@
       "select": { "n": 1, "why": "to clean up" }
     },
     "src/app/pass-map.ts": {
-      "button": { "n": 1, "why": "to clean up" },
       "role": { "n": 1, "why": "the map itself, gone over with the arrow keys" }
     },
     "src/app/planner-ui.ts": {

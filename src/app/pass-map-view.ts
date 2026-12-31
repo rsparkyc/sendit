@@ -1,11 +1,13 @@
 /**
- * The Flyby chain tab's "Where next?" map, without the page (pass-map.ts has that): what is on it and its picture. Every orbit about
+ * The map of orbits, without the page (pass-map.ts has that): its picture, what lies on it, and what a place on it is. "Where next?"
+ * of the Flyby chain tab and the tour of moons (moon-map.ts) are both this one. Every orbit about
  * the central body (the Sun, or another: system-view.ts) is a point, its periapsis across and its apoapsis up. Each planet has lines, in its color, of the orbits that meet it at
  * one v∞ (a Tisserand graph; the math is planning/tisserand.ts): where two planets' lines cross, an orbit goes between them. A flyby
  * keeps its v∞, so what it can do is one such line. The chain's legs are the orbits really flown, from their
  * Lambert or resonant solutions; the planets' lines are for circles in one plane.
  */
-import { systemView, type MapAxes, type MapBody, type MapLook } from './system-view';
+import { esc } from './dom';
+import { systemView, type MapAxes, type MapBody, type MapLook, type SystemView } from './system-view';
 import { bodyColor, CHAR, labeler, LINE, type Box } from './flyby-view';
 import { arrivalLeast, ballisticPeriapsis, circular, curve, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, orbitThrough, passesNeeded, pumpAt, resonancePumps, vInfAt, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
 
@@ -170,6 +172,23 @@ const tickText = (v: number): string => (v < 1e4 ? String(v) : v.toLocaleString(
 /** What the title and the longest number take at the left: 40 px about the Sun, more for thousands of km. */
 const labelRoom = ({ ticks, unit, axes }: MapLook): number => Math.max(40, Math.round(20 + CHAR * Math.max(0, ...ticks.filter((v) => v * unit.size >= axes.y[0] && v * unit.size <= axes.y[1]).map((v) => tickText(v).length))));
 
+/** An orbit by its distances from the center: "0.79 × 9.2 million km"; `bare`: without the unit. */
+export function orbitSize({ unit }: MapLook, o: Orbit, bare = false): string {
+  const at = (r: number) => {
+    const v = r / unit.size;
+    return unit.digits === 2 ? (v < 9.95 ? v.toFixed(2) : v.toFixed(1)) : v < 99.5 && unit.digits ? v.toFixed(1) : Math.round(v).toLocaleString('en-US');
+  };
+  return `${at(o.rp)} × ${at(o.ra)}${bare ? '' : ` ${unit.unit}`}`;
+}
+
+/** The v∞ at the bodies an orbit meets: of four at the most, those in `first` before others, in its order. */
+export function speedsText(met: readonly Meet[], first: readonly string[], noun: string): string {
+  if (!met.length) return `Meets no ${noun}`;
+  const rank = (m: Meet) => (first.includes(m.id) ? first.indexOf(m.id) : first.length);
+  const said = [...met].sort((a, b) => rank(a) - rank(b)).slice(0, 4);
+  return `v∞ ${met.filter((m) => said.includes(m)).map((m) => `${m.name} ${(m.w / 1e3).toFixed(1)}`).join(', ')} km/s${met.length > 4 ? `, and ${met.length - 4} more` : ''}`;
+}
+
 /** Whether an orbit is on the map; `onMap`: on the one about the body everything goes around. */
 export const onLook = (o: Orbit, { axes: AXES }: { axes: MapAxes }): boolean => o.rp >= AXES.x[0] && o.rp <= AXES.x[1] && o.ra >= AXES.y[0] && o.ra <= AXES.y[1];
 export const onMap = (o: Orbit): boolean => onLook(o, systemView().look);
@@ -236,13 +255,14 @@ const clipFor = (f: MapFrame) => `<rect x="${f.l}" y="${f.t}" width="${fx(f.r - 
 
 /**
  * What does not move while a dot is dragged: the axes and the planets' lines, those of `strong` clear and with their v∞ written
- * on them, the others faint. `taken`: where its texts are, for the labels over it.
+ * on them, the others faint. `taken`: where its texts are, for the labels over it. `id`: this map's own
+ * on the page.
  */
-export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>): { svg: string; taken: Box[] } {
+export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>, id = 'pl-map'): { svg: string; taken: Box[] } {
   const { x, y } = mapScale(f);
   const { axes: AXES, unit, ticks, about } = f.look;
   const out = [open('pl-graph', f, 'aria-hidden="true"')];
-  out.push(`<clipPath id="pl-graph-clip">${clipFor(f)}</clipPath>`);
+  out.push(`<clipPath id="${id}-lines">${clipFor(f)}</clipPath>`);
   // (No orbit is closer to the center at its farthest than at its closest.)
   const edge = Array.from({ length: 25 }, (_, i) => f.l + (i * (f.r - f.l)) / 24).map((px) => `${fx(px)},${fx(Math.max(f.t, Math.min(f.b, y(1 / ((speedOf(AXES.x[0]) + ((px - f.l) / (f.r - f.l)) * (speedOf(AXES.x[1]) - speedOf(AXES.x[0]))) ** 2)))))}`);
   out.push(`<path d="M${f.l},${f.b}L${edge.join('L')}L${f.r},${f.b}Z" fill="#8b93a5" fill-opacity="0.1"/>`);
@@ -271,7 +291,7 @@ export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>): { 
   if (f.b - f.t > up.length * CHAR) out.push(label(0, 0, up, '', `text-anchor="middle" transform="translate(11,${fx((f.t + f.b) / 2)}) rotate(-90)"`));
 
   const path = (pts: readonly Orbit[]) => pts.map((o, i) => `${i ? 'L' : 'M'}${fx(x(o.rp))},${fx(y(o.ra))}`).join('');
-  out.push('<g clip-path="url(#pl-graph-clip)">');
+  out.push(`<g clip-path="url(#${id}-lines)">`);
   for (const clear of [false, true]) for (const p of g.planets) {
     if (strong.has(p.id) !== clear) continue;
     for (const { level, pts } of p.lines) out.push(`<path class="pl-planet-line" data-body="${p.id}" data-level="${level}" data-strong="${clear}" d="${path(pts)}" fill="none" stroke="${bodyColor(p.id)}" stroke-opacity="${clear ? 0.8 : 0.32}"/>`);
@@ -313,91 +333,180 @@ export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>): { 
   return { svg: out.join(''), taken: spots };
 }
 
-/** What is pointed at or chosen: a place on the pass's line (its pump angle), or any orbit, `ids` where two planets' lines cross. */
-export type Spot = { pump: number } | { orbit: Orbit; ids?: [string, string] };
+/** What the map is of: a system, with the axes and units it is shown in (the tour of moons has its own). */
+export type MapSystem = Pick<SystemView, 'about' | 'noun' | 'mu' | 'bodies' | 'look'>;
 
-/** What moves: the pass's line, its returns and planets, the legs, and the orbit pointed at and the one chosen. */
-export function passMapSvg(s: PassScene, d: PassMapData, f: MapFrame, at: Spot | null, chosen: Orbit | null, text: string, taken: readonly Box[] = []): string {
+/** Something on the map to point at. */
+export interface MapPoint {
+  /** What it is, the same whenever the map is drawn anew: 'return:3:4', 'body:venus', 'leg:2'. */
+  key: string;
+  orbit: Orbit;
+  shape: 'dot' | 'diamond' | 'badge';
+  color: string;
+  /** From its middle to its edge, px. */
+  size: number;
+  /** Not to be had: out of reach of one pass, or a dead end. */
+  hollow?: boolean;
+  /** Its edge is dark: a white dot, or an orbit that was flown. */
+  dark?: boolean;
+  /** Beside it where there is room; in it, in a badge. */
+  label?: string;
+  /** A click does something. */
+  takes?: boolean;
+  /** Its place on `main`'s line: the pump angle, rad. */
+  pump?: number;
+  /** The body it leads to and the least v∞ there, m/s: pointed at, it has that line, and the part of `main`'s that gets there. */
+  to?: { id: string; w: number };
+  /** Its class in the drawing, and what is said of it there. */
+  cls: string;
+  data?: Readonly<Record<string, string | number>>;
+}
+
+/** What lies over the bodies' lines. */
+export interface MapLayers {
+  /** The picture in a sentence. */
+  alt: string;
+  /** Bodies whose lines are clear, and the one whose crossings come first. */
+  strong: ReadonlySet<string>;
+  home?: string;
+  /** The likeliest first: of two at one place that one is meant, and it is drawn over the others (`fromTop`). */
+  points: readonly MapPoint[];
+  /** What passes can do; `whole`: with the orbits beyond one pass. */
+  passes: readonly { pass: Pass; color: string; whole: boolean }[];
+  /** The one of them the arrow keys follow. */
+  main?: Pass | null;
+  /** From orbit to orbit, in order; `planned`: not flown. */
+  ways?: readonly { from: Orbit; to: Orbit; color: string; planned?: boolean }[];
+  /** An apoapsis, or an orbit. */
+  goal?: { ra: number } | { at: Orbit } | null;
+  /** Key of the point that is picked out elsewhere on the page. */
+  aimed?: string | null;
+  chosen?: Orbit | null;
+  /** A click takes any orbit, not only a point. */
+  any?: boolean;
+}
+
+/** A place on the map: a point (`key`), a place on `main`'s line (`pump`), where two bodies' lines cross (`ids`), or just an orbit. */
+export interface Spot { orbit: Orbit; key?: string; pump?: number; ids?: [string, string] }
+export const spotOf = ({ key, orbit: { rp, ra }, pump }: MapPoint): Spot => ({ key, orbit: { rp, ra }, ...(pump === undefined ? {} : { pump }) });
+
+/** As they lie on the picture, the top one first: badges, diamonds, dots; of each those to be had, then the hollow ones. Drawn and pointed at in this order, so that what is seen is what is meant. */
+function fromTop(points: readonly MapPoint[], look: MapFrame['look']): MapPoint[] {
+  const seen = points.filter((p) => onLook(p.orbit, look));
+  return (['badge', 'diamond', 'dot'] as const).flatMap((shape) => [false, true].flatMap((hollow) => seen.filter((p) => p.shape === shape && !!p.hollow === hollow)));
+}
+
+/** What moves: what passes can do, the points, the ways between them, and the orbit pointed at and the one chosen. */
+export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | null, taken: readonly Box[] = [], id = 'pl-map'): string {
   const { x, y } = mapScale(f);
+  const { mu, bodies } = v;
   const place = (o: Orbit): [number, number] => [x(o.rp), y(o.ra)];
-  const path = (pts: readonly Orbit[]) => pts.map((o, i) => `${i ? 'L' : 'M'}${place(o).map(fx).join()}`).join('');
-  const out = [open('pl-pass-map', f, `role="img" aria-label="${text}"`)];
-  out.push(`<clipPath id="pl-pass-clip">${clipFor(f)}</clipPath><g clip-path="url(#pl-pass-clip)">`);
-  const p = s.pass;
-  const col = bodyColor(d.stops[d.stop]?.id ?? '');
-  if (p) {
-    out.push(`<path d="${path(p.all)}" fill="none" stroke="${DARK}" stroke-width="4"/><path class="pl-line" d="${path(p.all)}" fill="none" stroke="${col}" stroke-width="1.5" stroke-dasharray="6 3"/>`);
-    out.push(`<path d="${path(p.near)}" fill="none" stroke="${DARK}" stroke-width="8"/><path class="pl-reach" d="${path(p.near)}" fill="none" stroke="${col}" stroke-width="5"/>`);
+  const path = (pts: readonly Orbit[]) => pts.map((o, i) => `${i ? 'L' : 'M'}${fx(x(o.rp))},${fx(y(o.ra))}`).join('');
+  const line = (cls: string, d: string, color: string, width: number, more = '') => `<path${cls && ` class="${cls}"`} d="${d}" fill="none" stroke="${color}" stroke-width="${width}"${more}/>`;
+  const out = [open('pl-overlay', f, `role="img" aria-label="${esc(l.alt)}"`)];
+  out.push(`<clipPath id="${id}-over">${clipFor(f)}</clipPath><g clip-path="url(#${id}-over)">`);
+  const { goal, main } = l;
+  const dashes = 'fill="none" stroke="#fff" stroke-width="1.5" stroke-dasharray="2 4"';
+  if (goal && 'at' in goal) out.push(`<circle class="pl-goal" cx="${fx(x(goal.at.rp))}" cy="${fx(y(goal.at.ra))}" r="9" ${dashes}/>`);
+  else if (goal && goal.ra > f.look.axes.y[0] && goal.ra < f.look.axes.y[1]) out.push(`<path class="pl-goal" d="M${f.l},${fx(y(goal.ra))}H${fx(Math.min(f.r, x(goal.ra)))}" ${dashes}/>`);
+  for (const { pass, color, whole } of l.passes) {
+    // (Each path once for its dark edge and itself: this is done on every frame of a drag.)
+    const all = whole ? path(pass.all) : '', reach = path(pass.near);
+    if (whole) out.push(line('', all, DARK, 4), line('pl-line', all, color, 1.5, ' stroke-dasharray="6 3"'));
+    out.push(line('', reach, DARK, 8), line('pl-reach', reach, color, 5));
   }
-  /** The orbits that meet a planet just as fast as this one does. */
-  const like = (o: Orbit, cls: string) => {
-    for (const m of meets(o, d.bodies, d.muSun)) out.push(`<path class="${cls}" data-body="${m.id}" d="${path(curve(circular(m.a, d.muSun), m.w, 0, d.muSun))}" fill="none" stroke="${bodyColor(m.id)}" stroke-width="2"/>`);
-  };
-  // The planet pointed at: the orbits that meet it that slowly, and the part of the line that comes to it at all.
-  const pump = at && 'pump' in at ? at.pump : null;
-  const to = p && pump !== null ? p.targets.find((t) => t.pump === pump) : undefined;
-  if (p && to) {
-    const orbit = d.bodies.find((b) => b.id === to.id)!.orbit;
-    out.push(`<path class="pl-to-line" d="${path(curve(circular((orbit.rp + orbit.ra) / 2, d.muSun), to.w, 0, d.muSun))}" fill="none" stroke="${bodyColor(to.id)}" stroke-width="1.5"/>`);
-    out.push(`<path class="pl-to-part" d="${path((to.passes === 1 ? p.near : p.all).filter((o) => arrivalLeast(o, orbit, d.muSun, 2)))}" fill="none" stroke="#fff" stroke-width="2"/>`);
+  for (const { from, to, color, planned } of l.ways ?? []) {
+    const way = path([from, to]);
+    out.push(...(planned ? [line('', way, color, 2, ' stroke-dasharray="3 3"')] : [line('pl-tour-way', way, DARK, 4), line('', way, color, 2)]));
   }
-  const here = at && 'orbit' in at ? at.orbit : p && pump !== null ? orbitAt(p.at, p.w, pump, p.crank, d.muSun) : null;
-  if (chosen) like(chosen, 'pl-like');
-  else if (at && 'orbit' in at) like(at.orbit, 'pl-like');
+  const on = at?.key === undefined ? undefined : l.points.find((p) => p.key === at.key);
+  // The body pointed at: the orbits that meet it that slowly, and the part of the line that comes to it at all.
+  const to = on?.to && bodies.find((b) => b.id === on.to!.id);
+  if (on && to && main) {
+    out.push(line('pl-to-line', path(curve(circular(distance(to), mu), on.to!.w, 0, mu)), bodyColor(to.id), 1.5));
+    out.push(line('pl-to-part', path((on.hollow ? main.all : main.near).filter((o) => arrivalLeast(o, to.orbit, mu, 2))), '#fff', 2));
+  }
+  // The orbits that meet a body just as fast as this one does.
+  const like = l.chosen ?? (at && at.pump === undefined ? at.orbit : null);
+  if (like) for (const m of meets(like, bodies, mu)) out.push(line('pl-like', path(curve(circular(m.a, mu), m.w, 0, mu)), bodyColor(m.id), 2, ` data-body="${m.id}"`));
   out.push('</g>');
 
-  const legs = s.legs.flatMap((o, i) => (o && onLook(o, f.look) ? [{ i, at: place(o) }] : []));
-  const marks = (p?.marks ?? []).filter((o) => onLook(o, f.look));
-  const targets = (p?.targets ?? []).filter((o) => onLook(o, f.look));
+  const seen = l.points.filter((p) => onLook(p.orbit, f.look)).map((p) => ({ p, at: place(p.orbit) }));
   const spots: Box[] = [...taken, { x: 0, y: 0, w: f.l, h: f.h }, { x: 0, y: f.b, w: f.w, h: f.h - f.b }];
-  for (const m of [...marks, ...targets]) {
-    const [px, py] = place(m);
-    spots.push({ x: px - 5, y: py - 5, w: 10, h: 10 });
+  for (const { p, at: [px, py] } of seen) {
+    const r = p.shape === 'badge' ? 8 : 5;
+    spots.push({ x: px - r, y: py - r, w: 2 * r, h: 2 * r });
   }
-  for (const { at: [px, py] } of legs) spots.push({ x: px - 8, y: py - 8, w: 16, h: 16 });
   const near = labeler(f.w, f.h, spots);
-  marks.forEach((m) => {
-    const [px, py] = place(m);
-    const one = m.passes === 1;
-    out.push(`<circle class="pl-mark" data-ratio="${m.m}:${m.n}" data-passes="${m.passes}" cx="${fx(px)}" cy="${fx(py)}" r="${one ? 5 : 3.5}" fill="${one ? '#fff' : DARK}" stroke="${one ? DARK : col}" stroke-width="1.5"/>`);
-    const spot = near(`${m.m}:${m.n}`, px, py, 1, 1);
-    if (spot) out.push(label(...spot, `${m.m}:${m.n}`, one ? 'leg' : 'dim'));
-  });
-  for (const t of targets) {
-    const [px, py] = place(t);
-    const one = t.passes === 1;
-    const k = one ? 7 : 5;
-    out.push(`<path class="pl-target" data-body="${t.id}" data-passes="${t.passes}" d="M${fx(px)},${fx(py - k)}l${k},${k}l${-k},${k}l${-k},${-k}z" fill="${one ? bodyColor(t.id) : DARK}" stroke="${one ? '#fff' : bodyColor(t.id)}" stroke-width="1.5"><title>${t.name}</title></path>`);
+  const up = fromTop(l.points, f.look).reverse().map((p) => ({ p, at: place(p.orbit) }));
+  const of = (shape: MapPoint['shape']) => up.filter((q) => q.p.shape === shape);
+  const named = (p: MapPoint) => `class="${p.cls}"${Object.entries(p.data ?? {}).map(([k, t]) => ` data-${k}="${esc(String(t))}"`).join('')}`;
+  const look = (p: MapPoint) => `fill="${p.hollow ? DARK : p.color}" stroke="${p.hollow ? p.color : p.dark ? DARK : '#fff'}" stroke-width="1.5"`;
+  for (const { p, at: [px, py] } of of('dot')) out.push(`<circle ${named(p)} cx="${fx(px)}" cy="${fx(py)}" r="${fx(p.size)}" ${look(p)}/>`);
+  for (const { p, at: [px, py] } of of('diamond')) {
+    const k = p.size;
+    out.push(`<path ${named(p)} d="M${fx(px)},${fx(py - k)}l${k},${k}l${-k},${k}l${-k},${-k}z" ${look(p)}/>`);
   }
-  for (const { i, at: [px, py] } of legs) {
-    out.push(`<g class="pl-map-leg" data-leg="${i + 1}"><title>Leg ${i + 1}, as flown</title><circle cx="${fx(px)}" cy="${fx(py)}" r="7.5" fill="#1b2233" stroke="#fff" stroke-width="1.5"/><text x="${fx(px)}" y="${fx(py + 4)}" text-anchor="middle" class="lbl leg">${i + 1}</text></g>`);
+  for (const { p, at: [px, py] } of seen) {
+    const spot = p.label && p.shape !== 'badge' ? near(p.label, px, py, 1, 1) : null;
+    if (spot) out.push(label(...spot, esc(p.label!), p.hollow ? 'dim' : 'leg'));
   }
-  const ring = (cls: string, o: Orbit, r: number, more = '') => out.push(`<circle class="${cls}" ${more} cx="${fx(x(o.rp))}" cy="${fx(y(o.ra))}" r="${r}" fill="none" stroke="#ff7ac8" stroke-width="2.5"/>`);
-  if (chosen && onLook(chosen, f.look)) ring('pl-chosen', chosen, 11);
-  if (here && onLook(here, f.look)) ring('pl-here', here, 9, pump === null ? '' : `data-pump="${(pump * DEG).toFixed(2)}"`);
+  for (const { p, at: [px, py] } of of('badge')) {
+    out.push(`<g ${named(p)}><circle cx="${fx(px)}" cy="${fx(py)}" r="${p.size}" fill="#1b2233" stroke="#fff" stroke-width="1.5"/>${label(px, py + 4, esc(p.label ?? ''), 'leg', 'text-anchor="middle"')}</g>`);
+  }
+  const ring = (cls: string, o: Orbit, r: number, color = '#ff7ac8', more = '') => {
+    if (onLook(o, f.look)) out.push(`<circle class="${cls}"${more} cx="${fx(x(o.rp))}" cy="${fx(y(o.ra))}" r="${r}" fill="none" stroke="${color}" stroke-width="2.5"/>`);
+  };
+  const aimed = l.aimed && l.aimed !== at?.key ? l.points.find((p) => p.key === l.aimed) : null;
+  if (aimed) ring('pl-aimed', aimed.orbit, 11, '#fff');
+  if (l.chosen) ring('pl-chosen', l.chosen, 11);
+  if (at) ring('pl-here', at.orbit, Math.max(9, (on?.size ?? 0) + 2), undefined, at.pump === undefined ? '' : ` data-pump="${(at.pump * DEG).toFixed(2)}"`);
   out.push('</svg>');
   return out.join('');
 }
 
+/** How near is near enough, px: to a point, to where two lines cross, to the line. */
+const NEAR_POINT = 11, NEAR_CROSS = 7, NEAR_LINE = 6;
+/** A hollow point beside one to be had has to be this much nearer, px. */
+const HOLLOW = 3;
 /**
- * What a point of the map, px, is about: a return or a planet of the pass's line when one is near, where two planets' lines
- * cross, the line itself, or just the orbit there; null: no orbit (outside, or farthest below closest).
+ * What a place on the picture, px, is about: a point when one is near, where two bodies' lines cross, `main`'s line, or just the
+ * orbit there; null: no orbit (outside, or farthest below closest).
  */
-export function pointed(p: Pass | null, g: Graph, f: MapFrame, px: number, py: number): Spot | null {
+export function pointed(l: Pick<MapLayers, 'points' | 'main'>, g: Graph, f: MapFrame, px: number, py: number): Spot | null {
   const { x, y, orbit } = mapScale(f);
-  const near = <T>(all: readonly T[], of: (t: T) => Orbit, within: number): { t: T; d: number } | null => all.reduce<{ t: T; d: number } | null>((q, t) => {
-    const o = of(t);
-    const d = Math.hypot(x(o.rp) - px, y(o.ra) - py);
-    return d <= (q?.d ?? within) ? { t, d } : q;
-  }, null);
-  const own = (o: CurvePoint) => o;
-  const spot = p && near<CurvePoint>([...p.marks, ...p.targets].filter((o) => onLook(o, f.look)), own, 11);
-  const cross = near(g.crosses, (c) => c.orbit, 7);
-  // (A dot has crossings beside it: the nearer is meant.)
-  if (spot && !(cross && cross.d < spot.d - 1)) return { pump: spot.t.pump };
+  const off = (o: Orbit) => Math.hypot(x(o.rp) - px, y(o.ra) - py);
+  const near = <T>(all: readonly T[], of: (t: T) => Orbit, within: number): { t: T; d: number } | null => {
+    let best: { t: T; d: number } | null = null;
+    for (const t of all) {
+      const o = of(t);
+      if (!onLook(o, f.look)) continue;
+      const d = off(o);
+      if (d <= within && (!best || d < best.d)) best = { t, d };
+    }
+    return best;
+  };
+  /** From the middle of a point as its shape has it: up to its size is on it. */
+  const from = ({ orbit: o, shape }: MapPoint, qx: number, qy: number) => (shape === 'diamond' ? Math.abs(x(o.rp) - qx) + Math.abs(y(o.ra) - qy) : Math.hypot(x(o.rp) - qx, y(o.ra) - qy));
+  /** The pointer is on it, its edge included. */
+  const on = (p: MapPoint) => from(p, px, py) <= p.size + 0.75;
+  /** Nothing of `p` shows from under `q`. */
+  const hides = (q: MapPoint, p: MapPoint) => from(q, x(p.orbit.rp), y(p.orbit.ra)) + p.size * (q.shape === 'diamond' ? Math.SQRT2 : 1) <= q.size;
+  const all = fromTop(l.points, f.look);
+  // On points: the one on top, not one hidden under it whose middle is nearer (a tour has dozens at one place, and WebKit's pointer is in whole pixels).
+  // Only of two kinds, a diamond over a dot, the nearer, as each says something else: but not a hollow one of which nothing shows.
+  const under = all.filter(on);
+  const top = under.filter((p, i) => !i || (under.findIndex((q) => q.shape === p.shape) === i && !(p.hollow && under.slice(0, i).some((q) => hides(q, p)))));
+  const touched = near(top, (p) => p.orbit, Infinity);
+  // Beside them: the nearest, but a hollow one only when it is clearly nearer.
+  const [full, hollow] = [false, true].map((h) => near(all.filter((p) => !!p.hollow === h), (p) => p.orbit, NEAR_POINT));
+  const point = touched ?? (full && !(hollow && hollow.d < full.d - HOLLOW) ? full : hollow);
+  const cross = near(g.crosses, (c) => c.orbit, NEAR_CROSS);
+  // (A point has crossings beside it: off the point itself, the nearer is meant.)
+  if (point && !(cross && !touched && cross.d < point.d - 1)) return spotOf(point.t);
   if (cross) return { orbit: cross.t.orbit, ids: cross.t.ids };
-  const line = p && near<CurvePoint>([...p.near, ...p.all], own, 6);
-  if (line) return { pump: line.t.pump };
+  const line = l.main && near<CurvePoint>([...l.main.near, ...l.main.all], (o) => o, NEAR_LINE);
+  if (line) return { orbit: { rp: line.t.rp, ra: line.t.ra }, pump: line.t.pump };
   const o = orbit(px, py);
   return o && { orbit: o };
 }

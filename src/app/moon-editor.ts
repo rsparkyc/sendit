@@ -13,12 +13,13 @@ import { el, esc } from './dom';
 import { DurationField } from './duration-field';
 import { drawer } from './chain-views';
 import { flybySvg } from './flyby-view';
-import { MoonMap, orbitSize } from './moon-map';
+import { MoonMap } from './moon-map';
+import { orbitSize } from './pass-map-view';
 import { ask as question } from './ask-dialog';
 import { revived, stopName, type KeptTour } from './kept-tour';
 import { cutTour, moreTime, OptionList, optionText, plainAsk, refusalText, wishesOf, without } from './moon-hand';
 import type { MoonAsk, MoonChoice, MoonFlyAnswer, MoonGoalAsked, MoonNext, MoonNextAnswer, MoonProgress, MoonRefusal, MoonSearchAnswer, MoonStop, MoonTour } from './moon-types';
-import { burnNames, burnsOf, finer, firstGoal, firstLongest, goalFault, likelyOf, nameOf, orbitAfter, searchedFor, tourCenters, upTo, usefulMoons, type FoundArrival } from './moon-view';
+import { burnNames, burnsOf, finer, firstGoal, firstLongest, goalFault, likelyOf, nameOf, orbitAfter, searchedFor, tourCenters, tourLook, upTo, usefulMoons, type FoundArrival } from './moon-view';
 import type { MissionPlan } from './mission-layer';
 import { budget } from './nodes';
 import { fmtDv, fmtDvFine } from './numfmt';
@@ -215,7 +216,7 @@ export class MoonEditor {
       el('div', { className: 'pl-days' }, this.time.root),
       fold('How this works',
         el('div', { className: 'hint', textContent: 'A pass of a moon turns the ship’s way past it. Passing ahead of the moon takes speed off the ship’s orbit about the planet, passing behind it adds some, and neither costs fuel. After a burn into a very long orbit, one pass after another makes the orbit smaller.' }),
-        el('div', { className: 'hint', textContent: 'On the map every orbit about the planet is a point: how close it comes to the planet across, how far out it goes up. All orbits on one of a moon’s lines meet that moon at the same v∞, so a pass moves the ship along such a line, and where two moons’ lines cross it can change from one moon to the other.' }),
+        el('div', { className: 'hint', textContent: 'On the map every orbit about the planet is a point: how close it comes to the planet across, how far out it goes up. All orbits on one of a moon’s lines meet that moon at the same v∞, so a pass moves the ship along such a line, and where two moons’ lines cross it can change from one moon to the other. Point at an orbit to read how fast it meets each moon; the lines for those speeds then show too. The arrow keys do the same, with Shift from dot to dot.' }),
         el('div', { className: 'hint', textContent: 'By hand: each large dot on the map is a pass that can come next. Click one, then the next, and have the rest found whenever you like. How high a pass is follows from where the ship goes after it, so it is known once the next one is picked.' }),
         el('div', { className: 'hint', textContent: 'Finding a tour takes up to a minute; it takes the moons where they really are, and the ship on ellipses between them. Flying it takes two to six minutes: every pass is aimed and flown in the full simulation, and where a pass turns out not to lead on, another way or another tour is tried, so the list can change and get shorter. The last orbit is flown on for a year to see that it lasts. No burn goes exactly as planned: small corrections come on top as you fly.' })),
     ], [this.out, this.sum, el('div', { className: 'pl-row' }, this.flyBtn, this.restBtn, this.backBtn, this.flyHandBtn, this.changeBtn, this.findBtn, this.widerBtn, this.handBtn)]);
@@ -751,7 +752,7 @@ export class MoonEditor {
     const { hand, stops } = this;
     const selected = this.selected !== null && this.selected < stops.length ? this.selected : null;
     const next = hand && !this.live && !hand.loading ? hand.options : undefined;
-    this.map.update(this.view, { stops, selected, goal: this.goal, next, aimed: next && selected === null ? hand!.aimed : null, say: this.unseen() });
+    this.map.update(this.view, { stops, selected, goal: this.goal, next, aimed: next && selected === null ? hand!.aimed : null, say: this.unseen(), wait: hand?.loading && !this.live ? this.nextText(hand) : '' });
   }
 
   /** Whether a pass can come next that is no dead end. */
@@ -794,7 +795,7 @@ export class MoonEditor {
     const f = m && report(shown, m.minRadius);
     this.closePic.hidden = !f;
     if (f) this.closeDraw(flybySvg(f, m.gm, shown.body, nameOf(shown.body)));
-    const at = (q: { periapsis: number; apoapsis: number }) => orbitSize(view.central, { rp: q.periapsis + bodyRadius(view.central), ra: q.apoapsis + bodyRadius(view.central) });
+    const at = (q: { periapsis: number; apoapsis: number }) => orbitSize(tourLook(view.central), { rp: q.periapsis + bodyRadius(view.central), ra: q.apoapsis + bodyRadius(view.central) });
     const lines = z ? this.about1(z, this.selected!) : optionText(o!, at);
     const html = lines.map((t, i) => `<div${i ? '' : ' class="pl-where-first"'}>${esc(t)}</div>`).join('');
     if (this.closeText.innerHTML !== html) this.closeText.innerHTML = html;
@@ -928,7 +929,7 @@ export class MoonEditor {
     this.list.hidden = !stops.length;
     if (!stops.length) return this.list.replaceChildren();
     const radius = distanceMode() === 'radius';
-    const unit = orbitSize(view.central, { rp: 1, ra: 1 }).replace(/^\S+ × \S+ /, '');
+    const unit = orbitSize(tourLook(view.central), { rp: 1, ra: 1 }).replace(/^\S+ × \S+ /, '');
     const head = el('div', { className: 'pl-tour-row head', innerHTML: `<span></span><span>Stop</span><span>Date</span><span>${radius ? 'Radius' : 'Altitude'}, km</span><span title="Closest and farthest from the center of ${esc(nameOf(view.central))}">Orbit after, ${esc(unit)}</span><span>Burns, m/s</span>` });
     this.list.replaceChildren(head, ...stops.map((z, i) => {
       const o = orbitAfter(view.central, z);
@@ -936,7 +937,7 @@ export class MoonEditor {
       const dv = burnsOf(z);
       const name = stopName(view.central, z, i).replace(/^\d+\. /, '');
       const b = el('button', { type: 'button', className: 'pl-tour-row', title: `${plannerDate(z.t)}, ${days((z.t - stops[0].t) / DAY)} after the arrival`, dataset: { stop: String(i), kind: z.kind },
-        innerHTML: `<span>${z.kind === 'pass' ? i : ''}</span><span>${esc(name)}</span><span>${fmtDay(z.t)}</span><span>${Number.isFinite(alt) ? Math.round(alt / 1e3).toLocaleString('en-US') : '—'}</span><span>${o ? orbitSize(view.central, o, true) : '—'}</span><span>${dv >= 0.05 ? dv.toFixed(1) : '·'}</span>` });
+        innerHTML: `<span>${z.kind === 'pass' ? i : ''}</span><span>${esc(name)}</span><span>${fmtDay(z.t)}</span><span>${Number.isFinite(alt) ? Math.round(alt / 1e3).toLocaleString('en-US') : '—'}</span><span>${o ? orbitSize(tourLook(view.central), o, true) : '—'}</span><span>${dv >= 0.05 ? dv.toFixed(1) : '·'}</span>` });
       b.setAttribute('aria-expanded', String(i === selected));
       b.onclick = () => this.select(i);
       return el('div', { role: 'listitem', className: 'pl-tour-stop' }, b, i === selected ? this.detail(z, i) : null);
@@ -951,7 +952,7 @@ export class MoonEditor {
     if (z.pass) lines.push(z.pass.side === 'ahead' ? 'Passes ahead of the moon: takes speed off the ship' : 'Passes behind the moon: adds speed to the ship');
     const before = orbitAfter(view.central, stops[i - 1]);
     const after = orbitAfter(view.central, z);
-    if (after) lines.push(`Orbit ${before ? `${orbitSize(view.central, before, true)} → ` : ''}${orbitSize(view.central, after)}`);
+    if (after) lines.push(`Orbit ${before ? `${orbitSize(tourLook(view.central), before, true)} → ` : ''}${orbitSize(tourLook(view.central), after)}`);
     else if (z.kind === 'pass' && !z.pass) lines.push('How it is left follows from where the ship goes next');
     return lines;
   }
