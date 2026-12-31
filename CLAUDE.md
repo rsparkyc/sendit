@@ -33,6 +33,9 @@ needed from it:
 3. only say "nothing is running" after checking: the status bar's agent and shell counts, and
    `ps` for leftover `sleep`/`until` loops, Playwright browsers, `vite`, `cargo` or `node` processes.
 
+**Closing the session.** `/closeout` (`.claude/skills/closeout/SKILL.md`) checks that the session's work is merged, deployed
+and cleaned up, and says whether it can be closed.
+
 Another Claude session may be running in this repo at the same time. Leave its processes, worktrees and
 branches alone; if they seem stuck, tell the owner instead of killing them.
 

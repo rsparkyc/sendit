@@ -69,6 +69,17 @@ export function curve(at: Meeting, w: number, crank: number, mu: number, lo = 0,
 }
 
 /**
+ * Pump angles at which v-infinity w at a planet on a circle (speed vP) gives a closed orbit that goes around as the planet does.
+ * Below them it escapes; above them (only where w is more than vP) it goes around backward, which periapsis and apoapsis do not
+ * tell: those orbits have the places of others, met at another v-infinity. Null when there are none (from w = √3 vP on).
+ */
+export function progradePumps(vP: number, w: number): [number, number] | null {
+  const lo = Math.acos(Math.max(-1, Math.min(1, (vP * vP - w * w) / (2 * w * vP))));
+  const hi = w > vP ? Math.acos(-vP / w) : Math.PI;
+  return lo < hi ? [lo, hi] : null;
+}
+
+/**
  * Pump angles one ballistic pass can leave at, arriving at `pump`: the most it can turn (muP: the planet's GM, rMin: the
  * lowest safe radius) either way. It is that much only when the whole turn goes into the pump angle, with the crank kept.
  */

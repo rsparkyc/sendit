@@ -196,14 +196,14 @@ test('buttons, choices, texts, folds, questions and windows work, and the player
   await tab('Routes').click();
   await expect(tabs.locator('.cx-holds b')).toHaveText('Routes');
   await tab('Routes').press('ArrowRight');
-  await expect(tab('Where next?')).toBeFocused();
+  await expect(tab('Tisserand Graph')).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(tab('Chain')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('End');
   // One panel shows, named by its tab, and one tab is a stop of the Tab key.
   await expect(tabs.getByRole('tabpanel')).toHaveCount(1);
-  await expect(tabs.getByRole('tabpanel', { name: 'Where next?' })).toHaveText('Where the next pass can go.');
-  await expect(tabs.locator('[role="tab"][tabindex="0"]')).toHaveText('Where next?');
+  await expect(tabs.getByRole('tabpanel', { name: 'Tisserand Graph' })).toHaveText('Where the next pass can go.');
+  await expect(tabs.locator('[role="tab"][tabindex="0"]')).toHaveText('Tisserand Graph');
   const select = page.getByRole('combobox', { name: 'Body', exact: true });
   await select.selectOption({ label: 'Mars' });
   await expect(holds(page, select)).toHaveText('Mars');
