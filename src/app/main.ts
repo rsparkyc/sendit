@@ -2436,7 +2436,11 @@ let coastJob: { of: Coast; job: SlicedJob<SmoothPath> } | null = null;
 function coastLine(c: Float64Array, frame: FrameSpec, tBurn: number): SmoothPath | null {
   const { epoch } = store.get().plan;
   const x = coastPath, same = x && x.of === c && x.frame === frame && x.epoch === epoch && x.coverage === coverageVersion ? x : null;
-  if (same && same.tBurn === tBurn && !(same.path.short && !smoothDrag())) return same.path;
+  // (Smooth well past the burn still: a drag moves it by seconds.)
+  if (same && !smoothStale(same.path, [tBurn], SMOOTH_POINTS_COAST, smoothDrag())) {
+    same.tBurn = tBurn;
+    return same.path;
+  }
   const tr = same?.tr ?? flightLine(c);
   if (tr.n < 2) return null;
   const path = smoothTrajectoryJob(ctx, frame, tr, { seeds: [tBurn], budget: SMOOTH_POINTS_COAST, before: same?.path, ...(smoothDrag() ? { work: SMOOTH_WORK_DRAG } : {}) }, same?.path.base).step(Infinity)!;
