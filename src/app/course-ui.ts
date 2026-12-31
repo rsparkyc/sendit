@@ -7,7 +7,7 @@
 import { lowPassHtml, lowPassText } from './low-pass';
 import { aimsAhead, suggestedAltitude, withAim, type Aim } from './aims';
 import { bestEstimate } from './ahead';
-import { el, esc, fillBodySelect, note, noteHtml, valueRowHtml, type NoteLevel } from './dom';
+import { dayAndTime, el, esc, fillBodySelect, note, noteHtml, valueRowHtml, type NoteLevel } from './dom';
 import type { Editor } from './editor';
 import { burnsIgnited, flightOver, nowMet, nowT } from './flight';
 import { fmtDv } from './numfmt';
@@ -309,7 +309,7 @@ export class CoursePane {
       row('… from what tracking doesn’t know yet', `±${roughDistance(a.tracking)}`) +
       row('… from the burn’s own error', `±${roughDistance(a.own)}`) +
       (a.again < 0.8 * a.within ? row('If you work it out again just before it fires', `±${roughDistance(a.again)}`, 'By then tracking will know more. The burn itself stays as it was worked out now.') : '') +
-      row('The burn', `${small(r.dv)} ${esc(waitText(r.start - now))}, ${esc(fmtTime(r.start, 0))}`) +
+      row('The burn', `${small(r.dv)} ${esc(waitText(r.start - now))}, ${dayAndTime(esc(fmtTime(r.start, 0)))}`) +
       (b.later !== null && a.later !== null ? row('To make up after the pass', `${small(b.later)} without it, ${small(a.later)} with it`, 'A pass that is off sends the craft off course toward the next stop. This is what it typically costs to put that right.') : '') +
       this.budget(from, r.dv));
     if (r.plan) {

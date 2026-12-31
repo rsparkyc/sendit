@@ -706,7 +706,7 @@ export class MoonEditor {
   }
 
   private reveal(i: number): void {
-    this.list.querySelector(`[data-stop="${i}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (this.list.checkVisibility({ visibilityProperty: true })) this.list.querySelector(`[data-stop="${i}"]`)?.scrollIntoView({ block: 'nearest' }); // (see OptionList.reveal)
   }
 
   private render(): void {

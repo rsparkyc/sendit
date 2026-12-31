@@ -89,9 +89,9 @@ export class OptionList {
     this.rows.forEach((b, i) => { b.classList.toggle('aimed', i === aimed); b.disabled = busy; });
   }
 
-  /** Have row i in view (pointed at on the map). */
+  /** Have row i in view (pointed at on the map). Not while the enlarged map hides the list: what holds both would scroll, and the map move under the pointer. */
   reveal(i: number): void {
-    this.rows[i]?.scrollIntoView({ block: 'nearest' });
+    if (this.root.checkVisibility({ visibilityProperty: true })) this.rows[i]?.scrollIntoView({ block: 'nearest' });
   }
 }
 

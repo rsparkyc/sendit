@@ -21,6 +21,11 @@ export function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }
 
+/** A time (or a text that ends in one) as HTML that breaks, if it must, between the day and the time of day only: never in 2028-06-12. */
+export function dayAndTime(text: string): string {
+  return text.replace(/(\d{4}-\d\d-\d\d|T[+−-]\d+d) (\S+(?: (?:UTC|TDB))?)$/, (_, day: string, time: string) => `<span class="nowrap">${day}</span> <span class="nowrap">${time}</span>`);
+}
+
 /** Set an input's value unless the user is editing it. */
 export function setValue(input: HTMLInputElement | HTMLSelectElement, v: string): void {
   if (document.activeElement === input) return;
