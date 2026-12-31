@@ -1297,6 +1297,11 @@ The browser suite can be narrowed the way CI splits it (`e2e/playwright.config.t
 `PW_SUITE=ui` every other file; `PW_PREBUILT=1` serves the existing `dist/` instead of
 building first. For example `PW_SUITE=ui pnpm test:browsers --project=chromium --shard=2/4`.
 
+**Chromium draws on the GPU on a Mac.** Local runs on macOS start headless Chromium with `--use-angle=metal`
+(`e2e/chromium-launch.mjs`); Playwright's default is SwiftShader, which draws in software on 6 to 8 cores. CI and
+Linux are unchanged. `SENDIT_SOFTWARE_GL=1` goes back to SwiftShader, e.g. to reproduce a failure that only CI's slow
+frames show. A script that starts its own browser uses the same options: `chromium.launch(chromiumLaunch)`.
+
 ### Heavy local work: leases
 
 Many agents and worktrees share one Mac, so heavy local commands (Playwright, full vitest runs, builds,

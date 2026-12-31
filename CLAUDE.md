@@ -111,6 +111,9 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   (raising the budget, `SENDIT_LEASE_ALLOW_REPEAT`, running unleased) without the owner's say-so.
 - Run only the browser specs you touched locally; the full browser suite runs in GitHub CI. Local
   Playwright runs need `--config e2e/playwright.config.ts`.
+- **Chromium on the GPU:** on a Mac the Playwright config draws WebGL on the GPU. In your own scripts call
+  `chromium.launch(chromiumLaunch)` (from `e2e/chromium-launch.mjs`), not a bare `launch()`, which draws in
+  software on 6 to 8 cores. `SENDIT_SOFTWARE_GL=1` draws in software, as CI does.
 - Local browser runs (Playwright or `pnpm build`) need the Rust core built first:
   `sh core/scripts/build-web.sh`. Without it every page fails with "WebAssembly.compile(): expected magic
   word".
