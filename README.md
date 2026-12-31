@@ -769,6 +769,15 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     Diamonds are the other planets the line reaches, in the chain or not, each at the orbit that meets it slowest; pointing at one
     says the v∞ there and whether one pass is enough, and a click makes it the next stop. A leg's number says which leg it is; a click chooses its orbit. Leaving the first
     stop, the line is the launch's: every direction, no returns, and no flyby needed. Each of these looks for dates at once, and is one Undo step with them.
+  - **"Explore"** on that map is for trying things out with no destination, no dates and no search (`Explorer` in `explore-map.ts`, math in `src/planning/explore.ts`).
+    It begins with a planet alone. A click on any orbit that meets it leaves on that orbit; diamonds are the slowest way to each other planet. From then on the map is about the planet just
+    reached, at the v∞ it is met with: white dots return, diamonds go on, and so does any place on the thick line (when the orbit meets several planets, the row under the map asks which).
+    - The steps stay on the map as numbered points and under it as a row of planets; a click on either goes back there, and "Step back" takes back the last change, that one too. Under the map: v∞ and time so far, and the launch's v∞ and C3.
+    - Planets are on circles in one plane, so a step takes no time and the next line begins exactly where the last one ended. A pass turns no more than its lowest safe altitude allows.
+    - A planet not passed yet may be wherever it is needed. One passed before moves on at its own rate, so its diamonds are the orbits on which it is there; with none in reach of one pass its diamond is hollow and says how far off it is, and can be taken anyway.
+      An orbit crosses a circle twice, so all ways to fly the steps that meet the planets are kept (`Way`), and the time shown is that of the shortest: it can change with a later step.
+    - The chain, its dates and the plan are not touched; "Explore" again shows the chain, and what was explored is kept until the page is left. "Find dates" looks for dates for the steps as the Routes tab does for a route
+      (same workers), and only when there are some makes them the chain: one Undo step. With none it says why and all stays.
   - Any other point of that map is an orbit too, best where the lines of two planets cross. Pointing says its period, the v∞ at each planet it meets, and whether
     the pass looked at gives it. A click chooses it, and the row below lists the legs it can be (`leg-choice.ts`): between two stops that are neighbors already, or with
     one or two new stops. "Plan this leg" puts that in the chain and searches for the dates whose real leg comes closest to those two v∞.

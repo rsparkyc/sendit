@@ -191,8 +191,8 @@ export class Explorer implements MapGuest {
     const stops = [{ id: start, ratio: null as Ratio | null }, ...steps.map((s) => ({ id: s.to, ratio: s.ratio }))];
     this.trail.replaceChildren(...stops.flatMap(({ id, ratio }, i) => {
       const { name } = this.body(id);
-      const b = button(ratio ? `${ratio.m}:${ratio.n} ${name}` : name, () => this.backTo(i), 'small', { title: i === steps.length ? `${name}: you are here` : i ? `Go back to ${name}, stop ${i + 1}` : `Go back to leaving ${name}`, disabled: i === steps.length });
-      if (i === steps.length) b.setAttribute('aria-current', 'step');
+      const text = ratio ? `${ratio.m}:${ratio.n} ${name}` : name;
+      const b = i === steps.length ? el('b', { textContent: text, title: 'You are here' }) : button(text, () => this.backTo(i), 'small', { title: i ? `Go back to ${name}, stop ${i + 1}` : `Go back to leaving ${name}` });
       return i ? [el('span', { textContent: '›', ariaHidden: 'true' }), b] : [b];
     }));
     this.trail.scrollLeft = this.trail.scrollWidth;
@@ -213,7 +213,7 @@ export class Explorer implements MapGuest {
       ...l,
       alt: `Orbits by their closest and farthest from ${about}, with each ${noun}’s lines of equal v∞, ${steps.length ? `the ${steps.length === 1 ? 'step' : `${steps.length} steps`} taken, and what a pass of ${here.name} can give` : `and the slowest ways to leave ${here.name}`}`,
       strong: steps.length ? l.strong : new Set([here.id, ...(this.chosen?.to ?? []).map((b) => b.id)]),
-      points: [...first, ...l.points.map((p) => (p.key === legKey(steps.length) ? { ...p, takes: false } : p.shape === 'diamond' && this.off(p.orbit, bodyOf(p.key)!) ? { ...p, hollow: true } : p))],
+      points: [...first, ...l.points.map((p) => (p.key === legKey(steps.length) ? { ...p, takes: false, under: true } : p.shape === 'diamond' && this.off(p.orbit, bodyOf(p.key)!) ? { ...p, hollow: true } : p))],
       // From orbit to orbit along the line of the body passed between them.
       ways: steps.slice(1).map((s, i) => {
         const p = this.place(s.from);
@@ -275,7 +275,7 @@ export class Explorer implements MapGuest {
     if (info?.mark) return [first, `${info.mark.m}:${info.mark.n}, back at ${this.name} after ${this.long(info.period * info.mark.n)}`, this.passed(info), info.passes > 1 ? 'Come back another way first' : 'Click to come back'];
     const id = bodyOf(at?.key);
     const f = id ? this.flight(orbit, id) : null;
-    const met = id && f && `v∞ at ${this.body(id).name} ${km(info?.target?.w ?? vInfAt(orbit, this.place(id).a, view.mu) ?? 0)} km/s, after ${this.long(f.tof)}`;
+    const met = id && `v∞ at ${this.body(id).name} ${km(info?.target?.w ?? vInfAt(orbit, this.place(id).a, view.mu) ?? 0)} km/s${f ? `, after ${this.long(f.tof)}` : ''}`;
     if (info?.target) return [first, met || speeds, this.passed(info), info.passes > 1 ? 'Come back first: a white dot' : this.goes(orbit, this.body(info.target.id))];
     const { to, no } = id ? { to: [this.body(id)], no: null } : this.way({ ...at, orbit });
     const how = info ? this.passed(info) : no ? this.refused(no) : this.here.w === null ? this.launch(orbit) : `One pass of ${this.name} is enough`;

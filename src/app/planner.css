@@ -258,9 +258,8 @@
 .pl-where-leg > .ui-btn { white-space: nowrap; }
 /* Exploring (explore-map.ts): the steps so far, on one line that goes on to the left, and what is done with them. */
 .pl-explore-foot { flex: none; box-sizing: border-box; min-height: calc(var(--ctl-h) + 6px); display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px; padding: 0 6px 6px; font-size: var(--fs-small); }
-.pl-explore-foot > .ui-btn, .pl-explore-trail > .ui-btn { flex: none; white-space: nowrap; }
+.pl-explore-foot > .ui-btn, .pl-explore-trail > * { flex: none; white-space: nowrap; }
 .pl-explore-trail { display: flex; align-items: center; gap: 3px; overflow: auto hidden; scrollbar-width: none; }
-.pl-explore-trail > .ui-btn[aria-current] { padding: 0 2px; border-color: transparent; background: none; color: var(--text); font-weight: 600; opacity: 1; }
 :is(.pl-where-head > label, .pl-where-leg, .pl-explore-foot)[hidden] { display: none; }
 .pl-where-head > .ui-btn + .ui-btn { margin-left: 0; }
 /* Suggested routes (route-list.ts), in the same place. */

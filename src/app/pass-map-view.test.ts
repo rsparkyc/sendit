@@ -77,6 +77,20 @@ describe('Tisserand Graph', () => {
     expect(i.period / 86400).toBeCloseTo(0.75 * 224.7, 0);
   });
 
+  it('where the player is lies under all else, and crossings can be left out', () => {
+    const { x, y } = mapScale(f);
+    const { points } = layers(d);
+    const [dot] = points;
+    const here: MapPoint = { key: 'leg:9', orbit: dot.orbit, shape: 'badge', color: '#fff', size: 7.5, cls: 'pl-map-leg', label: '9' };
+    const at = (p: MapPoint[]) => pointed({ points: p }, g, f, x(dot.orbit.rp), y(dot.orbit.ra))!.key;
+    expect(at([dot, here])).toBe('leg:9');
+    expect(at([dot, { ...here, under: true }])).toBe(dot.key);
+    expect(at([{ ...here, under: true }])).toBe('leg:9');
+    const [c] = g.crosses;
+    expect(pointed({ points: [] }, g, f, x(c.orbit.rp), y(c.orbit.ra))!.ids).toBeDefined();
+    expect(pointed({ points: [], crosses: false }, g, f, x(c.orbit.rp), y(c.orbit.ra))!.ids).toBeUndefined();
+  });
+
   it('every planet from Mercury to Pluto has its lines and its name, at both sizes, and the inner ones most of the room', () => {
     for (const [w, h] of [[290, 240], [460, 380]]) {
       const q = mapFrame(w, h);

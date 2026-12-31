@@ -254,7 +254,7 @@ function inPlace(here: Here, to: Place, [lo, hi]: Pumps, mu: number): { pump: nu
     });
     was = now;
   }
-  return found.sort((a, b) => a - b).filter((x, i, all) => !i || x - all[i - 1] > 2e-3).flatMap((pump) => {
+  return found.sort((a, b) => a - b).filter((x, i, all) => !i || x - all[i - 1] > 0.015).flatMap((pump) => {
     const o = orbit(pump);
     const w = o && speedOn(o, to, mu);
     return o && w ? [{ pump, orbit: o, w }] : [];
