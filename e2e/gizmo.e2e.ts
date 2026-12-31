@@ -624,14 +624,14 @@ for (const touch of [false, true]) {
         p = { x: g.x + ((target.x - g.x) * k) / 12 + nx * off, y: g.y + ((target.y - g.y) * k) / 12 + ny * off };
         await fire('pointermove', p.x, p.y, 1);
         if (k < 4) continue;
-        // Right after the move (no frame or replay in between) and a frame later: the grip is on the drawn line at
-        // the node's time (between two samples where they are drawn far apart), and the pointer is off it.
+        // Right after the move (no frame or replay in between) and a frame later: the grip is on the way it slides along
+        // (the flight without the burn: drag-coast.e2e.ts) at the node's time, and the pointer is off it.
         for (let f = 0; f < 2; f++) {
           const r = await page.evaluate(() => {
             const w = (window as any).sendit;
             const b = document.querySelector('[data-testid="gizmo-time"]')!.getBoundingClientRect();
             const n = w.nodesOf()[0].node;
-            return { gx: b.x + b.width / 2, gy: b.y + b.height / 2, m: w.screenAt(n.t, true, true) };
+            return { gx: b.x + b.width / 2, gy: b.y + b.height / 2, m: w.wayAt(n.t, true) };
           });
           expect(r.m, `step ${k}: the node's point is drawn`).not.toBeNull();
           expect(Math.hypot(r.gx - r.m.x, r.gy - r.m.y), `step ${k} frame ${f}: grip on the trajectory`).toBeLessThan(2);

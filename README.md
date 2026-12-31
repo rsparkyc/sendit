@@ -755,7 +755,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     resonant changes length.
   - The tab opens with Earth, Venus, Earth on the first dates after the mission's start on which that can be flown
     (`opening-chain.ts`: five launch windows that come back every 8 years less 2.4 days; looked at over 1950 to 2100, every one can be flown).
-  - "Where next?" on the pinned map (`pass-map.ts`, drawn by `pass-map-view.ts`, math in `src/planning/tisserand.ts`)
+  - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and "Where next?". "Suggest routes" and "Where next?" before
+    the planets under "Add a stop" open the last two. "Enlarge" is for "Where next?" only: another view has its usual size, and "Where next?" is as large as it was on the way back. Enlarged, the tabs share a line with its own controls.
+  - "Where next?", over the pinned map (`pass-map.ts`, drawn by `pass-map-view.ts`, math in `src/planning/tisserand.ts`)
     puts a map of orbits in its place: closest to the Sun across, farthest up (a Tisserand graph). Every planet from Mercury to Pluto has its
     lines there, in its color: all orbits on one line meet that planet at the same v∞, the number on it. The planets of the chain, and those the pass can
     reach, are clear, the others faint. The axes go by orbital speed (−1/√r), so that the inner planets get two thirds of the map and Pluto is still on it,
@@ -782,7 +784,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     - Tours are searched and flown in a planner worker of their own, so that another planner job does not end one that takes minutes.
     - A flown tour is kept beside the plan (`kept-tour.ts`), undone and saved with it, but is never in the plan or a link: its burns are one line in the burn list and one band on the timeline. The plan it makes is also saved as the flight as planned (`profile.ts`). What counts as coming by a body, and as the same pass at another time, goes by the body's own orbit (`pass-scale.ts`): moons come round in days. One not flown yet is kept in the browser for that flight.
     - Radiation is not modeled.
-  - "Suggest routes", beside "Where next?" on the pinned map, lists whole sequences in the map's place (`route-list.ts`), each on real
+  - "Suggest routes", the Routes tab beside "Where next?", lists whole sequences in the map's place (`route-list.ts`), each on real
     dates. It works in two steps:
     1. Which sequences to try (`src/planning/routes.ts`: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). This knows no dates:
        planets move on circles in one plane, a pass turns no more than the lowest safe altitude allows, and same-planet
@@ -1147,7 +1149,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three color pairs (palette.ts `GIZMO`;
   filled = plus, ring = minus, each labeled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
   handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);
-  dragging the dashed center grip moves the node along the trajectory (burn time). Each drag is one undo step. The
+  dragging the dashed center grip moves the burn in time, along the flight without it (`burn-way.ts`): the flight up to its
+  ignition, then the coast it leaves (purple, drawn for the drag), since a burn that is moved does not happen where it was.
+  The way stays the same during the drag, for any burn, and ends where the burns before and after it do not let it on. The
+  next burn's coast comes with every replay; a later one's is asked for when that burn is selected, and until it is there
+  the grip goes back but not on. A coast is sent some 130 low orbits far, and grows from the burn's new time as the grip
+  gets on. Whether the way is seen does not matter: behind a body the grip goes on, dimmed (`path-drag.ts`). Where the two halves of
+  an orbit are drawn together, at the limb or edge-on, it goes on the way it was going, so a pointer that turns back there takes
+  it around. The text under the grip says when the burn ignites and where the ship is then. Each drag is one undo step. The
   handles are DOM elements over the canvas: a touch that starts on one edits, any other touch moves the camera.
   Each handle pair lies along its burn axis as the camera sees it (the node's frame at the node: prograde, normal,
   radial out from the spacecraft state relative to the reference body, built as the physics builds the thrust

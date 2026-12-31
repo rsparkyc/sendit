@@ -46,8 +46,7 @@ export class RouteList {
   /** The chain has changed since `update`: the routes may leave from another stop than it does, so none is taken. */
   private stale = false;
 
-  /** `back`: the button to the top-down map. */
-  constructor(private readonly host: RouteListHost, back: HTMLElement) {
+  constructor(private readonly host: RouteListHost) {
     this.flybys.value = '3';
     const { speed, noun } = host.view;
     const [least, most] = [V_LEAST, V_MOST].map((v) => Number((v * speed).toPrecision(3)));
@@ -58,7 +57,7 @@ export class RouteList {
     this.speed.value = this.figure(V_USUAL * speed);
     this.finder = new RouteFinder(host, () => this.render());
     this.root = el('div', { className: 'pl-routes', hidden: true },
-      el('div', { className: 'pl-routes-head' }, el('label', {}, this.title, this.to), back),
+      el('div', { className: 'pl-routes-head' }, el('label', {}, this.title, this.to)),
       el('div', { className: 'pl-routes-head' }, el('label', {}, 'Leave at v∞ up to ', this.speed, ' km/s'), this.c3, el('label', {}, 'Flybys up to ', this.flybys)),
       el('div', { className: 'pl-routes-caveat', textContent: `The v∞ limit only picks which routes to try, as if the ${noun}s moved on circles in one plane. On real dates a route can leave faster than that. Click one to make it the chain.` }),
       this.said, this.list);
