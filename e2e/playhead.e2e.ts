@@ -159,6 +159,9 @@ test('a zoom away from the playhead stays put; the button at the edge brings the
   expect((await state(page)).win).toEqual(win);
   const back = page.getByRole('button', { name: 'Bring the time cursor into view' });
   await expect(back).toHaveText('→');
+  // No label of the axis is drawn through it.
+  const b = (await back.boundingBox())!;
+  for (const lab of await page.locator('.scrub-axis .ax').all()) { const l = (await lab.boundingBox())!; expect(l.x + l.width).toBeLessThanOrEqual(b.x); }
   await back.click();
   await expect(back).toBeHidden();
   await atItsTime(page, 'brought back');

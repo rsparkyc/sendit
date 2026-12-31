@@ -46,6 +46,8 @@ export const MIN_WINDOW = 20; // s
 const BAND_PX = 12;
 /** So far either way of the playhead a press takes it, px (.tl-grip is as wide). */
 const GRIP_PX = 8;
+/** So near the edge no axis label is drawn where the button that brings the playhead back is, px. */
+const AWAY_PX = 56;
 
 /** Smallest nice step giving at most `maxTicks` ticks over `span` seconds. */
 export function niceStep(span: number, maxTicks: number): number {
@@ -676,9 +678,10 @@ export class Timeline {
     const step = axisStep(w0, w1, s.plan.epoch, W);
     const ep = s.plan.epoch;
     const first = Math.ceil((w0 - ep) / step) * step;
-    const labels: HTMLElement[] = [];
+    const labels: HTMLElement[] = [], awayTo = sideOf(this.shown(s), [w0, w1]);
     for (let m = first; ep + m <= w1 + 1e-6; m += step) {
       const x = ((ep + m - w0) / (w1 - w0)) * 100;
+      if (awayTo && (awayTo < 0 ? x : 100 - x) * W < 100 * AWAY_PX) continue;
       const lab = el('span', { className: 'ax', textContent: axisTime(m, step, axisLabel) });
       lab.style.left = `${x}%`;
       labels.push(lab);
