@@ -18,7 +18,7 @@ import { KNOWN, allKnown, openShare } from './tracking';
 import { SPREAD_HINT, TRACKING_HINT, spreadText } from './tracking-view';
 import { burnsDone, burnsIgnited, earliestIgnition, flightOver, nowMet, progressKey, verdict } from './flight';
 import { ask, showShareLink } from './ask-dialog';
-import { button, checkbox, el, esc, fact, fillBodySelect, formatMet, note, noteHtml, section, setLevel, setSummary, setText, setValue, type ValueRow, valueRow, valueRowHtml } from './dom';
+import { button, checkbox, el, entryButton, esc, fact, fillBodySelect, formatMet, note, noteHtml, section, setLevel, setSummary, setText, setValue, type ValueRow, valueRow, valueRowHtml } from './dom';
 import { burnCount, separationCount } from './burn-countdown';
 import { setTimeEl, tickCounts, timeEl, timeHtml, hydrateTimes } from './time-el';
 import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -1321,7 +1321,7 @@ export class EventsPanel {
         e.stopPropagation();
         this.ctx.focusBody(ev.body);
       }, 'small', { title: `Focus camera on ${bodyName(ev.body)}`, ariaLabel: `Focus camera on ${bodyName(ev.body)}` });
-      const rowEl = el('div', { className: `event-row ${x.failure ? 'failure' : ''} ${x.role} k-${ev.kind}${s.selectedEvent === x.index ? ' selected' : ''}`, dataset: { index: String(x.index), marker: `ev:${x.index}` } },
+      const rowEl = el('div', { className: `ui-entry event-row ${x.failure ? 'failure' : ''} ${x.role} k-${ev.kind}${s.selectedEvent === x.index ? ' selected' : ''}`, dataset: { index: String(x.index), marker: `ev:${x.index}` } },
         timeEl(ev.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: eventLabel(x, bodyName) }),
         el('span', { className: 'eval', title: spreadText(spreadOf(s.spread, ev), ev.altitude) ? SPREAD_HINT : '', textContent: `${fromSurface(ev.altitude, ev.body)}${spreadText(spreadOf(s.spread, ev), ev.altitude)} · ${formatSpeed(ev.speed)}` }),
@@ -1339,29 +1339,29 @@ export class EventsPanel {
       const key = `${g[0].ev.body}:${g[0].index}`;
       const open = this.expanded.has(key) || g.some((x) => x.index === s.selectedEvent);
       const alts = g.map((x) => x.ev.altitude);
-      const sum = el('button', { className: 'event-row apsis-group', type: 'button', ariaExpanded: String(open) },
+      const sum = entryButton([
         timeEl(g[0].ev.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: `${open ? '▾' : '▸'} ${g.length} apsides at ${bodyName(g[0].ev.body)} (near-circular)` }),
-        el('span', { className: 'eval' }, `${fromSurface(Math.min(...alts), g[0].ev.body)} – ${fromSurface(Math.max(...alts), g[0].ev.body)} · until `, timeEl(g[g.length - 1].ev.t - epoch)));
-      sum.onclick = () => {
+        el('span', { className: 'eval' }, `${fromSurface(Math.min(...alts), g[0].ev.body)} – ${fromSurface(Math.max(...alts), g[0].ev.body)} · until `, timeEl(g[g.length - 1].ev.t - epoch)),
+      ], () => {
         if (this.expanded.has(key)) this.expanded.delete(key);
         else this.expanded.add(key);
         this.render();
-      };
+      }, 'event-row apsis-group', { ariaExpanded: String(open) });
       this.list.append(sum);
       if (open) for (const x of g) this.list.append(row(x));
     }
     if (distant.length) {
       const open = this.expanded.has('distant') || distant.some((x) => x.index === s.selectedEvent);
-      const sum = el('button', { className: 'event-row apsis-group distant-group', type: 'button', ariaExpanded: String(open) },
+      const sum = entryButton([
         el('span', { className: 'emet', textContent: '' }),
         el('span', { className: 'ename', textContent: `${open ? '▾' : '▸'} Distant bodies (${distant.length})` }),
-        el('span', { className: 'eval', textContent: `closest points to ${distant.map((x) => bodyName(x.ev.body)).join(', ')}: not encounters, not drawn on the map` }));
-      sum.onclick = () => {
+        el('span', { className: 'eval', textContent: `closest points to ${distant.map((x) => bodyName(x.ev.body)).join(', ')}: not encounters, not drawn on the map` }),
+      ], () => {
         if (this.expanded.has('distant')) this.expanded.delete('distant');
         else this.expanded.add('distant');
         this.render();
-      };
+      }, 'event-row apsis-group distant-group', { ariaExpanded: String(open) });
       this.list.append(sum);
       if (open) for (const x of distant) this.list.append(row(x));
     }
@@ -1397,7 +1397,7 @@ export class EventsPanel {
     if (!list.length) return;
     this.planeList.append(el('div', { className: 'sub', textContent: `Nodes on ${label}` }));
     const row = (c: PlaneCrossing) => {
-      const r = el('div', { className: `event-row pnode ${c.ascending ? 'asc' : 'desc'}`, dataset: { marker: `pn:${list.indexOf(c)}` } },
+      const r = el('div', { className: `ui-entry event-row pnode ${c.ascending ? 'asc' : 'desc'}`, dataset: { marker: `pn:${list.indexOf(c)}` } },
         timeEl(c.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: c.ascending ? '▲ Ascending node' : '▼ Descending node' }),
         el('span', { className: 'eval', textContent: `${c.inclinationDeg.toFixed(2)}° relative inclination` }));
@@ -1413,15 +1413,15 @@ export class EventsPanel {
       const key = `pn:${g[0]}`;
       const open = this.expanded.has(key);
       const a = list[g[0]], b = list[g[g.length - 1]];
-      const sum = el('button', { className: 'event-row apsis-group', type: 'button', ariaExpanded: String(open) },
+      const sum = entryButton([
         timeEl(a.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: `${open ? '▾' : '▸'} ${g.length} node crossings at ${a.inclinationDeg.toFixed(2)}°` }),
-        el('span', { className: 'eval' }, 'until ', timeEl(b.t - epoch)));
-      sum.onclick = () => {
+        el('span', { className: 'eval' }, 'until ', timeEl(b.t - epoch)),
+      ], () => {
         if (open) this.expanded.delete(key);
         else this.expanded.add(key);
         this.renderCrossings();
-      };
+      }, 'event-row apsis-group', { ariaExpanded: String(open) });
       this.planeList.append(sum);
       if (open) for (const i of g) this.planeList.append(row(list[i]));
     }

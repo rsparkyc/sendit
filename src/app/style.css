@@ -59,8 +59,9 @@ html.touch .label .text { padding: 8px 6px; margin: -8px -6px; line-height: 16px
 /* (Paused, on the play button: not a switch.) */
 .ui-btn.tb-btn.active { color: #fff; border-color: var(--edge-strong); background: var(--surface-3); }
 .warp { font: 12px var(--mono); white-space: nowrap; min-width: 5.5em; text-align: center; color: var(--fg); }
-.tb-time { display: flex; flex-direction: column; font: 12px/1.25 var(--mono); }
-.tb-met { color: var(--muted); }
+.tb-time { display: flex; flex-direction: column; font: 12px/1.25 var(--mono); color: var(--muted); }
+.tb-date { color: var(--fg); }
+.tb-met { margin-top: -1px; }
 .tb-status { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
 .chip { font: 600 13px/1.4 system-ui, sans-serif; color: var(--fg); background: none; cursor: pointer; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.tone-ok { color: #08160e; background: var(--accent); border-color: var(--accent); }
@@ -138,14 +139,14 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .score.success { color: #0b1a10; background: var(--accent); font-weight: 700; padding: 5px 8px; border-radius: 4px; }
 .engine { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .engine > span { color: var(--muted); font-size: 12px; width: 22px; }
-.event-list { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+.event-list { font: 12px var(--mono); container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
 /* The times' column is as wide as the longest time of the flight as the clock writes it (EventsPanel.fitTimes), the same in both lists. */
-.event-row { display: grid; grid-template-columns: calc(var(--time-ch, 11) * 1ch) minmax(0, 1fr) auto; gap: 6px; align-items: baseline; font: 12px var(--mono); padding: 3px 5px; border-radius: 3px; cursor: pointer; border: 1px solid transparent; }
-html.touch .event-row { min-height: 44px; padding: 8px; align-items: center; }
-.event-row:hover { background: rgba(255,255,255,0.06); }
+.event-row { display: grid; grid-template-columns: calc(var(--time-ch, 11) * 1ch) minmax(0, 1fr) auto; gap: 6px; align-items: baseline; }
+html.touch .event-row { min-height: 44px; align-items: center; }
 .event-row.selected { border-color: rgba(255, 138, 61, 0.8); background: rgba(255, 138, 61, 0.12); }
 .emet { color: var(--muted); }
 .sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
+.event-list > .sub { font-family: system-ui, sans-serif; line-height: 1.4; }
 .event-row .emet { justify-self: start; }
 .event-row > :is(.ename, .eval) { overflow-wrap: anywhere; }
 .event-row .eval { grid-column: 2; color: var(--muted); font-size: 11px; }
@@ -196,7 +197,7 @@ html.touch .scrub { min-height: 44px; }
 .tl-tour { position: absolute; top: 0; height: 8px; min-width: 6px; background: rgba(255,138,61,0.4); border: 1px solid var(--burn); border-radius: 2px; }
 .tl-tour:hover { background: rgba(255,138,61,0.65); }
 .span.burn.short { border-right: 3px solid #ff4d4d; }
-.scrub-met { font: 12px var(--mono); min-width: 9em; text-align: right; }
+.scrub-met { min-width: 9em; justify-content: flex-end; }
 .scrubber { flex-wrap: wrap; row-gap: 2px; }
 .scrub-track { touch-action: pan-y; padding-bottom: 13px; }
 .scrub-axis { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; pointer-events: none; }
@@ -263,8 +264,7 @@ html.touch .scrub-ticks .span.burn { pointer-events: none; }
 .tap-pop { position: absolute; min-width: 240px; max-width: min(320px, calc(100vw - 16px)); box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--panel-solid); border: 1px solid var(--accent); border-radius: 10px; z-index: 8; box-shadow: 0 4px 18px rgba(0,0,0,0.6); }
 .tp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px -6px -2px 0; }
 .tp-time { font: 600 14px var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; }
-.tp-close { flex: none; width: 44px; height: 44px; margin: -6px -6px -6px 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 15px; cursor: pointer; touch-action: manipulation; }
-.tp-close:hover, .tp-close:focus-visible { color: var(--fg); background: rgba(255,255,255,0.07); }
+.tp-close { width: 44px; height: 44px; margin: -6px -6px -6px 0; }
 .tp-text { font-size: 12.5px; line-height: 1.4; color: var(--fg); }
 .ui-btn.tp-add { width: 100%; min-height: 36px; display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; touch-action: manipulation; }
 .tp-kbd { display: none; font: 11px var(--mono); padding: 1px 6px; border: 1px solid currentColor; border-radius: 4px; opacity: 0.7; line-height: 1.4; }
@@ -339,7 +339,6 @@ kbd { font: 12px var(--mono); padding: 1px 5px; border: 1px solid var(--line); b
 html.touch .fctl { flex-wrap: wrap; gap: 4px; }
 html.touch .fctl > input { flex: 1 0 100%; order: -1; }
 .obj small { font-size: 11px; }
-.apsis-group { width: 100%; text-align: left; font: 12px var(--mono); color: var(--fg); background: rgba(255,255,255,0.03); border: 1px dashed var(--line); }
 .apsis-group .ename { color: var(--muted); }
 
 
@@ -473,9 +472,7 @@ html.touch .ascent-detail summary { min-height: 44px; display: flex; align-items
 .orbit-h { margin: 10px 0 2px; color: var(--text-2); font: 600 11px system-ui, sans-serif; }
 .orbit-grid .real > b { color: #ffd36b; }
 .orbit-note { margin-top: 6px; }
-.tb-met { background: none; border: 0; border-bottom: 1px dashed var(--line); font: inherit; cursor: pointer; padding: 0 2px; }
 html.touch .tb-met { min-height: 44px; min-width: 44px; }
-.scrub-met { background: none; border: 0; border-bottom: 1px dashed var(--line); color: inherit; font: inherit; cursor: pointer; }
 html.touch .scrub-met { min-height: 44px; }
 
 /* Narrow windows: the status bar's orbit readout wraps instead of being cut off on a phone. */
@@ -633,9 +630,8 @@ html.touch .scrub-met { min-height: 44px; }
 .lock-label { position: absolute; z-index: 2; left: 0; top: 0; display: flex; align-items: center; gap: 3px; box-sizing: border-box; height: 24px; padding: 0 7px 0 1px; border: 1px solid var(--mc); border-radius: 5px; background: var(--panel-solid); color: var(--fg); font-size: 11.5px; white-space: nowrap; pointer-events: auto; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
 .lock-label.moving { cursor: grabbing; }
 .lock-label:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
-.lock-label .lk-lock { display: flex; align-items: center; justify-content: center; width: 20px; height: 22px; padding: 0; border: 0; background: none; color: var(--mc); cursor: pointer; }
+.lock-label > .ui-btn.lk-lock { display: flex; align-items: center; justify-content: center; width: 20px; min-width: 20px; height: 22px; min-height: 22px; }
 .lock-label .lk-lock svg { width: 12px; height: 12px; }
-.lock-label .lk-lock:hover { color: #fff; }
 .lock-label.none { border-style: dashed; color: var(--muted); }
 .lock-label .lk-text { transition: opacity 0.15s; }
 .lock-label.old .lk-text { opacity: 0.5; transition: opacity 0.3s 0.25s; }

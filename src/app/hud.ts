@@ -6,7 +6,7 @@
  * sits on screen is the layout's business (layout.ts).
  */
 import { KeysDialog } from './keys-dialog';
-import { button, el, esc, fillBodySelect, note, noteHtml, section, setSummary, valueRowHtml } from './dom';
+import { button, clockButton, el, esc, fillBodySelect, note, noteHtml, section, setSummary, valueRowHtml } from './dom';
 import { fmtTime, otherTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL } from './timefmt';
 import { frameLabel, frameExplain, type FrameSpec } from './frames';
 import { hasSurfaceFrame } from './orientation';
@@ -66,7 +66,7 @@ export class Hud {
   // The status bar's second line is the "other mode" reference (data-time-other): it shows the instant in the other
   // form whatever the time-display setting is.
   private readonly tbDate = el('span', { className: 'tb-date', dataset: { timeOther: '1' } });
-  private readonly tbMet = el('button', { className: 'tb-met', type: 'button' });
+  private readonly tbMet = clockButton('', null, 'tb-met');
   private readonly chip = el('button', { className: 'chip', type: 'button', title: CHIP_TIP });
   private readonly key = el('span', { className: 'tb-key' });
   private readonly warp = el('span', { className: 'warp' });

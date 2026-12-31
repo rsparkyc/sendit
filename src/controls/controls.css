@@ -50,6 +50,9 @@ html.cx, html.cx body { height: auto; overflow: visible; }
 .cx-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .cx-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .cx-popped { width: 300px; }
+.cx-columns { display: grid; grid-template-columns: 18px minmax(0, 1fr) 80px 76px; gap: 0 4px; }
+.cx-columns > :last-child { text-align: right; }
+.cx-under { padding: 0 0 4px 28px; }
 
 /* A map of orbits: as wide as in the planner, or, enlarged, all there is. */
 .cx-map { display: flex; width: 376px; height: 380px; border: 1px solid var(--edge); }

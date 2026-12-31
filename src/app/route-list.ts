@@ -5,7 +5,7 @@
  * list goes by what those take. It takes the top-down map's place while it is wanted, as "Where next?" does. A click on a
  * route makes it the chain, on the dates found (chain-editor.ts).
  */
-import { el, note, setText } from './dom';
+import { el, entryButton, note, setText } from './dom';
 import type { Ratio, Route, RouteQuery } from './planning-layer';
 import type { FoundDates } from './route-dates';
 import { ranked, RouteFinder, type FinderHost, type RouteRow } from './route-finder';
@@ -182,14 +182,12 @@ export class RouteList {
 
   private button(r: Route): HTMLButtonElement {
     const via = r.stops.slice(1, -1).map((id) => this.name(id));
-    const b = el('button', { type: 'button', className: 'ui-btn pl-route-row', title: `Make this the chain: ${r.stops.map((id) => this.name(id)).join(', ')}` },
-      el('b', { textContent: via.length ? `By ${via.join(', ')}` : 'Direct' }), el('span', { className: 'pl-route-dv' }), el('span', { className: 'pl-route-more' }));
-    b.onclick = () => {
+    const text = [el('b', { textContent: via.length ? `By ${via.join(', ')}` : 'Direct' }), el('b', { className: 'pl-route-dv' }), el('span', { className: 'pl-route-more' })];
+    return entryButton(text, () => {
       if (this.stale) return;
       const { found } = this.finder.rows.find((x) => x.route === r)!;
       this.host.use(r, found?.flyable ? found : null);
-    };
-    return b;
+    }, 'box pl-route-row', { title: `Make this the chain: ${r.stops.map((id) => this.name(id)).join(', ')}` });
   }
 
   private fill(b: HTMLButtonElement, { route, found }: RouteRow): void {

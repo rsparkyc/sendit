@@ -245,7 +245,7 @@ export class ChainEditor {
   /** On the last stop's card. */
   private readonly captureBox = el('div', { className: 'pl-capture' }, this.arrival, this.moonsBtn, el('div', { className: 'pl-capture-fields' }, this.periapsis.root, this.apoapsis.root), this.captureCost);
   /** Under the last stop's pickers: after as much as a grip takes. */
-  private readonly captureRow = el('div', { className: 'pl-capture-row' }, el('div', { className: 'pl-grip-room', ariaHidden: 'true' }, el('span', { textContent: '⠿' }), el('span', { className: 'pl-grip-name' })), this.captureBox);
+  private readonly captureRow = el('div', { className: 'pl-capture-row' }, el('div', { className: 'ui-btn icon grip pl-grip-room', ariaHidden: 'true' }, el('span', { textContent: '⠿' }), el('span', { className: 'pl-grip-name' })), this.captureBox);
   private last: ChainMsg | null = null;
   private busy = false;
   private pending: { loud: boolean } | null = null;
@@ -971,8 +971,8 @@ export class ChainEditor {
       this.dates.push(date);
       const role = i === 0 ? 'Depart' : i === n - 1 ? 'Arrive' : 'Flyby';
       const what = `Move stop ${i + 1} (${nameOf(s.id)})`;
-      const grip = el('button', { type: 'button', className: 'pl-grip', title: `${what}: drag, or press the arrow keys`, ariaLabel: `${what}, ${role}: arrow keys change its place` },
-        el('span', { className: 'pl-grip-dots', textContent: '⠿', ariaHidden: 'true' }), el('span', { className: 'pl-grip-name', textContent: `${i + 1}. ${role}` }));
+      const grip = button('', null, 'icon grip pl-grip', { title: `${what}: drag, or press the arrow keys`, ariaLabel: `${what}, ${role}: arrow keys change its place` });
+      grip.append(el('span', { className: 'pl-grip-dots', textContent: '⠿', ariaHidden: 'true' }), el('span', { className: 'pl-grip-name', textContent: `${i + 1}. ${role}` }));
       stopDrag(this.list, grip, i, (to) => this.move(i, to));
       this.grips.push(grip);
       const rm = btn('✕', () => this.removeStop(i), 'pl-rm', `Remove stop ${i + 1}`);

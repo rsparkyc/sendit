@@ -283,3 +283,32 @@ test('the app has no link to it', async ({ page, request }) => {
   const scripts = await page.locator('script[src], link[rel="modulepreload"]').evaluateAll((all) => all.map((e) => (e as HTMLScriptElement).src || (e as HTMLLinkElement).href));
   for (const s of scripts) expect(await (await request.get(s)).text(), s).not.toContain('controls.html');
 });
+
+test('a list entry is picked or opened, reads as picked also out of reach, and a clock goes on to the next one', async ({ page }) => {
+  await open(page);
+  const list = item(page, 'List entry');
+  const options = list.getByRole('radio');
+  await expect(options.nth(0)).toBeChecked();
+  await options.nth(1).click();
+  await expect(options.nth(1)).toBeChecked();
+  await expect(options.nth(0)).not.toBeChecked();
+  await expect(options.nth(2)).toBeDisabled();
+  // Dark text needs the light ground under it: disabled takes neither away.
+  const ground = () => options.nth(1).evaluate((e) => getComputedStyle(e).backgroundColor);
+  await page.mouse.move(0, 0);
+  const was = await ground();
+  await options.nth(1).evaluate((e: HTMLButtonElement) => { e.disabled = true; });
+  expect(await ground()).toBe(was);
+
+  const row = list.getByRole('button', { name: /Europa/ });
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await expect(list).toContainText('What there is to say of Europa.');
+  await row.press('Enter');
+  await expect(row).toHaveAttribute('aria-expanded', 'false');
+
+  const clock = item(page, 'Clock').getByRole('button');
+  await expect(clock).toHaveText('T+1d 02:03:04');
+  await clock.click();
+  await expect(clock).toContainText('UTC');
+});

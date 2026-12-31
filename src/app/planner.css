@@ -57,13 +57,6 @@
 .pl-lowpass { grid-column: 1 / -1; }
 .pl-refine { display: grid; grid-template-columns: 5.5rem 1fr auto; align-items: end; gap: var(--sp-2); }
 .pl-oplist { display: grid; gap: var(--sp-1); }
-.pl-op { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 5px var(--sp-2); text-align: left; font: var(--fs-small)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: var(--surface-1); border: 1px solid var(--edge); border-radius: var(--radius); cursor: pointer; }
-.pl-op span { color: var(--text-2); }
-.pl-op:hover { background: var(--surface-2); }
-.pl-op[aria-checked="true"] span { color: var(--on-text-2); }
-.pl-op[aria-checked="true"] span.bad { color: #a11212; }
-.pl-op[aria-checked="true"] span.warnc { color: #6b4700; }
-.pl-op.blocked { opacity: 0.5; cursor: not-allowed; }
 @container (min-width: 760px) {
   .pl-transfer .pl-scroll { flex-direction: row; gap: var(--sp-3); overflow: hidden; }
   .pl-transfer .pl-main { flex: 1 1 0; overflow: hidden auto; }
@@ -125,21 +118,19 @@
 .pl-capture-cost { flex: 1 0 100%; width: 0; min-width: 100%; min-height: 1.4em; font-variant-numeric: tabular-nums; }
 .pl-capture-cost.bad { color: var(--bad); }
 /* Stop order (stop-drag.ts): the grip, the card being dragged, and a bar where it would land. */
-.pl-grip, .pl-grip-room { display: flex; gap: var(--sp-1); align-items: center; min-height: var(--ctl-h); padding: 0 2px; font: inherit; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-radius: var(--radius); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.pl-stop :is(.pl-grip, .pl-grip-room) { display: flex; gap: var(--sp-1); align-items: center; }
 .pl-grip-name { display: grid; text-align: left; }
 /* (Room for the longest name a stop has.) */
 .pl-grip-name::after { content: '8. Depart'; height: 0; overflow: hidden; visibility: hidden; }
-.pl-grip:hover { color: var(--text); background: var(--surface-2); }
 @container (max-width: 439.98px) {
   .pl-stop-row { grid-template-columns: max-content minmax(0, 1fr) 24px; }
   .pl-capture-row { grid-template-columns: minmax(0, 1fr); }
-  .pl-grip-room { display: none; }
+  .pl-stop .pl-grip-room { display: none; }
   .pl-stop .pl-rm { order: 0; }
   .pl-stop-date { grid-column: 1 / -1; justify-self: end; }
   .pl-capture > select, .pl-capture-fields { flex: 1 0 100%; }
 }
 .pl-stop.dragging { z-index: 2; background: rgb(var(--win-rgb)); box-shadow: 0 0 0 1px var(--edge-strong); opacity: 0.85; }
-.pl-stop.dragging .pl-grip { cursor: grabbing; }
 .pl-stop[data-drop]::after { content: ''; position: absolute; z-index: 3; background: var(--text); border-radius: 2px; inset: auto 0; height: 3px; }
 .pl-stop[data-drop="above"]::after { top: -3px; }
 .pl-stop[data-drop="below"]::after { bottom: -3px; }
@@ -262,12 +253,13 @@
 .pl-routes-caveat, .pl-routes-said { flex: none; padding: 2px 6px; }
 .pl-routes-said { font-size: var(--fs-small); line-height: 1.4; }
 .pl-routes-list { display: flex; flex-direction: column; gap: 3px; padding: 2px 6px 6px; }
-.pl-route-row { display: flex; flex-wrap: wrap; align-content: center; justify-content: space-between; gap: 0 var(--sp-3); padding: 3px 8px; text-align: left; font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: normal; }
+.pl-route-row { display: flex; flex-wrap: wrap; align-content: center; justify-content: space-between; gap: 0 var(--sp-3); }
+/* (Three lines each, and all the routes in view if there is room.) */
+.pl-route-row > * { line-height: 1.2; }
 .pl-route-row > .pl-route-dv { margin-left: auto; font-size: var(--fs-text); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pl-route-dv:not([data-is="found"]) { font-size: var(--fs-small); font-weight: 400; color: var(--text-2); }
+.pl-route-dv:not([data-is="found"]) { font-size: var(--fs-small); font-weight: 400; color: var(--said); }
 /* (Room for its two lines from the start: rows filled in do not push the others down.) */
-.pl-route-row > .pl-route-more { flex-basis: 100%; min-height: 2lh; color: var(--text-2); }
-.pl-route-row[aria-pressed="true"] > :is(.pl-route-dv:not([data-is="found"]), .pl-route-more) { color: var(--on-text-2); }
+.pl-route-row > .pl-route-more { flex-basis: 100%; min-height: 2lh; }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
 .pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
 .waiting > :is(.pl-map-pic, .pl-where-pic, .pl-pass-pic, .ui-fold, .pl-result-body), .waiting .pl-where-text { opacity: 0.35; transition-delay: 0.1s; }
@@ -389,19 +381,16 @@
 .pl-tour-goal > .pl-field[hidden] { display: none; }
 .pl-moons [inert] { opacity: 0.5; }
 .pl-tour-others { display: flex; flex-wrap: wrap; gap: var(--sp-1); max-width: 600px; }
+.pl-tour-others > .ui-entry { width: auto; }
 .pl-tour-others[hidden] { display: none; }
 /* One stop a line; the one looked at is open under its line. */
 .pl-tour { max-width: 600px; }
 .pl-tour[hidden] { display: none; }
-.pl-tour-row { width: 100%; display: grid; grid-template-columns: 18px minmax(60px, 1.4fr) 79px 61px minmax(80px, 1.2fr) 49px; gap: 0 3px; align-items: baseline; padding: 3px 4px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; border-radius: var(--radius); }
-button.pl-tour-row { cursor: pointer; }
-button.pl-tour-row:hover { background: var(--surface-1); }
-button.pl-tour-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
+.pl-tour-row { display: grid; grid-template-columns: 18px minmax(60px, 1.4fr) 79px 61px minmax(80px, 1.2fr) 49px; gap: 0 3px; align-items: baseline; }
 .pl-tour-row:not(.head) > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-tour-row > :nth-child(n + 4) { text-align: right; }
 .pl-tour-row > :first-child { color: var(--text-2); text-align: right; }
-.pl-tour-row.head { align-items: end; font-size: var(--fs-small); color: var(--text-2); }
+.pl-tour-row.head { align-items: end; }
 .pl-tour-stop + .pl-tour-stop { border-top: 1px solid var(--edge); }
 .pl-tour-detail { display: grid; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-2) 28px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .nowrap { white-space: nowrap; }
@@ -420,7 +409,7 @@ button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
 .pl-tour-picker[hidden], .pl-next[hidden] { display: none; }
 .pl-tour-said { display: grid; gap: 4px; line-height: 1.4; }
 .pl-next { max-height: 236px; overflow-y: auto; border: 1px solid var(--edge); border-radius: var(--radius); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
-.pl-next-row { width: 100%; display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 77px 67px 53px 41px 65px; gap: 0 2px; align-items: baseline; padding: 3px 6px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; }
+.pl-next-row { display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 77px 67px 53px 41px 65px; gap: 0 2px; align-items: baseline; }
 .pl-next-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-next-row > :nth-child(n + 4) { text-align: right; }
 .pl-next-row small { color: var(--text-2); }
@@ -430,12 +419,9 @@ button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
   .pl-next-row { grid-template-columns: 8px minmax(0, 1fr) 72px 60px 38px 31px 39px; }
   .pl-next-row.dead > :last-child { white-space: normal; } /* ("dead end") */
 }
-.pl-next-row.head { position: sticky; top: 0; align-items: end; font-size: var(--fs-small); color: var(--text-2); background: var(--panel-solid); }
+.pl-next > .head { position: sticky; top: 0; align-items: end; background: var(--panel-solid); }
 .pl-next-row.head > span { white-space: normal; }
-.pl-next-row.dead { color: var(--text-2); }
-button.pl-next-row { cursor: pointer; }
-button.pl-next-row.aimed { background: var(--surface-2); }
-button.pl-next-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.pl-next-row.dead > span { color: var(--text-2); }
 .pl-next-moon { width: 8px; height: 8px; border-radius: 50%; align-self: center; }
 .pl-tour-wishes { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-1) var(--sp-2); }
 @container (max-height: 640px) { .pl-tour-close { height: 78px; } }
