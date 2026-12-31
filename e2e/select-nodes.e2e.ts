@@ -146,3 +146,35 @@ test('a selected node keeps its group open, and its place through edits; another
   await expect(lit(page)).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).sendit.store.get().selectedCrossing)).toBeNull();
 });
+
+test('the selected burn stays selected when a node is picked; L locks the node\'s label, and a click on that selects it again', async ({ page }) => {
+  await open(page, 0.6);
+  const selected = () => page.evaluate(() => { const w = (window as any).sendit, s = w.store.get(); return { burn: s.selectedNode, node: w.crossings().indexOf(s.selectedCrossing) }; });
+  const pickNode = async () => {
+    await openWindow(page, 'results');
+    await nodeRows(page).nth(1).click();
+    await expect(nodeRows(page).nth(1)).toHaveClass(/selected/);
+  };
+  await openWindow(page, 'burn');
+  await page.locator('.node-row').first().click();
+  expect(await selected()).toEqual({ burn: 0, node: -1 });
+  await pickNode();
+  expect(await selected()).toEqual({ burn: 0, node: 1 });
+  await openWindow(page, 'burn');
+  await expect(page.locator('.node-row.selected')).toHaveCount(1);
+  await page.locator('.node-row').first().click(); // (nor does a burn let go of the node)
+  expect(await selected()).toEqual({ burn: 0, node: 1 });
+
+  await pickNode();
+  await page.keyboard.press('l');
+  await expect(page.locator('.lock-label')).toHaveCount(1);
+  await expect(page.locator('.lock-label')).toContainText('AN');
+  await apsisRows(page).first().click();
+  expect((await selected()).node).toBe(-1);
+  await allWindows(page, false);
+  await page.locator('.lock-label').getByText('AN').click();
+  expect((await selected()).node).toBe(1);
+  await openWindow(page, 'results');
+  await expect(lit(page)).toHaveCount(1);
+  await expect(nodeRows(page).nth(1)).toHaveClass(/selected/);
+});
