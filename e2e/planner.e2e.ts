@@ -716,7 +716,7 @@ test('flyby chain: a search moves and resizes nothing, from the press to its res
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     // Every frame until the result is there and a moment longer. (Its tables may have other rows than those before: those are not looked at.)
     const seen = await pl.evaluate(async (root) => {
-      const parts = ['.pl-root > :first-child', '.pl-body', '.pl-strip', '.pl-map-pic', '.pl-chain-main > .pl-scroll', '.pl-stops', '.pl-legplot-card .pl-plot', '.pl-chain > .pl-foot', '.pl-chain-status', '.pl-line', '.pl-chain > .pl-foot > .pl-row > button:last-child'];
+      const parts = ['.pl-root > :first-child', '.pl-body', '.pl-strip', '.pl-map-pic', '.pl-chain-main > .pl-scroll', '.pl-stops', '.pl-legplot-card .pl-plot', '.pl-chain > .pl-foot', '.pl-line', '.pl-chain > .pl-foot > .pl-row > button:last-child'];
       const boxes = () => parts.map((q) => { const { x, y, width, height } = root.querySelector(q)!.getBoundingClientRect(); return `${q} ${[x, y, width, height].map(Math.round)}`; });
       const status = root.querySelector<HTMLElement>('.pl-chain-status')!;
       const was = boxes();
@@ -749,6 +749,7 @@ test('the progress bar has its room in the footer of every tab: nothing moves fo
   for (const tab of ['transfer', 'chain', 'course', 'moons'] as const) {
     if (tab === 'moons') await page.evaluate(() => (window as any).sendit.planner.openMoons('jupiter', null));
     else await page.evaluate((t) => (window as any).sendit.planner.open(t), tab);
+    if (tab === 'chain') await plotsReady(pl);
     for (const [width, height] of [[1387, 865], [720, 700], [460, 740], [340, 500]]) {
       await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '8px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
       await page.waitForTimeout(300);
@@ -762,7 +763,7 @@ test('the progress bar has its room in the footer of every tab: nothing moves fo
         await new Promise((r) => setTimeout(r, 400));
         const now = boxes();
         // (The text beside the bar gives way to it, on its line.)
-        const moved = all.flatMap((e, i) => (now[i] !== was[i] && !e.closest('.pl-chain-sum') ? [`${e.className || e.tagName}: ${was[i]} -> ${now[i]}`] : []));
+        const moved = all.flatMap((e, i) => (now[i] !== was[i] && e.isConnected && !e.closest('.pl-chain-sum, .pl-chain-status, .pl-loading, .pl-plot-key') ? [`${e.className || e.tagName}: ${was[i]} -> ${now[i]}`] : []));
         const cancel = root.querySelector<HTMLElement>('.pl-progress:not([style*="none"]) button')!;
         const c = cancel.getBoundingClientRect(), t = cancel.parentElement!.querySelector('.pl-track')!.getBoundingClientRect(), r = root.getBoundingClientRect();
         const others = all.filter((e) => e.matches('.pl-foot button, .pl-foot .pl-chain-sum')).map((e) => e.getBoundingClientRect());

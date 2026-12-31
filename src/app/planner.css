@@ -224,10 +224,16 @@
 .pl-chain > .pl-foot > *, .pl-chain .pl-outcome { flex: none; }
 .pl-chain > .pl-foot > .pl-apply-out:not(:empty) { display: contents; }
 .pl-chain .pl-apply-rest { flex: 0 1 auto; min-height: 0; }
-.pl-apply-out:not(:empty) ~ .pl-chain-status { display: none; }
-/* Its room is always there, and while a search runs it takes no more (all of it is in the tooltip). */
-.pl-chain-status { min-height: 1lh; }
+.pl-apply-out:not(:empty) ~ .pl-line > .pl-chain-status { display: none; }
+/* Its room is always there: a line of its own over the sum, or in a wide window beside that. While a search runs it takes no more (all of it is in the tooltip). */
+.pl-line:has(> .pl-chain-status) { flex-wrap: wrap; row-gap: 6px; }
+.pl-chain-status { order: -1; flex: 1 0 100%; min-height: 1lh; }
 .pl-chain-status:empty::before { content: 'Search dates looks for the cheapest dates that can be flown.'; }
+@container (min-width: 900px) {
+  .pl-line:has(> .pl-chain-status) { flex-wrap: nowrap; }
+  .pl-chain-status { order: 0; flex: 1 1 0; }
+  .pl-chain-status:empty::before { content: none; }
+}
 .pl-chain-status[data-search="busy"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
 @container (max-width: 439.98px) {
   .pl-chain-status { min-height: 2lh; }
