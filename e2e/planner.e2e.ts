@@ -18,6 +18,9 @@ const MOBILE = false as boolean;
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
 test.use({ windows: ['burn', 'mission'] });
+// Not serial (all of it takes longer than a CI shard on one worker), but never two of these at once on one machine: the
+// planner's own workers use every core, and two such pages on a CI runner each took 1.8 times as long and one froze for 5 s.
+test.describe.configure({ lock: 'planner' });
 
 const errors: string[] = [];
 function watch(page: Page): void {
@@ -62,7 +65,7 @@ async function fresh(page: Page, exact = true): Promise<void> {
 /** Miss (m) the last correction promised in 95 % of flights. */
 let promised = Infinity;
 
-// The tests run in any order, on any worker (this file is too long for one). What a test leaves in `errors` after its
+// The tests run in any order, on any worker. What a test leaves in `errors` after its
 // own last look fails that test.
 test.beforeEach(() => {
   errors.length = 0;

@@ -1355,6 +1355,8 @@ follows from the times too. (Playwright's own `--shard` counts tests, and most o
   are used. They need no upkeep: a wrong time makes a shard longer, it never drops a test.
 - **Serial files stay whole.** A spec with `mode: 'serial'` runs on one worker in one shard, so it can never take less
   than all its tests together. Leave `serial` out unless the tests need each other, and say in the file why they do.
+  Tests that only must not run at the same time, because each loads the whole machine, take a lock instead
+  (`test.describe.configure({ lock: 'planner' })` in `planner.e2e.ts`): the other worker then runs other files' tests.
 - **No test is lost.** `plan` fails unless each listed test is in exactly one shard, and `report` fails when a planned
   test has no result (skipped is one). That second check matters: Playwright passes when a test list matches nothing.
   A test's title cannot contain `›`, which separates the names in those lists.
