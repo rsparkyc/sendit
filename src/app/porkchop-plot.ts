@@ -482,8 +482,9 @@ export class PorkchopPlot {
     const [w, h] = [this.tip.offsetWidth, this.tip.offsetHeight];
     // Within what is in view of the plot, where the window has scrolled part of it away.
     const box = this.canvas.getBoundingClientRect();
-    const pane = this.root.closest('.pl-scroll')?.getBoundingClientRect() ?? box;
-    const top = Math.max(t, pane.top - box.top) + 2, bottom = Math.min(t + g.h, pane.bottom - box.top) - 2;
+    // (The planner's part under the map scrolls, or, with the map enlarged, both together.)
+    const panes = ['.pl-scroll', '.pl-chain-main'].flatMap((q) => this.root.closest(q)?.getBoundingClientRect() ?? []);
+    const top = Math.max(t, ...panes.map((p) => p.top - box.top)) + 2, bottom = Math.min(t + g.h, ...panes.map((p) => p.bottom - box.top)) - 2;
     const dot = this.state.dot;
     const avoid = [...(to.ok ? [to] : []), ...(dot && inView(this.view!, dot) ? [dot] : [])].map((q) => ({ x: g.px(q.x), y: g.py(q.y) }));
     const s = labelSpot(p, avoid, { w, h }, { l: l + 2, t: top, r: l + g.w - 2, b: Math.max(bottom, top + h) });

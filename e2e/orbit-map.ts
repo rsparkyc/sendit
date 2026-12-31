@@ -1,4 +1,4 @@
-/** The map of orbits (pass-map.ts OrbitMap, `.pl-where`: Where next? and the tour of moons) as the specs measure it. */
+/** The map of orbits (pass-map.ts OrbitMap, `.pl-where`: the Tisserand Graph and the tour of moons) as the specs measure it. */
 import type { Locator } from './test';
 
 export interface Spot {

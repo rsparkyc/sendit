@@ -151,7 +151,7 @@ export class PlannerWindow {
   private readonly corrector: Corrector;
   readonly aim: AimTool;
   // Chain tab.
-  /** For ChainEditor: the searches behind Suggest routes, in workers of their own. */
+  /** For ChainEditor: the searches behind the Routes tab, in workers of their own. */
   readonly routeDates: RouteDates;
   private readonly chainUi: ChainEditor;
   /** The same tab about a planet, once its moons are what to go on with. */

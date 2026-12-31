@@ -1,4 +1,4 @@
-/** Suggest routes: dates for every route, in a few workers, and an order that is of the totals found and nothing else. */
+/** The Routes tab: dates for every route, in a few workers, and an order that is of the totals found and nothing else. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { realEphemeris } from '../../test/helpers/real-world';
 import { utcToTdb } from '../planning/bodies';
