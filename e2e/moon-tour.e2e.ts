@@ -1,7 +1,7 @@
 // Capture at a planet by flybys of its moons (moon-editor.ts, #310): picked by hand from the map and the list, taken back, kept over
 // a reload, flown into the plan as one line of burns, undone. The flight that arrives is a saved one (Earth, Venus, Earth, Earth, Jupiter).
 import { readFileSync } from 'node:fs';
-import { measure, noteTrouble, scrollersIn, wheelOver } from './orbit-map';
+import { measure, noteTrouble, scrollersIn, wheelOver, noted, noteScroll } from './orbit-map';
 import { expect, test, type Page } from './test';
 import { openWindow } from './windows';
 
@@ -317,31 +317,46 @@ test('a tour of moons: the map enlarged scrolls away to the goal, the list and t
     await page.screenshot({ path: `${SHOTS}/moon-map-${width}-large-scrolled.png` });
     const mid = await top(column);
     // It stays there in every frame, also while the list is gone and the tab has little left to scroll.
-    const watch = () => column.evaluate((e) => {
-      const seen = (window as any).tops = new Set<number>();
-      const look = () => { if ((window as any).tops !== seen) return; seen.add(e.scrollTop); requestAnimationFrame(look); };
-      look();
-    });
-    const tops = () => page.evaluate(() => { const seen = [...(window as any).tops]; (window as any).tops = null; return seen; });
-    await watch();
+    const high = () => tour.locator('.pl-strip').evaluate((e) => (e as HTMLElement).offsetHeight);
+    await noteScroll(column);
+    const map = await high();
     await second.click();
     await expect(rows).toHaveCount(3);
     await idle(page);
     await measure(where, []);
-    expect(await tops()).toEqual([mid]);
-    // So it does far down, by the stops.
-    await shown(rows.last());
-    const low = await top(column);
-    await watch();
-    await tour.getByRole('button', { name: 'Take back the last pass' }).click();
-    await expect(rows).toHaveCount(2);
-    await idle(page);
-    await measure(where, []);
-    expect(await tops()).toEqual([low]);
-    await shown(second);
-    await second.click();
-    await expect(rows).toHaveCount(3);
-    await idle(page);
+    expect(await noted(column)).toMatchObject({ tops: [mid], maps: [map] });
+    // So it does far down, by the stops: at once, and with a search so slow that its bar comes and goes, and all is drawn anew under it.
+    for (const slow of [false, true]) {
+      await shown(rows.last());
+      const low = await top(column);
+      if (slow) await page.evaluate(() => {
+        const { planner } = (window as any).sendit, job = planner.moonJob;
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        planner.moonJob = async (...a: any[]) => {
+          delete planner.moonJob;
+          a[3]('slow', 0, 1);
+          await wait(500);
+          planner.moonUi.render();
+          await wait(100);
+          // (WebKit says late that it scrolled: also when it is back at the same place.)
+          document.querySelector('.pl-tour-column')!.dispatchEvent(new Event('scroll'));
+          await wait(200);
+          return job.apply(planner, a);
+        };
+      });
+      await noteScroll(column);
+      await tour.getByRole('button', { name: 'Take back the last pass' }).click();
+      await expect(rows).toHaveCount(2);
+      await idle(page);
+      await measure(where, []);
+      const seen = await noted(column);
+      expect(seen, slow ? 'slow' : 'at once').toMatchObject({ tops: [low], maps: [map] });
+      if (slow) expect(seen).toMatchObject({ bar: true, off: [0] });
+      await shown(second);
+      await second.click();
+      await expect(rows).toHaveCount(3);
+      await idle(page);
+    }
     await shown(rows.last());
     await rows.last().click();
     await expect(tour.locator('.pl-tour-detail')).toBeVisible();

@@ -84,3 +84,34 @@ export async function wheelOver(main: Locator, dy: number): Promise<void> {
 
 /** What scrolls by itself within `main`. */
 export const scrollersIn = (main: Locator): Promise<string[]> => main.evaluate((e) => [...e.querySelectorAll('*')].filter((c) => !c.closest('select, svg') && /auto|scroll/.test(getComputedStyle(c).overflowY) && c.scrollHeight > c.clientHeight + 1).map((c) => String(c.className)));
+
+/**
+ * Notes, in every frame, where the enlarged map's tab (`main`) is scrolled to and how high the map is, until `noted` is asked for:
+ * all that was seen, each once. `bar`: the bar of a search that takes a while was seen; `off`: how far it was from the tab's end, over which it lies.
+ */
+export function noteScroll(main: Locator): Promise<void> {
+  return main.evaluate((e) => {
+    const seen = (window as any).scrollSeen = { tops: new Set<number>(), maps: new Set<number>(), off: new Set<number>(), bar: false };
+    const strip = e.querySelector<HTMLElement>(':scope > .pl-strip')!, bars = [...document.querySelectorAll<HTMLElement>('.pl-progress')];
+    const look = () => {
+      if ((window as any).scrollSeen !== seen) return;
+      seen.tops.add(e.scrollTop);
+      seen.maps.add(strip.offsetHeight);
+      for (const b of bars) if (b.offsetHeight > 0) {
+        seen.bar = true;
+        const [p, q] = [b.getBoundingClientRect(), e.getBoundingClientRect()];
+        seen.off.add(Math.round(Math.max(Math.abs(p.bottom - q.bottom), Math.abs(p.left - q.left), Math.abs(p.right - q.right))));
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+}
+
+export function noted(main: Locator): Promise<{ tops: number[]; maps: number[]; off: number[]; bar: boolean }> {
+  return main.evaluate(() => {
+    const { tops, maps, off, bar } = (window as any).scrollSeen;
+    (window as any).scrollSeen = null;
+    return { tops: [...tops], maps: [...maps], off: [...off], bar };
+  });
+}

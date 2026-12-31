@@ -9,7 +9,7 @@
 import { passText } from '../src/app/chain-views';
 import type { FlybyReport } from '../src/app/planning-layer';
 import { expect, test, type Locator, type Page } from './test';
-import { noteTrouble, scrollersIn, wheelOver } from './orbit-map';
+import { noteTrouble, scrollersIn, wheelOver, noted, noteScroll } from './orbit-map';
 import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -1387,6 +1387,21 @@ test('flyby chain: the Tisserand Graph enlarged scrolls away to the stops, the p
     await plotsReady(pl);
     await frames();
     expect(await main.evaluate((e) => e.scrollTop), at).toBe(low);
+    // So it does at the very end while the bar of a search comes and goes, and all is made anew under it.
+    await wheel(1e5);
+    const end = await main.evaluate((e) => e.scrollTop), map = await strip.evaluate((e) => (e as HTMLElement).offsetHeight);
+    await noteScroll(main);
+    await page.evaluate(() => (window as any).sendit.planner.onProgress('slow', 0, 1));
+    await expect(pl.locator('.pl-root > .pl-progress')).toBeVisible();
+    await frames();
+    await page.screenshot({ path: `${SHOTS}/4q-large-bar-${width}x${height}.png` });
+    await page.evaluate(() => (window as any).sendit.planner.chainUi.renderStops());
+    await frames();
+    // (WebKit says late that it scrolled: also when it is back at the same place.)
+    await main.evaluate((e) => { e.dispatchEvent(new Event('scroll')); });
+    await page.evaluate(() => (window as any).sendit.planner.progress.hide());
+    await frames();
+    expect(await noted(main), at).toEqual({ tops: [end], maps: [map], off: [0], bar: true });
     // Another tab of the planner and back: where it was left.
     const left = await main.evaluate((e) => e.scrollTop);
     await pl.getByRole('tab', { name: 'Transfer' }).click();
