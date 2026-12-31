@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FrameSpec, Orientation } from './frames';
-import { trajectoryPath, type FrameContext, type FramePath } from './paths';
-import { EVEN_TURNS, isEven, LineSegments, sameVertices, sharedSamples, smoothPath, smoothStale, smoothTrajectoryJob, SMOOTH_TURN, type SmoothPath } from './smooth-path';
+import { trajectoryPath, type AnchoredSegment, type FrameContext, type FramePath } from './paths';
+import { EVEN_TURNS, isEven, LineSegments, sameEnd, sameVertices, sharedSamples, smoothPath, smoothStale, smoothTrajectoryJob, SMOOTH_TURN, type SmoothPath } from './smooth-path';
 import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './trajectory';
 
 /** A planet going round a far Sun at 30 km/s, and a craft in a low circular orbit about it (LEO's numbers). */
@@ -330,5 +330,83 @@ describe('a preview that has flown a part of a long way', () => {
       expect(same).toBeGreaterThan(190);
       expect(got.points.subarray(0, 3 * same)).toEqual(old.points.subarray(0, 3 * same));
     }
+  });
+
+  /** The line as the segments have it: vertex by vertex, each of them once, and where it is not drawn. */
+  const drawnBy = (line: readonly AnchoredSegment[]) => {
+    const at: number[][] = [], breaks: number[] = [];
+    for (const x of line) {
+      if (x.apart) breaks.push(at.length - 1);
+      for (let k = at.length && !x.apart ? 3 : 0; k < x.verts.length; k += 3) at.push([0, 1, 2].map((c) => x.anchor[c] + 1000 * x.verts[k + c]));
+    }
+    return { at, breaks };
+  };
+  const shows = (line: readonly AnchoredSegment[], p: SmoothPath) => {
+    const { at, breaks } = drawnBy(line);
+    expect(at.length).toBe(p.times.length);
+    expect(breaks).toEqual(p.gaps);
+    let off = 0;
+    at.forEach((x, i) => { off = Math.max(off, Math.hypot(...x.map((v, k) => v - p.points[3 * i + k]))); });
+    expect(off).toBeLessThan(1);
+  };
+
+  it('sends only what is new, be it more or fewer samples than there were, however many edits the line is of', () => {
+    const long = flight(400), N = long.n, FROM = 1000;
+    // `n` samples from the burn on, flown anew up to sample `to` of the flight at `was`; the seams as main.ts has them.
+    const edit = (was: Trajectory, n: number, to: number, phase: number): Trajectory => {
+      const d = was.data, a = d[FROM * S], z = d[(to - 1) * S];
+      const fresh = Array.from({ length: n }, (_, i) => orbit(a + ((i + 0.5) * (z - a)) / n, phase)).flat();
+      return trajectoryFrom(Float64Array.from([...d.subarray(0, FROM * S), ...fresh, ...d.subarray(to * S)]), undefined, [z, ...(was.seams ?? []).filter((t) => t > z)]);
+    };
+    for (const spec of FRAMES) {
+      const segs = new LineSegments(), opts = { seeds: [long.data[FROM * S]], budget: 3000 };
+      let tr = long, p = smoothPath(ctx, spec, tr, { ...opts, even: 30_000 });
+      const draw = (q: SmoothPath, same: number, end: number) => {
+        const sent = segs.sent;
+        segs.begin(false, same - 1, end);
+        const line = segs.of(q, 0, q.times.length - 1, 1000);
+        return { line, sent: segs.sent - sent };
+      };
+      let had = draw(p, 0, 0).line;
+      shows(had, p);
+      const pieces = had.length;
+      // Flown further, less far, further again than ever; with more and with fewer samples than there were.
+      [[700, 1700], [900, 1500], [300, 1500], [1600, 4000], [500, 1500], [1000, 2000]].forEach(([n, to], k) => {
+        const next = edit(tr, n, to, 0.01 * (k + 1)), q = smoothPath(ctx, spec, next, { ...opts, work: 1000, before: p });
+        const same = sameVertices(p, q, sharedSamples(tr, next).head), end = sameEnd(p, q, same);
+        expect(q.points.subarray(3 * (q.times.length - end))).toEqual(p.points.subarray(3 * (p.times.length - end)));
+        // (The first line of a drag has none of the points that all of the line before had: it is sent whole from the burn on.)
+        if (k) expect(end).toBeGreaterThanOrEqual(next.n - FROM - n);
+        const { line, sent } = draw(q, same, end), old = new Set(had);
+        shows(line, q);
+        // (The ends of the new stretch are within a block, and the one with the burn has the points added around it.)
+        expect(sent, `${spec.kind} ${k}`).toBeLessThan(q.times.length - same - end + 3 * 256 + opts.budget);
+        expect(line.filter((x) => old.has(x)).length).toBeGreaterThan(k ? 20 : 3);
+        [tr, p, had] = [next, q, line];
+      });
+      // The pieces don't get shorter and shorter.
+      expect(had.length).toBeLessThan(pieces + 20);
+      // The whole flight in the end: no seam, and nothing left of the edits.
+      const done = flight(400).data.slice();
+      for (let i = FROM; i < N; i++) done.set(orbit(done[i * S], 0.5), i * S);
+      const last = trajectoryFrom(done), q = smoothPath(ctx, spec, last, { ...opts, even: 30_000, before: p });
+      const same = sameVertices(p, q, sharedSamples(tr, last).head), end = sameEnd(p, q, same);
+      expect(end).toBe(0);
+      shows(draw(q, same, end).line, q);
+    }
+  });
+
+  it('has no vertex in common twice, nor any past one that differs', () => {
+    const line = (...x: number[]): FramePath => ({ times: Float64Array.from(x.map((_, i) => i)), points: Float64Array.from(x.flatMap((v) => [v, 0, 0])) });
+    const from = (p: FramePath, by: number): FramePath => ({ ...p, times: p.times.map((t) => t + by) });
+    expect(sameEnd(line(1, 2, 3, 4), line(1, 2, 3, 4), 4)).toBe(0);
+    expect(sameEnd(line(1, 2, 3, 4), line(1, 2, 3, 4), 1)).toBe(3);
+    expect(sameEnd(line(1, 2, 3, 4), line(1, 9, 3, 4), 1)).toBe(2);
+    expect(sameEnd(line(1, 2, 3, 4), line(1, 2, 3, 5), 1)).toBe(0);
+    // More or fewer before it.
+    expect(sameEnd(line(1, 2, 3, 4), from(line(3, 4), 2), 0)).toBe(2);
+    expect(sameEnd(from(line(3, 4), 2), line(1, 2, 3, 4), 1)).toBe(1);
+    // The same places at other times.
+    expect(sameEnd(line(1, 2, 3, 4), from(line(1, 2, 3, 4), 1), 0)).toBe(0);
   });
 });
