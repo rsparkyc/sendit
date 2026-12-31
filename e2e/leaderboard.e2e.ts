@@ -27,6 +27,7 @@ const ROOT = resolve(import.meta.dirname, '..');
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
 test.use({ windows: ['mission', 'results'] });
+// Serial: each worker would build the harness again, into the same directory. (Kept whole in one CI shard: scripts/ci-shards.mjs.)
 test.describe.configure({ mode: 'serial' });
 
 let harness: Harness;
