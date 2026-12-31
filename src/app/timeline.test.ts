@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { axisLabel, axisStep, clampWindow, cluster, MIN_WINDOW, niceStep, zoomWindow } from './timeline';
+import { axisLabel, axisStep, cluster, MIN_WINDOW, niceStep, zoomWindow } from './timeline';
+import { centerWindow, clampWindow, followWindow, keyTime, MIN_BOX, overviewBox, overviewWindow, scrubTime, sideOf, timeAt, xOf, zoomCenter } from './timeline-scale';
 import { drawnEnd } from './view-settings';
 
 describe('timeline math', () => {
@@ -32,6 +33,93 @@ describe('timeline math', () => {
   it('clusters close ticks', () => {
     const g = cluster([{ x: 10 }, { x: 12 }, { x: 40 }, { x: 13 }], 5);
     expect(g.map((x) => x.length)).toEqual([3, 1]);
+  });
+});
+
+describe('the playhead', () => {
+  const W = 800, flight = [8e8, 8e8 + 864_000] as const;
+  const win = [8e8 + 100_000, 8e8 + 108_000] as const;
+  it('has one mapping of time to place, both ways', () => {
+    expect(xOf(win[0], win, W)).toBe(0);
+    expect(xOf(win[1], win, W)).toBe(W);
+    for (const x of [0, 1, 333.3, W]) expect(xOf(timeAt(x, win, W), win, W)).toBeCloseTo(x, 3);
+  });
+  it('is at its time after a zoom, about whatever', () => {
+    const t = timeAt(600, win, W);
+    // About itself it stays; about the left edge, twice the zoom puts it twice as far out: out of view.
+    expect(xOf(t, zoomWindow(...win, t, 0.5, ...flight), W)).toBeCloseTo(600, 3);
+    const about = zoomWindow(...win, win[0], 0.5, ...flight);
+    expect(xOf(t, about, W)).toBeCloseTo(1200, 3);
+    expect(sideOf(t, about)).toBe(1);
+  });
+  it('dragged past the edge stops there, and the window does not follow', () => {
+    for (const x of [-500, 0, 400, W, W + 500]) {
+      const t = scrubTime(x, win, W);
+      expect(sideOf(t, win)).toBe(0);
+      expect(followWindow(win, t, flight)).toEqual(win);
+    }
+    // Nor does it for what rounding makes of the edge.
+    expect(followWindow(win, win[1] + 1e-6, flight)).toEqual(win);
+  });
+  it('that has moved out of view is followed, within the flight', () => {
+    const w = followWindow(win, win[1] + 1000, flight);
+    expect(w[1] - w[0]).toBe(8000);
+    expect(xOf(win[1] + 1000, w, W)).toBeCloseTo(0.9 * W, 3);
+    expect(xOf(win[0] - 1000, followWindow(win, win[0] - 1000, flight), W)).toBeCloseTo(0.1 * W, 3);
+    expect(followWindow(win, flight[1], flight)[1]).toBe(flight[1]);
+    expect(followWindow(win, flight[1] + 5, flight)).toEqual(win); // not on the flight
+  });
+  it('is brought back to the middle, and is what the buttons zoom about only in view', () => {
+    expect(centerWindow(win, win[1] + 50_000, flight)).toEqual([win[1] + 46_000, win[1] + 54_000]);
+    expect(centerWindow(win, flight[0], flight)[0]).toBe(flight[0]);
+    expect(zoomCenter(win, win[0] + 10)).toBe(win[0] + 10);
+    expect(zoomCenter(win, win[1] + 10)).toBe((win[0] + win[1]) / 2);
+  });
+  it('goes by keys: a pixel, ten, a tenth of the window, the ends of the flight', () => {
+    const t = win[0] + 4000, key = (k: string, shift = false, at = t) => keyTime(k, shift, at, win, W, flight);
+    expect(key('ArrowRight')).toBe(t + 10);
+    expect(key('ArrowLeft', true)).toBe(t - 100);
+    expect(key('PageUp')).toBe(t + 800);
+    expect(key('Home')).toBe(flight[0]);
+    expect(key('End')).toBe(flight[1]);
+    expect(key('ArrowRight', false, flight[1])).toBe(flight[1]);
+    for (const k of ['j', 'k', ' ', 'Enter', 'Escape']) expect(key(k)).toBeNull();
+  });
+});
+
+describe('the overview strip', () => {
+  const W = 1000, flight = [8e8, 8e8 + 1_000_000] as const;
+  const at = (from: number, span: number) => [flight[0] + from, flight[0] + from + span] as const;
+  it('draws the window where it is, and a small one wide enough to take, inside the strip', () => {
+    const wide = overviewBox(at(200_000, 100_000), flight, W);
+    expect(wide.x).toBeCloseTo(200, 6);
+    expect(wide.w).toBeCloseTo(100, 6);
+    for (const span of [20, 1000]) {
+      expect(overviewBox(at(0, span), flight, W)).toEqual({ x: 0, w: MIN_BOX });
+      const end = overviewBox(at(1_000_000 - span, span), flight, W);
+      expect(end.x + end.w).toBeCloseTo(W, 6);
+      // Its own time is in it, wherever it is.
+      for (const from of [0, 1234, 500_000, 1_000_000 - span]) {
+        const b = overviewBox(at(from, span), flight, W), x = ((from + span / 2) / 1_000_000) * W;
+        expect(x).toBeGreaterThanOrEqual(b.x - 1e-6);
+        expect(x).toBeLessThanOrEqual(b.x + b.w + 1e-6);
+      }
+    }
+    expect(overviewBox(flight, flight, W)).toEqual({ x: 0, w: W });
+  });
+  it('moved by its box, goes as far as the pointer, stops at the ends and comes back', () => {
+    for (const span of [100_000, 500]) {
+      const win = at(300_000, span), { x, w } = overviewBox(win, flight, W);
+      const same = overviewWindow(x, win, flight, W);
+      expect(same[0]).toBeCloseTo(win[0], 3);
+      expect(same[1] - same[0]).toBeCloseTo(span, 3);
+      for (const dx of [-120, 1, 250]) expect(overviewBox(overviewWindow(x + dx, win, flight, W), flight, W).x).toBeCloseTo(x + dx, 3);
+      expect(overviewWindow(x - 5000, win, flight, W)[0]).toBe(flight[0]);
+      const end = overviewWindow(x + 5000, win, flight, W);
+      expect(end[1]).toBeCloseTo(flight[1], 3);
+      expect(overviewBox(end, flight, W).x + w).toBeCloseTo(W, 3);
+      expect(overviewWindow(x, end, flight, W)[0]).toBeCloseTo(win[0], 3);
+    }
   });
 });
 
