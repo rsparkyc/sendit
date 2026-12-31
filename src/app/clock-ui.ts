@@ -5,7 +5,7 @@
  * time warp) is in the status bar; the timeline below moves only the cursor.
  */
 import { bestEstimate } from './ahead';
-import { el, setText } from './dom';
+import { button, el, setText } from './dom';
 import { atIgnition, burnsIgnited, flightOver, nowMet, nowT } from './flight';
 import { isHistorical } from './missions';
 import { burnLabel } from './node-names';
@@ -45,10 +45,10 @@ export class ClockBar {
   private readonly where = el('span', { className: 'cb-where' });
   private readonly due = el('span', { className: 'cb-due', role: 'status' });
   private readonly track = el('span', { className: 'cb-track', title: TRACKING_HINT });
-  private readonly fireBtn = el('button', { className: 'btn small primary cb-fire', type: 'button', title: 'Fire the burn and fly on (Space)' });
-  private readonly courseBtn = el('button', { className: 'btn small cb-course', type: 'button', textContent: 'Correct course…', title: 'Work out a correction from what is known of the flight now' });
-  private readonly nowBtn = el('button', { className: 'btn small cb-now', type: 'button', textContent: 'Back to now', title: 'Bring the time cursor back to where the flight is (T)' });
-  private readonly rewindBtn = el('button', { className: 'btn small cb-rewind', type: 'button', textContent: 'Rewind to here', title: REWIND_HINT });
+  private readonly fireBtn = button('', null, 'small primary cb-fire', { title: 'Fire the burn and fly on (Space)' });
+  private readonly courseBtn = button('Correct course…', null, 'small cb-course', { title: 'Work out a correction from what is known of the flight now' });
+  private readonly nowBtn = button('Back to now', null, 'small cb-now', { title: 'Bring the time cursor back to where the flight is (T)' });
+  private readonly rewindBtn = button('Rewind to here', null, 'small cb-rewind', { title: REWIND_HINT });
 
   constructor(private readonly store: Store<AppState>, actions: ClockActions) {
     this.nowBtn.onclick = () => actions.lookAtNow();

@@ -70,7 +70,7 @@ export class VirtualPanel {
   private readonly overRow: HTMLElement;
   private readonly over = el('b', { className: 'sel' });
   private readonly presets = el('select', { className: 'ui-input vo-presets', title: 'Load a well-known orbit. It is worked out for this body, and can be shaped like any other' });
-  private readonly choices = el('div', { className: 'vo-choices' });
+  private readonly choices = el('div', { className: 'vo-choices ui-rows' });
   /** The preset in place and its choices, until the orbit is changed in another way. */
   private loaded: Loaded | null = null;
   /** What each orbit was loaded as, for one that is put back. */
@@ -97,7 +97,7 @@ export class VirtualPanel {
     fillBodySelect(this.about, (i) => BODIES[i].id);
     this.about.onchange = () => this.move(this.about.value);
     this.overRow = el('div', { className: 'kv orbit-kv' }, el('span', { textContent: 'Over the ground' }), this.over);
-    this.fold = keptFold('virtual-values', 'Exact values', false, el('div', { className: 'vo-fields' },
+    this.fold = keptFold('virtual-values', 'Exact values', false, el('div', { className: 'vo-fields ui-rows' },
       row(el('span', { textContent: 'Around' }), this.about),
       field('rp', 'Periapsis', 'periapsis, km', { ...KM, limits: (dir) => this.reach('rp', dir), most: (dir) => (dir ? 'the apoapsis' : this.edge()) }),
       field('ra', 'Apoapsis', 'apoapsis, km', { ...KM, limits: (dir) => this.reach('ra', dir), least: (dir) => (dir ? 'the periapsis' : 'the least it can be'), most: () => this.edge() }),

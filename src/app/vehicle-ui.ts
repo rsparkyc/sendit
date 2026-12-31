@@ -21,7 +21,7 @@ import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
 import { bestEstimate } from './ahead';
 import { flightOver, progressKey } from './flight';
-import { el, esc, section, setText } from './dom';
+import { button, el, esc, section, setText } from './dom';
 import { aboveZero, NumberField } from './number-field';
 import type { UiContext } from './editor-ui';
 import { stageChip } from './palette';
@@ -84,8 +84,7 @@ export class VehiclePanel {
       if (v === '@none') ctx.editor.setStages(null);
       else if (v) ctx.editor.setStages(catalogStages(v));
     };
-    const add = el('button', { className: 'btn small', type: 'button', textContent: '+ Stage under the spacecraft' });
-    add.onclick = () => ctx.editor.setStages([...(this.plan().lowerStages ?? []), { ...DEFAULT_STAGE, engines: DEFAULT_STAGE.engines.map((e) => ({ ...e })) }]);
+    const add = button('+ Stage under the spacecraft', () => ctx.editor.setStages([...(this.plan().lowerStages ?? []), { ...DEFAULT_STAGE, engines: DEFAULT_STAGE.engines.map((e) => ({ ...e })) }]), 'small');
     this.editBar.append(this.preset, add);
     this.root = section('Vehicle', 'vehicle', this.note, this.editBar, this.totals, this.stack, this.errs);
     ctx.store.subscribe((s, p) => {
@@ -198,9 +197,7 @@ export class VehiclePanel {
     const engines = stage().engines.map((_, ei) => {
       const f = engineFields(`${row.tag} engine E${ei + 1} vacuum thrust, kN`, `${row.tag} engine E${ei + 1} vacuum Isp, s`, gesture,
         (patch, key) => set({ engines: stage().engines.map((x, j) => (j === ei ? { ...x, ...patch } : x)) }, key && `${key}:${ei}`));
-      const del = el('button', { className: 'btn small', type: 'button', textContent: '×', title: 'Remove engine', disabled: stage().engines.length < 2 });
-      del.setAttribute('aria-label', `Remove engine E${ei + 1} of ${row.tag}`);
-      del.onclick = () => set({ engines: stage().engines.filter((_, j) => j !== ei) });
+      const del = button('✕', () => set({ engines: stage().engines.filter((_, j) => j !== ei) }), 'icon', { title: 'Remove engine', ariaLabel: `Remove engine E${ei + 1} of ${row.tag}`, disabled: stage().engines.length < 2 });
       eng.append(el('div', { className: 'engine' }, el('span', { textContent: `E${ei + 1}` }), f.thrust.root, f.isp.root, del));
       return f;
     });
@@ -213,12 +210,7 @@ export class VehiclePanel {
         engines[i].isp.setValue(e.isp);
       });
     };
-    const b = (t: string, label: string, f: () => void, disabled = false) => {
-      const x = el('button', { className: 'btn small', type: 'button', textContent: t, disabled });
-      x.setAttribute('aria-label', label);
-      x.onclick = f;
-      return x;
-    };
+    const b = (t: string, label: string, f: () => void, disabled = false) => button(t, f, 'small', { ariaLabel: label, disabled });
     const L = n - 1;
     card.append(
       el('div', { className: 'row wrap stage-fields' }, el('label', { className: 'frow' }, el('span', { textContent: 'Propellant' }), prop.root), el('label', { className: 'frow' }, el('span', { textContent: 'Dry' }), dry.root)),

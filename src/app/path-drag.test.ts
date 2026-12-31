@@ -1,31 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { dragReach, dragSampleIndex, sampleIndexAt, type ScreenPt, slideFromSample } from './path-drag';
+import { dragReach, sampleIndexAt, type ScreenPt, slideAlong, type Slide } from './path-drag';
 
-// A precessing orbit seen edge-on: each revolution draws as a thin ellipse, shifted 6 px per revolution,
-// so successive revolutions lie a few px apart on screen.
-const PER_REV = 120;
-const REVS = 4;
-const N = PER_REV * REVS;
-const pts: ScreenPt[] = [];
-for (let i = 0; i < N; i++) {
-  const a = (2 * Math.PI * i) / PER_REV;
-  const rev = Math.floor(i / PER_REV);
-  pts.push({ x: 400 + 200 * Math.cos(a), y: 300 + 20 * Math.sin(a) + 6 * rev });
-}
-const at = (i: number) => pts[i];
-
-/** Drag from sample `from` through pointer positions; returns the sample after each step. */
-function drag(from: number, path: { x: number; y: number }[]): number[] {
-  let cur = from;
-  let prev = pts[from]!;
-  const out: number[] = [];
-  for (const p of path) {
-    cur = dragSampleIndex(at, N, cur, p.x, p.y, dragReach(prev.x, prev.y, p.x, p.y));
+type P = { x: number; y: number };
+const PER_REV = 120, REVS = 8;
+/**
+ * An orbit as it is seen: each revolution an ellipse of half width 200 px and half height `b` (0: exactly edge-on), 1 px below the
+ * one before it. Whether a body hides any of it is not known to the drag: that must not matter.
+ */
+const orbit = (b: number, a = 200) => (f: number): P => {
+  const at = (i: number) => ({ x: 400 + a * Math.cos((2 * Math.PI * i) / PER_REV), y: 300 - b * Math.sin((2 * Math.PI * i) / PER_REV) + i / PER_REV });
+  const i = Math.floor(f), u = f - i, p = at(i), q = at(i + 1);
+  return { x: p.x + u * (q.x - p.x), y: p.y + u * (q.y - p.y) };
+};
+const N = PER_REV * REVS + 1;
+/** Takes the pointer through `path`; the node's place after each step. */
+function drag(pts: (f: number) => ScreenPt, from: number, path: P[], slide: Slide = { dir: 0, back: 0 }, count = N): number[] {
+  let cur = from, prev = pts(from)!;
+  return path.map((p) => {
+    cur = slideAlong(pts, count, cur, p.x, p.y, dragReach(prev.x, prev.y, p.x, p.y), slide);
     prev = p;
-    out.push(cur);
-  }
-  return out;
+    return cur;
+  });
 }
+/** Every `step`th place of the way from `a` to `b`, the pointer `off` px outside of it. */
+const along = (pts: (f: number) => P, a: number, b: number, step: number, off = 0): P[] =>
+  Array.from({ length: Math.floor(Math.abs(b - a) / step) }, (_, k) => {
+    const p = pts(a + Math.sign(b - a) * step * (k + 1)), l = Math.hypot(p.x - 400, p.y - 300) || 1;
+    return { x: p.x + (off * (p.x - 400)) / l, y: p.y + (off * (p.y - 300)) / l };
+  });
 
 describe('sampleIndexAt', () => {
   it('finds the nearest sample by time, clamped', () => {
@@ -38,78 +40,79 @@ describe('sampleIndexAt', () => {
   });
 });
 
-describe('dragSampleIndex', () => {
-  it('stays on the current revolution when a later one is nearer the pointer', () => {
-    const from = PER_REV + 10; // revolution 1
-    const target = pts[2 * PER_REV + 12]!; // the same place on revolution 2, a few px away
-    const i = dragSampleIndex(at, N, from, target.x, target.y, dragReach(pts[from]!.x, pts[from]!.y, target.x, target.y));
-    expect(Math.floor(i / PER_REV)).toBe(1);
-  });
+describe('slideAlong', () => {
+  const FROM = 2 * PER_REV + 20;
+  for (const [view, b] of [['from above', 180], ['at a slant', 112], ['nearly edge-on', 10], ['edge-on', 0]] as const)
+    for (const [speed, step] of [['slowly', 0.5], ['fast', 7]] as const)
+      it(`${view}, ${speed}: three times around and back again, each time by the half meant`, () => {
+        const pts = orbit(b), slide: Slide = { dir: 0, back: 0 }, to = FROM + 3 * PER_REV + 15;
+        const on = drag(pts, FROM, along(pts, FROM, to, step), slide);
+        on.forEach((f, k) => expect(Math.abs(f - (FROM + step * (k + 1))), `on, step ${k}`).toBeLessThan(b < 20 ? 14 : 2));
+        const last = on[on.length - 1], back = drag(pts, last, along(pts, last, FROM - PER_REV, step), slide);
+        back.forEach((f, k) => expect(Math.abs(f - (last - step * (k + 1))), `back, step ${k}`).toBeLessThan(b < 20 ? 14 : 2));
+      });
 
-  it('a continuous drag around the planet reaches the next revolution', () => {
-    const from = PER_REV + 10;
-    // Pointer traces revolution 1 forward past its end, then a little along revolution 2.
-    const path = [];
-    for (let i = from + 2; i < 2 * PER_REV + 20; i += 2) path.push({ x: pts[i]!.x, y: pts[i]!.y });
-    const out = drag(from, path);
-    for (let k = 1; k < out.length; k++) expect(out[k]).toBeGreaterThanOrEqual(out[k - 1]!); // never jumps back
-    for (let k = 1; k < out.length; k++) expect(out[k]! - out[k - 1]!).toBeLessThan(10); // never leaps
-    expect(Math.floor(out[out.length - 1]! / PER_REV)).toBe(2);
-  });
-
-  it('wiggling the pointer across stacked revolutions does not change revolution', () => {
-    const from = PER_REV + 30;
-    const p = pts[from]!;
-    const path = [];
-    for (let k = 0; k < 40; k++) path.push({ x: p.x + (k % 2 ? 3 : -3), y: p.y + (k % 4) * 6 - 6 });
-    for (const i of drag(from, path)) expect(Math.floor(i / PER_REV)).toBe(1);
-  });
-
-  it('stays at the best point in reach when the pointer goes far from the path', () => {
-    const from = PER_REV + 30;
-    const p = pts[from]!;
-    const out = drag(from, [{ x: p.x, y: p.y + 300 }, { x: p.x + 2, y: p.y + 302 }]);
-    for (const i of out) expect(Math.floor(i / PER_REV)).toBe(1);
-  });
-
-  it('passes over a short hidden stretch but stops at a long one; handles the path ends', () => {
-    const hidden = (i: number) => (i > 50 && i < 55 ? null : pts[i]);
-    expect(dragSampleIndex(hidden, N, 48, pts[58]!.x, pts[58]!.y, 200)).toBe(58);
-    expect(dragSampleIndex(hidden, N, 48, pts[58]!.x, pts[58]!.y, 200, 2)).toBe(50);
-    expect(dragSampleIndex(at, N, N - 1, 0, 0, 10)).toBeLessThan(N);
-    expect(dragSampleIndex(at, N, 0, 9999, 9999, 10)).toBeGreaterThanOrEqual(0);
-    expect(dragSampleIndex(() => null, 5, 2, 0, 0, 10)).toBe(2);
-  });
-
-  it('a hyperbolic (open) path: drags to its end and stops', () => {
-    const hyp: ScreenPt[] = [];
-    for (let i = 0; i < 100; i++) hyp.push({ x: i * 5, y: 0.02 * (i - 50) ** 2 });
-    let cur = 50;
-    let prev = hyp[50]!;
-    for (let x = 255; x <= 700; x += 5) {
-      cur = dragSampleIndex((i) => hyp[i], 100, cur, x, 60, dragReach(prev.x, prev.y, x, 60));
-      prev = { x, y: 60 };
+  it('a pointer that sweeps across the middle of an orbit goes around it, one way and then the other', () => {
+    for (const b of [0, 10, 60, 112]) {
+      const pts = orbit(b), slide: Slide = { dir: 0, back: 0 };
+      // To the right end along the orbit, then to the left one and back, four times, along the line through the middle and a little past its ends.
+      const sweep = Array.from({ length: 8 * 45 }, (_, k) => ({ x: 400 + 215 * Math.cos((Math.PI * (k + 1)) / 45), y: 302 }));
+      const [limb] = drag(pts, PER_REV - 12, along(pts, PER_REV - 12, PER_REV + 1, 1), slide).slice(-1);
+      const out = drag(pts, limb, sweep, slide);
+      out.forEach((f, k) => k && expect(f - out[k - 1], `b ${b}, step ${k}`).toBeGreaterThan(-8));
+      expect(out[out.length - 1] / PER_REV, `b ${b}`).toBeCloseTo(5, 0);
     }
-    expect(cur).toBe(99);
-  });
-});
-
-describe('slideFromSample', () => {
-  /** A straight line of 5 samples `gap` px apart. */
-  const line = (gap: number) => (f: number): ScreenPt => ({ x: f * gap, y: 0 });
-
-  it('picks whole samples where they are drawn close together', () => {
-    expect(slideFromSample(line(20), 5, 2, 47, 5)).toBe(2);
   });
 
-  it('slides between samples drawn far apart, as far as the next one (#227)', () => {
-    expect(slideFromSample(line(500), 5, 2, 1010, 40)).toBeCloseTo(2.02, 6);
-    expect(slideFromSample(line(500), 5, 2, 900, 0)).toBeCloseTo(1.8, 6);
-    expect(slideFromSample(line(500), 5, 2, 9999, 0)).toBeCloseTo(3, 5);
+  it('a pointer far around the outside of an orbit takes the node around it', () => {
+    const pts = orbit(112), out = drag(pts, FROM, along(pts, FROM, FROM + 2 * PER_REV, 3, 150));
+    out.forEach((f, k) => k && expect(Math.abs(f - out[k - 1])).toBeLessThan(20));
+    expect(Math.abs(out[out.length - 1] - FROM - 2 * PER_REV)).toBeLessThan(6);
   });
 
-  it('stays on the sample at the end of the path, and by a hidden neighbor', () => {
-    expect(slideFromSample(line(500), 5, 4, 2300, 0)).toBe(4);
-    expect(slideFromSample((f) => (f > 2 ? null : { x: f * 500, y: 0 }), 5, 2, 1100, 0)).toBe(2);
+  it('turning back well short of the limb goes back the way it came, and an unsteady pointer changes nothing', () => {
+    for (const b of [0, 10, 112]) {
+      const pts = orbit(b), slide: Slide = { dir: 0, back: 0 }, a = FROM, turn = 3 * PER_REV - 16; // 65 px before the right end
+      const on = drag(pts, a, along(pts, a, turn, 1), slide);
+      const back = drag(pts, on[on.length - 1], along(pts, turn, a, 1), slide);
+      expect(Math.abs(back[back.length - 1] - a), `b ${b}`).toBeLessThan(2);
+      const f = 2 * PER_REV + 30, p = pts(f);
+      const shaken = drag(pts, f, Array.from({ length: 60 }, (_, k) => ({ x: p.x + (k % 2 ? 2 : -2), y: p.y + (k % 3) - 1 })), { dir: 1, back: 0 });
+      for (const g of shaken) expect(Math.abs(g - f), `b ${b}`).toBeLessThan(3);
+    }
+  });
+
+  it('a pointer by another revolution drawn next to this one does not change to it', () => {
+    const pts = orbit(60), p = pts(FROM);
+    for (const f of drag(pts, FROM, Array.from({ length: 40 }, (_, k) => ({ x: p.x + (k % 2 ? 3 : -3), y: p.y + (k % 4) * 6 - 6 })))) expect(Math.abs(f - FROM)).toBeLessThan(8);
+    for (const f of drag(pts, FROM, [{ x: p.x, y: p.y + 600 }, { x: p.x + 2, y: p.y + 602 }])) expect(Math.abs(f - FROM)).toBeLessThan(PER_REV / 2);
+  });
+
+  it('across the body to the other side: on around the orbit, a bit at each step', () => {
+    const pts = orbit(112), bottom = 2 * PER_REV - 30, slide: Slide = { dir: 1, back: 0 };
+    const up = Array.from({ length: 40 }, (_, k) => ({ x: 400, y: Math.max(188, 412 - 12 * k) }));
+    const out = drag(pts, bottom, up, slide);
+    out.forEach((f, k) => k && expect(f).toBeGreaterThanOrEqual(out[k - 1] - 0.5));
+    expect(Math.abs(out[out.length - 1] - bottom - PER_REV / 2)).toBeLessThan(2);
+  });
+
+  it('goes to the ends of the way and stops there; passes a short gap behind the camera and stops at a long one', () => {
+    const pts = orbit(112);
+    expect(drag(pts, N - 10, along(orbit(112), N - 10, N + 20, 1)).at(-1)).toBe(N - 1);
+    expect(drag(pts, 10, along(orbit(112), 10, -20, 1)).at(-1)).toBe(0);
+    const line = (from: number, to: number) => (f: number): ScreenPt => (f > from && f < to ? null : { x: f, y: 0 });
+    expect(slideAlong(line(50, 55), 400, 48, 58, 0, 200, { dir: 0, back: 0 })).toBeCloseTo(58, 3);
+    expect(slideAlong(line(50, 200), 400, 48, 250, 0, 900, { dir: 0, back: 0 })).toBe(50);
+    expect(slideAlong(() => null, 5, 2, 0, 0, 10, { dir: 0, back: 0 })).toBe(2);
+    expect(slideAlong(() => null, 0, 0, 0, 0, 10, { dir: 0, back: 0 })).toBe(-1);
+  });
+
+  it('slides between samples drawn far apart, only as far as a step reaches (#227, #231)', () => {
+    const line = (f: number): ScreenPt => ({ x: f * 500, y: 0 }), go = (from: number, x: number, reach: number) => slideAlong(line, 5, from, x, 40, reach, { dir: 0, back: 0 });
+    expect(go(2, 1010, 60)).toBeCloseTo(2.02, 4);
+    expect(go(2, 990, 60)).toBeCloseTo(1.98, 4);
+    expect(go(2.3, 1152, 60)).toBeCloseTo(2.304, 4);
+    expect(go(2, 1400, 60)).toBeCloseTo(2.12, 4);
+    expect(go(4, 2300, 900)).toBe(4);
   });
 });

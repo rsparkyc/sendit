@@ -4,7 +4,7 @@
  * by group and searchable, each with its value now, to tick or untick; new
  * ones go at the end. The choice is remembered.
  */
-import { checkbox, el, setText } from './dom';
+import { button, checkbox, el, setText } from './dom';
 import { DEFAULT_PICKS, parsePicks, readout, searchReadouts, type ReadoutDef, type ReadoutSource } from './readouts';
 
 const KEY = 'sendit.readouts.v1';
@@ -12,11 +12,11 @@ const KEY = 'sendit.readouts.v1';
 export class ReadoutsPanel {
   readonly root = el('div', { className: 'panel my-readouts' });
   /** Chooses, for the window's title bar. */
-  readonly chooseBtn = el('button', { className: 'ui-btn small mr-choose', type: 'button', textContent: 'Choose' });
+  readonly chooseBtn = button('Choose', null, 'small mr-choose');
   private readonly list = el('div', { className: 'mr-list' });
   private readonly search = el('input', { type: 'search', className: 'ui-input mr-search', placeholder: 'Find a number', spellcheck: false, autocomplete: 'off' });
   private readonly choices = el('div', { className: 'mr-choices' });
-  private readonly reset = el('button', { className: 'ui-btn small', type: 'button', textContent: 'Back to the usual five' });
+  private readonly reset = button('Back to the usual five', () => this.pick([...DEFAULT_PICKS]), 'small');
   private readonly chooser: HTMLElement;
   private picks: string[];
   /** Choosing began or is over: the window's height changed. */
@@ -36,7 +36,6 @@ export class ReadoutsPanel {
       this.choose(!!this.chooser.hidden);
       this.onResize();
     };
-    this.reset.onclick = () => this.pick([...DEFAULT_PICKS]);
     this.chooser = el('div', { className: 'mr-chooser', hidden: true }, this.search, this.choices, this.reset);
     this.root.append(this.list, this.chooser);
     this.choose(false);

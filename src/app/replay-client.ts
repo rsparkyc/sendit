@@ -81,6 +81,8 @@ export interface ReplayClientHooks {
   onBand?(d: { plan: MissionPlan; k: number; legs: BandLeg[]; ms: number; spread: Spread; done: boolean }): void;
   /** The answer to requestCut; null: it could not be flown. */
   onCut?(plan: MissionPlan, cut: Cut | null): void;
+  /** The answer to requestWay: the flight of `plan` with no burn from `burn` on. */
+  onWay?(plan: MissionPlan, burn: number, coast: Float64Array): void;
   onChunk(k: number, coeffs: Float64Array): void;
   onStatus(s: 'idle' | 'running' | 'chunks'): void;
   onError(message: string): void;
@@ -232,6 +234,16 @@ export class ReplayClient {
     this.cutSince = performance.now();
     this.post({ type: 'cut', id: this.lastResult.id, t, until });
     return true;
+  }
+
+  /** Asked for last: one request for a burn of a result is enough. */
+  private wayAsked: { id: number; burn: number } | null = null;
+  /** Fly the latest full result with no burn from `burn` on (burn-way.ts). Asking again changes nothing. */
+  requestWay(burn: number): void {
+    const id = this.lastResult?.id;
+    if (id === undefined || this.failures > MAX_WORKER_FAILURES || (this.wayAsked?.id === id && this.wayAsked.burn === burn)) return;
+    this.wayAsked = { id, burn };
+    this.post({ type: 'way', id, burn });
   }
 
   /** Nothing is being flown or waits to be. */
@@ -387,6 +399,11 @@ export class ReplayClient {
       this.cutSince = null;
       const r = this.lastResult;
       if (r && m.id === r.id) this.hooks.onCut?.(r.plan, m.cut);
+      return;
+    }
+    if (m.type === 'way') {
+      const r = this.lastResult;
+      if (r && m.id === r.id && m.coast) this.hooks.onWay?.(r.plan, m.burn, m.coast);
       return;
     }
     const f = this.inFlight;

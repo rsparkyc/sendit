@@ -1144,7 +1144,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three color pairs (palette.ts `GIZMO`;
   filled = plus, ring = minus, each labeled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
   handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);
-  dragging the dashed center grip moves the node along the trajectory (burn time). Each drag is one undo step. The
+  dragging the dashed center grip moves the burn in time, along the flight without it (`burn-way.ts`): the flight up to its
+  ignition, then the coast it leaves (purple, drawn for the drag), since a burn that is moved does not happen where it was.
+  The way stays the same during the drag, for any burn, and ends where the burns before and after it do not let it on. The
+  next burn's coast comes with every replay; a later one's is asked for when that burn is selected, and until it is there
+  the grip goes back but not on. A coast is sent some 130 low orbits far, and grows from the burn's new time as the grip
+  gets on. Whether the way is seen does not matter: behind a body the grip goes on, dimmed (`path-drag.ts`). Where the two halves of
+  an orbit are drawn together, at the limb or edge-on, it goes on the way it was going, so a pointer that turns back there takes
+  it around. The text under the grip says when the burn ignites and where the ship is then. Each drag is one undo step. The
   handles are DOM elements over the canvas: a touch that starts on one edits, any other touch moves the camera.
   Each handle pair lies along its burn axis as the camera sees it (the node's frame at the node: prograde, normal,
   radial out from the spacecraft state relative to the reference body, built as the physics builds the thrust
@@ -1168,6 +1175,8 @@ The Burns window is for exact values (`editor-ui.ts` NodesPanel, `nodes.css`): a
 each for the time and the three components. Type a value; press − or + by the step size chosen for the Δv rows (0.001, 0.01, 0.1, 1 or 10 m/s; for one click Shift takes the next larger, Alt the next smaller), or for the time by the part picked in it ("Setting a time" above); drag a
 row's label sideways; or use Arrow Up / Down or the mouse wheel in the field that has the focus. The steps below 0.1 m/s tune the projection, where 0.01 m/s before a
 flyby can move the next pass by 100,000 km and more; the burn is still flown only as closely as its engine allows ("Release: burn execution errors"), as their tooltips say. The name, engine and the remaining numbers are under Details.
+Always in view are the burn's Δv, its length and *Δv left* (`dvLeft` in `nodes.ts`): what the stage that fires it still has after this burn, on the same engine and with all above it as payload
+(the kilograms are in its tooltip and under Details). The readout *Δv left at end* in My readouts is another number: the spacecraft's, after every burn in the plan.
 "Aim for a flyby…" there (`aim-tool.ts`) adjusts the selected burn, one that has not fired yet, so the flight passes a body at the height and on the side asked for. It
 opens under the burn, needs no planner window, and runs the same corrector as the planner's Refine (`corrector.ts`). A result stays with the burn it is for, also when
 another is selected while it is worked out. For a burn that has fired the window offers "Correct course…" instead: a new burn for what the fired one missed by.

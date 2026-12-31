@@ -8,7 +8,7 @@
  * disabled for the rest of the visit — no error dialog, nothing on load.
  */
 import { ask } from './ask-dialog';
-import { el, section } from './dom';
+import { button, el, section } from './dom';
 import type { Editor } from './editor';
 import { explainError, loadClient, type BoardEntry, type BoardId, type ErrorLike, type MeResponse, type MissionsResponse, type RankInfo, type SubmitResponse } from './leaderboard-layer';
 import { LAUNCH_SITES, allowedSites, decodePlan, encodePlan, validatePlan } from './mission-layer';
@@ -45,13 +45,13 @@ function toErr(e: unknown): ErrorLike {
 export class LeaderboardPanel {
   readonly root: HTMLElement;
   readonly dialog = el('dialog', { className: 'lb' });
-  private readonly submitBtn = el('button', { className: 'btn primary', type: 'button', textContent: 'Submit to leaderboard' });
+  private readonly submitBtn = button('Submit to leaderboard', () => void this.openSubmit(), 'primary');
   /** The same action where completion is announced: by the Mission panel's banner and by the status bar's chip. Shown only when it can be used. */
-  readonly missionSubmit = this.shortcut('btn primary mission-submit');
-  readonly barSubmit = this.shortcut('btn primary small tb-submit');
+  readonly missionSubmit = this.shortcut('mission-submit');
+  readonly barSubmit = this.shortcut('tb-submit');
   /** The mission the shortcuts are shown for; null: hidden. */
   private offered: string | null = null;
-  private readonly viewBtn = el('button', { className: 'btn', type: 'button', textContent: 'Leaderboard' });
+  private readonly viewBtn = button('Leaderboard', () => void this.openBoards());
   private readonly note = el('div', { className: 'hint lb-note' });
   private readonly body = el('div', { className: 'lb-body' });
   private readonly titleEl = el('h2', { className: 'lb-title' });
@@ -61,11 +61,8 @@ export class LeaderboardPanel {
   private board: BoardId = 'combined';
 
   constructor(private readonly store: Store<AppState>, private readonly editor: Editor) {
-    this.submitBtn.onclick = () => void this.openSubmit();
-    this.viewBtn.onclick = () => void this.openBoards();
     this.root = section('Leaderboard', 'leaderboard', el('div', { className: 'row wrap' }, this.submitBtn, this.viewBtn), this.note);
-    const close = el('button', { className: 'btn lb-close', type: 'button', textContent: '✕', title: 'Close', ariaLabel: 'Close leaderboard' });
-    close.onclick = () => this.dialog.close();
+    const close = button('✕', () => this.dialog.close(), 'icon lb-close', { title: 'Close', ariaLabel: 'Close leaderboard' });
     this.dialog.append(el('div', { className: 'lb-head' }, this.titleEl, close), this.body);
     this.dialog.setAttribute('aria-labelledby', 'lb-title');
     this.titleEl.id = 'lb-title';
@@ -85,10 +82,8 @@ export class LeaderboardPanel {
     return !!r && r.plan === s.plan && r.preview === null && s.replayStatus === 'idle' && verdict(s, r).complete;
   }
 
-  private shortcut(className: string): HTMLButtonElement {
-    const b = el('button', { className, type: 'button', textContent: 'Submit score', title: 'Submit this flight to the leaderboard', hidden: true });
-    b.onclick = () => void this.openSubmit();
-    return b;
+  private shortcut(cls: string): HTMLButtonElement {
+    return button('Submit score', () => void this.openSubmit(), `primary ${cls}`, { title: 'Submit this flight to the leaderboard', hidden: true });
   }
 
   private goalsProjected(): boolean {
@@ -157,9 +152,7 @@ export class LeaderboardPanel {
       el('p', { textContent: x.text }),
       x.items.length ? el('ul', {}, ...x.items.map((t) => el('li', { textContent: t }))) : null);
     if (x.action === 'reload') {
-      const b = el('button', { className: 'btn', type: 'button', textContent: 'Reload page' });
-      b.onclick = () => location.reload();
-      box.append(b);
+      box.append(button('Reload page', () => location.reload()));
     }
     return box;
   }
@@ -180,8 +173,8 @@ export class LeaderboardPanel {
     } catch {
       /* not remembered */
     }
-    const nameIn = el('input', { type: 'text', id: 'lb-name', value: name, maxLength: 24, enterKeyHint: 'send', spellcheck: false, required: true });
-    const go = el('button', { className: 'btn primary', type: 'submit', textContent: 'Submit flight' });
+    const nameIn = el('input', { type: 'text', className: 'ui-input', id: 'lb-name', value: name, maxLength: 24, enterKeyHint: 'send', spellcheck: false, required: true });
+    const go = button('Submit flight', null, 'primary', { type: 'submit' });
     const out = el('div', { className: 'lb-out', role: 'status' });
     out.setAttribute('aria-live', 'polite');
     const form = el('form', { className: 'lb-form' },
@@ -232,8 +225,7 @@ export class LeaderboardPanel {
       el('td', { textContent: fmtValue(b.id, r.result) }),
       el('td', { className: 'lb-rank', textContent: `${rankText(r.ranks[b.id])}${r.improved[b.id] ? ' ▲' : ''}` }),
       el('td', { className: 'lb-rank lb-site-rank', textContent: `${rankText(r.siteRanks[b.id])}${r.siteImproved[b.id] ? ' ▲' : ''}` })));
-    const view = el('button', { className: 'btn primary', type: 'button', textContent: 'View leaderboard' });
-    view.onclick = () => void this.openBoards();
+    const view = button('View leaderboard', () => void this.openBoards(), 'primary');
     return el('div', { className: 'lb-result' },
       el('p', { className: 'ok-line', textContent: `✓ Accepted as ${r.player.name} #${r.player.tag}` }),
       el('table', { className: 'lb-table' }, el('thead', {}, el('tr', {}, el('th', { textContent: 'Board' }), el('th', { textContent: 'Server result' }), el('th', { textContent: 'All sites' }), el('th', { textContent: siteName(r.site) }))), el('tbody', {}, ...rows)),
@@ -256,7 +248,7 @@ export class LeaderboardPanel {
     const tabs = el('div', { className: 'lb-tabs', role: 'tablist' });
     const list = el('div', { className: 'lb-list' });
     const mine = el('div', { className: 'lb-mine' });
-    const more = el('button', { className: 'btn', type: 'button', textContent: 'Show more' });
+    const more = button('Show more', () => void load(false));
     let me: MeResponse | null = null;
     let cursor: string | null = null;
     let rows: BoardEntry[] = [];
@@ -285,9 +277,8 @@ export class LeaderboardPanel {
               el('td', { className: 'num', textContent: fmtValue(b, e) }),
               el('td', { className: 'lb-date', textContent: fmtDate(e.submittedAt) }));
             if (exposed) {
-              const v = el('button', { className: 'btn small', type: 'button', textContent: 'View flight' });
               const at = site;
-              v.onclick = () => void this.viewFlight(s.missionId, version, b, e.pid, at, v);
+              const v = button('View flight', () => void this.viewFlight(s.missionId, version, b, e.pid, at, v), 'small');
               tr.append(el('td', {}, v));
             }
             return tr;
@@ -311,7 +302,7 @@ export class LeaderboardPanel {
       }
     };
     for (const b of BOARDS) {
-      const t = el('button', { className: 'btn tab', type: 'button', role: 'tab', textContent: b.label });
+      const t = el('button', { className: 'tab', type: 'button', role: 'tab', textContent: b.label });
       t.setAttribute('aria-selected', String(b.id === this.board));
       t.onclick = () => {
         this.board = b.id;
@@ -322,7 +313,6 @@ export class LeaderboardPanel {
       };
       tabs.append(t);
     }
-    more.onclick = () => void load(false);
     const loadMe = async () => {
       try {
         me = await c.getMyRanks(s.missionId, version, { site });
@@ -362,11 +352,11 @@ export class LeaderboardPanel {
     const d = el('details', { className: 'lb-id' }, el('summary', { textContent: 'Your identity key (export / import)' }));
     const p = el('p', { className: 'hint' });
     p.innerHTML = `Your entries belong to a secret key kept in this browser. <b>Losing it means losing ownership of your entries</b>: they stay on the board, but you can no longer improve them. Copy it to keep it safe or to use another device, and treat it like a password.`;
-    const out = el('input', { type: 'text', readOnly: true, className: 'lb-secret', ariaLabel: 'Your identity key', spellcheck: false });
-    const show = el('button', { className: 'btn', type: 'button', textContent: 'Show key' });
-    const copy = el('button', { className: 'btn', type: 'button', textContent: 'Copy' });
-    const inp = el('input', { type: 'text', placeholder: 'Paste a key from another browser', className: 'lb-import', ariaLabel: 'Identity key to import', spellcheck: false, autocomplete: 'off' });
-    const use = el('button', { className: 'btn', type: 'button', textContent: 'Use this key' });
+    const out = el('input', { type: 'text', readOnly: true, className: 'ui-input lb-secret', ariaLabel: 'Your identity key', spellcheck: false });
+    const show = button('Show key', null);
+    const copy = button('Copy', null);
+    const inp = el('input', { type: 'text', placeholder: 'Paste a key from another browser', className: 'ui-input lb-import', ariaLabel: 'Identity key to import', spellcheck: false, autocomplete: 'off' });
+    const use = button('Use this key', null);
     const msg = el('p', { className: 'hint', role: 'status' });
     show.onclick = async () => {
       out.value = (await loadClient()).exportSecret();
