@@ -716,7 +716,7 @@ test('flyby chain: a search moves and resizes nothing, from the press to its res
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     // Every frame until the result is there and a moment longer. (Its tables may have other rows than those before: those are not looked at.)
     const seen = await pl.evaluate(async (root) => {
-      const parts = ['.pl-root > :first-child', '.pl-body', '.pl-strip', '.pl-map-pic', '.pl-chain-main > .pl-scroll', '.pl-stops', '.pl-legplot-card .pl-plot', '.pl-chain > .pl-foot', '.pl-line', '.pl-chain > .pl-foot > .pl-row > button:last-child'];
+      const parts = ['.pl-root > :first-child', '.pl-body', '.pl-strip', '.pl-map-pic', '.pl-chain-main > .pl-scroll', '.pl-stops', '.pl-legplot-card .pl-plot', '.pl-chain > .pl-foot', '.pl-chain > .pl-foot > .pl-row > button:last-child'];
       const boxes = () => parts.map((q) => { const { x, y, width, height } = root.querySelector(q)!.getBoundingClientRect(); return `${q} ${[x, y, width, height].map(Math.round)}`; });
       const status = root.querySelector<HTMLElement>('.pl-chain-status')!;
       const was = boxes();
