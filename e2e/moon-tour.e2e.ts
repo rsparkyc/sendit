@@ -391,8 +391,18 @@ test('a tour of moons: the map enlarged scrolls away to the goal, the list and t
     expect(await tour.locator('.pl-planet-line').count()).toBeGreaterThan(few);
     expect(await top(column)).toBe(60);
     await page.screenshot({ path: `${SHOTS}/moon-map-${width}-zoomed.png` });
+    // With slow frames it is there in a frame or two, not gliding for seconds.
+    await page.evaluate(() => {
+      const w = window as any, frame = w.requestAnimationFrame, { axes } = w.sendit.planner.moonUi.map.map, draw = axes.host.draw, views = new Set([axes.view]);
+      w.requestAnimationFrame = (f: FrameRequestCallback) => setTimeout(() => frame.call(w, f), 300);
+      axes.host.draw = () => { views.add(axes.view); draw(); };
+      w.usual = () => { w.requestAnimationFrame = frame; axes.host.draw = draw; return views.size - 1; };
+    });
     await tour.getByRole('button', { name: 'Reset zoom' }).click();
     await expect.poll(() => mapView(page, MAP)).toEqual(home);
+    const steps = await page.evaluate(() => (window as any).usual());
+    expect(steps).toBeGreaterThan(0);
+    expect(steps).toBeLessThanOrEqual(2);
     await page.mouse.move(5, 5);
     await tour.getByRole('button', { name: 'Take back the last pass' }).click();
     await expect(rows).toHaveCount(2);

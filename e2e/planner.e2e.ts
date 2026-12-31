@@ -1956,9 +1956,15 @@ test('flyby chain: the Tisserand Graph zooms and moves as the plots do, with mor
   await expect(reset).toBeHidden();
 
   // The wheel alone scrolls the tab, and says how to zoom.
+  // (That is there for 1.1 s, and `wheelOver` waits for the scroll to end, which on a slow runner is later: it is watched for from before.)
+  await where.locator('.pl-hint').evaluate((e) => {
+    (window as any).hinted = new Promise<string>((done) => {
+      new MutationObserver((_, o) => { if (e.classList.contains('on')) { o.disconnect(); done(e.textContent!); } }).observe(e, { attributes: true, attributeFilter: ['class'] });
+      setTimeout(() => done('no hint'), 10_000);
+    });
+  });
   await wheelOver(main, 60);
-  await expect(where.locator('.pl-hint')).toHaveClass(/on/);
-  await expect(where.locator('.pl-hint')).toHaveText(/^(⌘|Ctrl) \+ scroll to zoom$/);
+  expect(await page.evaluate(() => (window as any).hinted)).toMatch(/^(⌘|Ctrl) \+ scroll to zoom$/);
   expect(await view()).toEqual(home);
   await wheelOver(main, -200);
 
