@@ -634,8 +634,9 @@ export class Timeline {
     this.placeHead(s);
     const clock = (t: number) => `${fmtTime(t - s.plan.epoch, 0)}${timeMode() === 'met' ? ' MET' : ''}`;
     setText(this.met, clock(s.t));
-    // (As wide as at the planned end: "1d" coming in would make the track narrower in the middle of a drag. Nor does it change while the end is dragged.)
-    if (!this.held) this.met.style.minWidth = `${clock(s.plan.epoch + s.plan.duration).length}ch`;
+    // (As wide as at the planned end: "1d" coming in would make the track narrower in the middle of a drag. Nor does it change while the end is dragged.
+    // One more: in some fonts "MET" is wider than three digits.)
+    if (!this.held) this.met.style.minWidth = `${clock(s.plan.epoch + s.plan.duration).length + 1}ch`;
     const cal = tdbToCalendar(s.t);
     this.met.title = otherTime(s.t - s.plan.epoch) + predictedNote(s.t - s.plan.epoch);
     // Overview.
