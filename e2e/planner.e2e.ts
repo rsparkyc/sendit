@@ -2056,7 +2056,15 @@ async function outcomeInView(page: Page, says: RegExp[], shot?: string, each?: (
     await page.setViewportSize({ width, height });
     if (large) await pl.evaluate((e, [w, h]) => { Object.assign((e as HTMLElement).style, { left: '8px', top: '40px', width: `${w - 140}px`, height: `${h - 85}px` }); }, [width, height] as const);
     const size = `${width} × ${height}${large ? ', large' : ''}`;
-    await expect.poll(() => pl.evaluate(outcomeHidden), size).toEqual([]);
+    // Looked at once a frame is drawn at this size, and again for 5 s while something is hidden. Not expect.poll: its 5 s
+    // also cut off the first look, which took longer than that on a slow runner, and failed with nothing hidden.
+    let hidden: string[];
+    const until = Date.now() + 5000;
+    do {
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+      hidden = await pl.evaluate(outcomeHidden);
+    } while (hidden.length && Date.now() < until);
+    expect(hidden, size).toEqual([]);
     await each?.(size);
     if (shot) await page.screenshot({ path: `${SHOTS}/${shot}-${width}${large ? '-large' : ''}.png` });
   }
