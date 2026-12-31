@@ -9,6 +9,8 @@
  */
 import { expect, test, type Page } from './test';
 import { solveGeo } from './geo';
+import { settleCamera } from './view';
+import { allWindows } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = process.env.LABELS_SHOTS ?? 'test-results/labels';
@@ -130,3 +132,62 @@ for (const [size, vp] of [['desktop', { width: 1280, height: 720 }]] as const) {
     });
   });
 }
+
+/** Bodies named on the map now (ids), and those drawn at all (a name or a dot). */
+const named = (page: Page) => page.evaluate(() => {
+  const ids: string[] = (window as any).sendit.bodies;
+  const shown = [...document.querySelectorAll<HTMLElement>('#labels .label')].filter((e) => /^\d+$/.test(e.dataset.key!) && e.style.display !== 'none');
+  const id = (e: HTMLElement) => ids[Number(e.dataset.key)];
+  return {
+    drawn: shown.map(id),
+    names: shown.filter((e) => e.querySelector<HTMLElement>('.text')!.style.display !== 'none').map(id),
+  };
+});
+
+test('zoomed far out a planet stands for its moons; they come back as it nears, and the focus and the target stay', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fresh(page, 'sandbox');
+  await allWindows(page, false);
+  const look = async (focus: string, distance: number, target = '') => {
+    await page.evaluate(([f, d, x]) => {
+      const w = (window as any).sendit;
+      w.viewSettings.target = x;
+      w.store.set({ focus: w.bodies.indexOf(f) });
+      w.camera.elevation = 0.9;
+      w.camera.setDistance(d, true);
+    }, [focus, distance, target] as const);
+    await settleCamera(page);
+    await frames(page);
+    return named(page);
+  };
+  const JOVIAN = ['io', 'europa', 'ganymede', 'callisto'];
+  const PLANETS = ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'];
+  const moonsIn = (ids: string[]) => ids.filter((x) => !PLANETS.includes(x));
+
+  // The whole solar system out to Saturn.
+  const far = await look('earth', 4e12);
+  await page.screenshot({ path: `${SHOTS}/far-1-solar-system.png` });
+  expect(moonsIn(far.drawn)).toEqual([]);
+  expect(far.names).toEqual(expect.arrayContaining(['earth', 'jupiter', 'saturn']));
+  // A click there gets the planet, though its moons are under the pointer too.
+  const picked = await page.evaluate(() => {
+    const w = (window as any).sendit, d = w.bodyDisc('saturn');
+    return w.pickAt(d.x, d.y).candidates.filter((c: any) => c.kind === 'body').map((c: any) => w.bodies[Number(c.key)]);
+  });
+  expect(picked).toEqual(['saturn']);
+
+  // Nearer, the outer moons first; close in, all of them.
+  const middle = await look('jupiter', 4e10);
+  await page.screenshot({ path: `${SHOTS}/far-2-jupiter-middle.png` });
+  expect(middle.names).toContain('callisto');
+  expect(middle.drawn).not.toContain('io');
+  const near = await look('jupiter', 6e9);
+  await page.screenshot({ path: `${SHOTS}/far-3-jupiter-near.png` });
+  expect(near.names).toEqual(expect.arrayContaining(JOVIAN));
+
+  // Far out again: the moon in focus and the target stay.
+  const kept = await look('titan', 4e12, 'europa');
+  await page.screenshot({ path: `${SHOTS}/far-4-titan-focus-europa-target.png` });
+  expect(moonsIn(kept.names).sort()).toEqual(['europa', 'titan']);
+});

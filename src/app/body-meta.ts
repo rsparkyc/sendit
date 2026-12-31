@@ -17,6 +17,8 @@ export interface BodyMeta {
   readonly parent: number;
   /** Osculating period about the parent, s (Infinity for the root or unbound). */
   readonly period: number;
+  /** Size of its orbit about the parent, m: the osculating semi-major axis (unbound: the distance; 0 for the root). */
+  readonly orbit: number;
   readonly color: string;
 }
 
@@ -71,15 +73,16 @@ export function deriveMeta(bodies: readonly BodyLike[]): BodyMeta[] {
   return bodies.map((b, i) => {
     const nth = seen.get(parent[i]) ?? 0;
     if (!COLORS[b.id]) seen.set(parent[i], nth + 1);
-    let period = Infinity;
+    let period = Infinity, orbit = 0;
     if (parent[i] >= 0) {
       const p = bodies[parent[i]];
       const mu = p.gm + b.gm;
       const r = dist(b.state0, p.state0);
       const v = Math.hypot(b.state0[3] - p.state0[3], b.state0[4] - p.state0[4], b.state0[5] - p.state0[5]);
       const inv = 2 / r - (v * v) / mu;
+      orbit = inv > 0 ? 1 / inv : r;
       if (inv > 0) period = 2 * Math.PI * Math.sqrt(1 / (inv * inv * inv) / mu);
     }
-    return { parent: parent[i], period, color: COLORS[b.id] ?? nthColor(nth) };
+    return { parent: parent[i], period, orbit, color: COLORS[b.id] ?? nthColor(nth) };
   });
 }

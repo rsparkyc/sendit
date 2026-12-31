@@ -118,6 +118,7 @@ import { ownSelects } from './select-list';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
 import { TimeKeys } from './time-keys';
 import { averageInterval, sliceMs } from './frame-interval';
+import { farMoons } from './far-moons';
 import { createFullscreenButton, maybeShowInstallHint, toggleFullscreen } from './fullscreen';
 import { calendarToTdb, formatCalendar, JULIAN_YEAR, parseCalendar, tdbToCalendar, utcMsToTdb } from './time';
 import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './trajectory';
@@ -1540,7 +1541,7 @@ function candidatesAt(x: number, y: number, touch: boolean, withBodies: boolean,
   if (withBodies) {
     const pr = { x: 0, y: 0 };
     for (let i = 0; i < n; i++) {
-      if (!scene.project(lastFramePos, 3 * i, camera.position, pr)) continue;
+      if (leftOut[i] || !scene.project(lastFramePos, 3 * i, camera.position, pr)) continue;
       const dist = Math.hypot(lastFramePos[3 * i] - camera.position[0], lastFramePos[3 * i + 1] - camera.position[1], lastFramePos[3 * i + 2] - camera.position[2]);
       const rad = scene.pixelRadius(BODIES[i].radius, dist);
       const d = Math.hypot(pr.x - px, pr.y - py);
@@ -1678,6 +1679,8 @@ function selectPoint(tm: number, x: number, y: number): void {
 const lastFramePos = new Float64Array(3 * n);
 /** Label items of the last rendered frame (canvas px), for hit tests; launch sites in frame coordinates. */
 let lastItems: LabelItem[] = [];
+/** The moons without a name or a dot in the last frame, one with their planet from there (far-moons.ts). */
+let leftOut: readonly boolean[] = [];
 /** This frame's label layout (clusters: a tap on a cluster expands it). */
 let lastLayout: Placed[] = [];
 const siteFrame = new Map<string, Float64Array>();
@@ -4104,9 +4107,12 @@ function tick(now: number): void {
     const discs: { x: number; y: number; r: number }[] = [];
     const aimed = viewSettings.target ? bodyIndex(viewSettings.target) : -1;
     targetMark.update(null);
+    const away = (i: number): number => Math.hypot(framePos[3 * i] - camera.position[0], framePos[3 * i + 1] - camera.position[1], framePos[3 * i + 2] - camera.position[2]);
+    leftOut = farMoons({ parents: PARENTS, orbitPx: (i) => scene.pixelRadius(meta[i].orbit, away(PARENTS[i])), keep: [s.focus, aimed, frameCenter(frame)] });
     for (let i = 0; i < n; i++) {
+      if (leftOut[i]) continue;
       const on = scene.project(framePos, 3 * i, camera.position, proj);
-      const d = Math.hypot(framePos[3 * i] - camera.position[0], framePos[3 * i + 1] - camera.position[1], framePos[3 * i + 2] - camera.position[2]);
+      const d = away(i);
       const px = scene.pixelRadius(BODIES[i].radius, d);
       if (on && px > 4) discs.push({ x: proj.x, y: proj.y, r: px });
       if (on && i === aimed) targetMark.update({ x: proj.x, y: proj.y, r: px, behind: behindBody(framePos, 3 * i, i) });
