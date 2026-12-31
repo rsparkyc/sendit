@@ -545,11 +545,13 @@ export class MoonEditor {
     if (!h || !h.options[i] || (h.aimed === i && this.selected === null)) return;
     h.aimed = i;
     this.selected = null;
-    this.options.show(h.options, i, h.loading, !h.tour);
+    this.room.keep(() => {
+      this.options.show(h.options, i, h.loading, !h.tour);
+      this.renderClose();
+    });
     // (Enlarged, the map scrolls with the list: it would move under the pointer.)
     if (onMap && !this.room.big) this.options.reveal(i);
     this.renderMap();
-    this.renderClose();
   }
 
   /** The tour in the plan, or one found, as passes to change. */
@@ -712,7 +714,10 @@ export class MoonEditor {
   }
 
   private render(): void {
-    if (!this.goal) return;
+    if (this.goal) this.room.keep(() => this.redraw());
+  }
+
+  private redraw(): void {
     const s = this.start();
     const { view, stops } = this;
     this.title.textContent = `${nameOf(view.central)} by its moons`;

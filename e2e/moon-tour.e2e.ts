@@ -316,10 +316,32 @@ test('a tour of moons: the map enlarged scrolls away to the goal, the list and t
     await shown(second);
     await page.screenshot({ path: `${SHOTS}/moon-map-${width}-large-scrolled.png` });
     const mid = await top(column);
+    // It stays there in every frame, also while the list is gone and the tab has little left to scroll.
+    const watch = () => column.evaluate((e) => {
+      const seen = (window as any).tops = new Set<number>();
+      const look = () => { if ((window as any).tops !== seen) return; seen.add(e.scrollTop); requestAnimationFrame(look); };
+      look();
+    });
+    const tops = () => page.evaluate(() => { const seen = [...(window as any).tops]; (window as any).tops = null; return seen; });
+    await watch();
     await second.click();
     await expect(rows).toHaveCount(3);
     await idle(page);
-    expect(await top(column)).toBe(mid);
+    await measure(where, []);
+    expect(await tops()).toEqual([mid]);
+    // So it does far down, by the stops.
+    await shown(rows.last());
+    const low = await top(column);
+    await watch();
+    await tour.getByRole('button', { name: 'Take back the last pass' }).click();
+    await expect(rows).toHaveCount(2);
+    await idle(page);
+    await measure(where, []);
+    expect(await tops()).toEqual([low]);
+    await shown(second);
+    await second.click();
+    await expect(rows).toHaveCount(3);
+    await idle(page);
     await shown(rows.last());
     await rows.last().click();
     await expect(tour.locator('.pl-tour-detail')).toBeVisible();
