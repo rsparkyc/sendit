@@ -10,6 +10,7 @@ use crate::dop853::{Dop853, DopError, Rhs};
 use crate::fine_field::FineField;
 use crate::galilean::GalileanFields;
 use crate::gravity::{HarmonicField, TesseralTerm, ZonalSeries};
+use crate::small_moons::SMALL_MOONS_MODEL;
 use crate::orientation::{poles_at, BodyFrame, IauRotation, PoleTable, PrimeMeridianKind, POLE_NODE_SPACING};
 
 pub const G0: f64 = 9.80665;
@@ -36,6 +37,8 @@ pub trait Ephemeris {
             vel[3 * b..3 * b + 3].copy_from_slice(&s[3..]);
         }
     }
+    /// The small moons (small_moons.rs), which come after `count` bodies: where they are from their planets, 3 numbers each.
+    fn small_offsets(&mut self, _t: f64, _out: &mut [f64]) {}
     /// Per body, a bound on its acceleration anywhere in [ta, tb] (infinity: none known).
     fn accel_bounds(&mut self, _ta: f64, _tb: f64, out: &mut [f64]) {
         out.fill(f64::INFINITY);
@@ -79,6 +82,14 @@ impl Ephemeris for crate::cheb::ChebEphemeris {
             self.ensure_chunk(k);
         }
         self.evaluate(t, pos, Some(vel))
+    }
+    #[inline]
+    fn small_offsets(&mut self, t: f64, out: &mut [f64]) {
+        if self.builder.is_some() {
+            let k = self.chunk_index(t);
+            self.ensure_chunk(k);
+        }
+        crate::cheb::ChebEphemeris::small_offsets(self, t, out)
     }
     fn accel_bounds(&mut self, ta: f64, tb: f64, out: &mut [f64]) {
         crate::cheb::ChebEphemeris::accel_bounds(self, ta, tb, out)
@@ -163,6 +174,9 @@ pub struct ForceModel {
     far: Vec<FarPull>,
     /// Physics model 6: the shapes of Jupiter's four large moons.
     galilean: Option<GalileanFields>,
+    /// Physics model 7: the small moons, (planet, GM) each.
+    small: Vec<(usize, f64)>,
+    small_on: bool,
 }
 
 /// A body with a finer field, and its body-fixed frame.
@@ -215,6 +229,9 @@ struct FarPull {
     gradient: [[[f64; 6]; 2]; 2],
 }
 const FAR_POINTS: usize = 8;
+
+/// See Deriv::small_step.
+const SMALL_STEP: f64 = 0.5;
 
 /// A place to take the far bodies together: within `reach` m of body `center`, one of `system` (a planet, then its moons), with
 /// a fit per `span` s, which has to divide a chunk of the ephemeris.
@@ -288,7 +305,7 @@ impl ForceModel {
             rel_body: relativity,
             z_body: vec![], z_pole: vec![], z_tabs: vec![], z_tab_off: vec![], z_series: vec![], z_f2: vec![], z_f4: vec![],
             z_field: vec![], z_frame: vec![], z_kind: vec![], z_ti2: vec![], z_to2: vec![], z_ti: vec![], z_tw: vec![],
-            fine: vec![], z_fine: vec![], fine_on: false, far: vec![], galilean: None,
+            fine: vec![], z_fine: vec![], fine_on: false, far: vec![], galilean: None, small: vec![], small_on: false,
         };
         for (i, ob) in fields.iter().enumerate() {
             let Some(ob) = ob else { continue };
@@ -354,6 +371,20 @@ impl ForceModel {
     /// Give Jupiter's four large moons their fields, flown from the same physics model on as the finer fields.
     pub fn set_galilean(&mut self, fields: GalileanFields) {
         self.galilean = Some(fields);
+    }
+
+    /// The ephemeris's small moons, in its order: (planet, GM). They pull from their own physics model on, within the FarPull
+    /// of their planet. Its GM has theirs in it (it was a system's barycenter before), so what they add is their pull from where
+    /// they are less their pull from the planet's center: farther out than the FarPull reaches, under 1e-12 m/s^2.
+    pub fn set_small(&mut self, small: Vec<(usize, f64)>) {
+        assert!(small.iter().all(|&(p, _)| self.far.iter().any(|f| f.center == p)), "a small moon's planet needs a FarPull");
+        self.small = small;
+    }
+
+    /// The FarPull around the planet of the small moons that pull (there is one such planet).
+    fn small_place(&self) -> Option<usize> {
+        let &(planet, _) = self.small.first().filter(|_| self.small_on)?;
+        self.far.iter().position(|f| f.center == planet)
     }
 
     /// For a test's made-up bodies, without the finer fields that fly_model asks for.
@@ -427,6 +458,7 @@ impl ForceModel {
     /// The forces of a physics model: its plans fly with them from here on (until the next call).
     pub fn fly_model(&mut self, model: u32) {
         self.fine_on = model >= FINE_FIELD_MODEL;
+        self.small_on = model >= SMALL_MOONS_MODEL;
         for f in &mut self.fine {
             f.field.upto = f.field.degree;
         }
@@ -493,6 +525,9 @@ struct Deriv<'a, E: Ephemeris> {
     /// The time body_pos holds the bodies of near_positions(near_of) at.
     near_t: u64,
     near_of: usize,
+    /// Where the small moons are from their planets, at time small_t.
+    small_pos: Vec<f64>,
+    small_t: u64,
     pole_t: u64,
     sun_t: u64,
     ref_t: u64,
@@ -752,11 +787,61 @@ impl<'a, E: Ephemeris> Deriv<'a, E> {
         }
         let far = &fm.far[n];
         let c = &bp[3 * far.center..][..3];
-        let far = far.at(slot, t, [x - c[0], y - c[1], z - c[2]]);
+        let d = [x - c[0], y - c[1], z - c[2]];
+        let center = far.center;
+        let far = far.at(slot, t, d);
         for j in 0..3 {
             a[j] += field_acc[j] + far[j];
         }
+        if fm.small_on {
+            for j in 0..fm.small.len() {
+                let (planet, gm) = fm.small[j];
+                if planet == center {
+                    if self.small_t != t.to_bits() {
+                        self.ephem.small_offsets(t, &mut self.small_pos);
+                        self.small_t = t.to_bits();
+                    }
+                    let m = &self.small_pos[3 * j..3 * j + 3];
+                    add_point(gm, m[0] - d[0], m[1] - d[1], m[2] - d[2], &mut a);
+                    add_point(-gm, -d[0], -d[1], -d[2], &mut a);
+                }
+            }
+        }
         a
+    }
+
+    /// The longest step to try from (t, y), so that none leaps over a small moon: SMALL_STEP of the time it would take to get to
+    /// one straight away. The pull of such a moon is felt for some seconds of a pass, and a step of minutes whose stages all fall
+    /// outside of that knows nothing of it. A function of (t, y) alone, as a flight resumed there has to take the same step.
+    fn small_step(&mut self, t: f64, y: &[f64]) -> f64 {
+        let Some(n) = self.fm.small_place() else { return f64::INFINITY };
+        let planet = self.fm.far[n].center;
+        let mut s = [0.0; 6];
+        // (Where the last stage has the planet at hand, no need to work it out to know that the craft is elsewhere.)
+        if self.pos_t == t.to_bits() || self.near_t == t.to_bits() && self.near_of == n {
+            if !self.is_near(n, y[0], y[1], y[2]) {
+                return f64::INFINITY;
+            }
+        }
+        self.ephem.body_state(planet, t, &mut s);
+        let far = |s: &[f64; 6]| {
+            let (dx, dy, dz) = (y[0] - s[0], y[1] - s[1], y[2] - s[2]);
+            dx * dx + dy * dy + dz * dz
+        };
+        if !(far(&s) < self.fm.far[n].reach2) {
+            return f64::INFINITY;
+        }
+        let mut most = f64::INFINITY;
+        for j in 0..self.fm.small.len() {
+            self.ephem.body_state(self.ephem.count() + j, t, &mut s);
+            let (vx, vy, vz) = (y[3] - s[3], y[4] - s[4], y[5] - s[5]);
+            // (No closer than 1 km: a craft that nothing stops at the surface still gets through.)
+            let h = SMALL_STEP * (far(&s).max(1e6) / (vx * vx + vy * vy + vz * vz)).sqrt();
+            if h < most {
+                most = h;
+            }
+        }
+        most
     }
 
     /// Make FarPull n's fit around t present; returns its slot.
@@ -834,6 +919,7 @@ impl<'a, E: Ephemeris> Deriv<'a, E> {
     }
 
     fn new(ephem: &'a mut E, fm: &'a mut ForceModel, rtol: f64, n_bodies: usize, nz: usize) -> Self {
+        let small = 3 * fm.small.len();
         Deriv {
             ephem,
             fm,
@@ -847,6 +933,8 @@ impl<'a, E: Ephemeris> Deriv<'a, E> {
             near: None,
             near_t: NAN_BITS,
             near_of: 0,
+            small_pos: vec![0.0; small],
+            small_t: NAN_BITS,
             pole_t: NAN_BITS,
             sun_t: NAN_BITS,
             ref_t: NAN_BITS,
@@ -918,7 +1006,17 @@ impl<E: Ephemeris> StepView<'_, '_, E> {
             self.rhs.all_positions(t);
         }
         let (fm, bp) = (&self.rhs.fm, &self.rhs.body_pos);
+        // The last stage was at (t, y), so the small moons it felt are where they are at t.
+        let (count, small_pos) = (fm.n_bodies, &self.rhs.small_pos);
+        let felt = near.filter(|&n| fm.small_on && self.rhs.small_t == t.to_bits() && fm.small_place() == Some(n));
         floors.iter().any(|&(b, r)| {
+            if b >= count {
+                return felt.is_some_and(|n| {
+                    let c = fm.far[n].center;
+                    let d: [f64; 3] = std::array::from_fn(|i| y[i] - bp[3 * c + i] - small_pos[3 * (b - count) + i]);
+                    d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < r * r
+                });
+            }
             let (dx, dy, dz) = (y[0] - bp[3 * b], y[1] - bp[3 * b + 1], y[2] - bp[3 * b + 2]);
             near.is_none_or(|n| fm.rel_body == Some(b) || fm.far[n].ones.contains(&b)) && dx * dx + dy * dy + dz * dz < r * r
         })
@@ -1110,6 +1208,12 @@ impl Propagation {
             while integ.t < seg.end {
                 if taken >= max_steps {
                     return Ok(None);
+                }
+                if rhs.fm.small_on {
+                    let most = rhs.small_step(integ.t, &integ.y);
+                    if integ.h > most {
+                        integ.h = most;
+                    }
                 }
                 integ.step(&mut rhs, seg.end).map_err(err)?;
                 taken += 1;

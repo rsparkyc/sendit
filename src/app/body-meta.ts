@@ -29,6 +29,8 @@ const COLORS: Readonly<Record<string, string>> = {
   earth: '#4f8fe0',
   moon: '#b9b9b9',
   mars: '#d0694a',
+  // (No map of its surface: this is the color of its globe too.)
+  deimos: '#cbbd9f',
   jupiter: '#d8b48a',
   saturn: '#e3d09a',
   uranus: '#9fd8de',

@@ -24,7 +24,7 @@ for m in re.finditer(r'(BODY\w+)\s*=\s*\(([^)]*)\)|(BODY\w+)\s*=\s*([^\s(][^\n]*
 IDS = {'sun': 10, 'mercury': 199, 'venus': 299, 'earth': 399, 'moon': 301, 'mars': 499, 'jupiter': 599,
        'saturn': 699, 'uranus': 799, 'neptune': 899, 'pluto': 999, 'io': 501, 'europa': 502, 'ganymede': 503,
        'callisto': 504, 'tethys': 603, 'dione': 604, 'rhea': 605, 'titan': 606, 'iapetus': 608, 'ariel': 701,
-       'umbriel': 702, 'titania': 703, 'oberon': 704, 'miranda': 705, 'triton': 801, 'charon': 901}
+       'umbriel': 702, 'titania': 703, 'oberon': 704, 'miranda': 705, 'triton': 801, 'charon': 901, 'phobos': 401, 'deimos': 402}
 bodies = {}
 for name, n in IDS.items():
     k = f'BODY{n}'

@@ -97,7 +97,7 @@ fn bench_chunk() {
     let st = wall(3, 0, || {
         let mut b = ChunkBuilder::new(w.layout.clone(), w.gm.clone(), w.nbody.clone(), w.t0, initial_checkpoint(&w.initial));
         let mut built = sendit_core::cheb::Chunks::default();
-        b.extend_to(0, &mut built);
+        b.extend_to(0, &mut built, None);
         black_box(built.len());
     });
     println!("lazy builder, chunk 0 from the epoch: {}", st.fmt("ms", 1));

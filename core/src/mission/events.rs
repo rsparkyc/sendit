@@ -126,7 +126,21 @@ pub struct WorldBody<'a> {
     pub id: &'a str,
     pub radius: f64,
     pub atmosphere: f64,
+    pub small: Option<SmallBody>,
 }
+
+/// A moon on a given path (small_moons.rs). It counts within `reach` of its planet, where it pulls. No step there is seen from it
+/// at fewer than NODES places, nor, near its orbit, at fewer than SMALL_NODES to its time around the planet: a craft goes past it in
+/// seconds, inside a step made for the planet.
+#[derive(Clone, Copy, Debug)]
+pub struct SmallBody {
+    pub planet: usize,
+    pub reach: f64,
+    pub period: f64,
+    /// More than its acceleration about the planet ever is.
+    pub accel: f64,
+}
+const SMALL_NODES: f64 = 48.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Holds {
@@ -245,6 +259,8 @@ impl States {
 pub struct EventFinder {
     pub events: Vec<TrajectoryEvent>,
     watch: Vec<usize>,
+    /// Per body watched: what a small moon needs, and where it was last looked up (at the end of a step, where the next starts).
+    small: Vec<Option<(SmallBody, u64, [f64; 6])>>,
     ids: Vec<String>,
     radii: Vec<f64>,
     thresholds: Vec<Vec<Threshold>>,
@@ -274,6 +290,7 @@ impl EventFinder {
         let mut f = EventFinder {
             events: Vec::new(),
             watch: Vec::new(),
+            small: Vec::new(),
             ids: Vec::new(),
             radii: Vec::new(),
             thresholds: Vec::new(),
@@ -301,6 +318,7 @@ impl EventFinder {
                 });
             }
             f.watch.push(i);
+            f.small.push(b.small.map(|s| (s, u64::MAX, [0.0; 6])));
             f.ids.push(id);
             f.radii.push(b.radius);
             f.thresholds.push(th);
@@ -369,6 +387,10 @@ impl EventFinder {
         let mut found: Vec<TrajectoryEvent> = Vec::new();
         let mut g = [0.0f64; NODES + 1];
         for k in 0..self.watch.len() {
+            if self.small[k].is_some() {
+                self.small_step(env, k, if dense { [0.0; 2] } else { off }, &mut found)?;
+                continue;
+            }
             let mut ends = [0.0; 2];
             for (e, i) in [(0, 0), (1, NODES)] {
                 self.sc = self.node_y[i];
@@ -402,27 +424,8 @@ impl EventFinder {
                 self.subtract();
                 g[i] = self.rv();
             }
-            let mut bt: Vec<f64> = vec![t_prev];
-            let mut bd2: Vec<f64> = vec![ends[0]];
-            for i in 0..NODES {
-                let a = g[i];
-                let b = g[i + 1];
-                let is_min = a < 0.0 && b >= 0.0;
-                let is_max = a > 0.0 && b <= 0.0;
-                if !is_min && !is_max {
-                    continue;
-                }
-                let (na, nb) = (self.node_t[i], self.node_t[i + 1]);
-                let tr = self.find(env, k, [na, nb], [a, b], if is_min { Holds::Lt0 } else { Holds::Gt0 }, None)?;
-                found.push(self.make(env, if is_min { EventKind::Periapsis } else { EventKind::Apoapsis }, tr, k, None)?);
-                if tr > bt[bt.len() - 1] && tr < t {
-                    bt.push(tr);
-                    bd2.push(self.d2()); // at tr, where make has just been
-                }
-            }
-            bt.push(t);
-            bd2.push(ends[1]);
-            self.crossings(env, k, &bt, &bd2, &mut found)?;
+            let node_t = self.node_t;
+            self.turns(env, k, &node_t, &g, ends, &mut found)?;
         }
         found.sort_by(|x, y| {
             use std::cmp::Ordering::*;
@@ -449,6 +452,96 @@ impl EventFinder {
             }
         }
         Ok(None)
+    }
+
+    /// The extrema of the distance to body k of the watch list in the step, from r . v (`g`) at the times `nodes` (the step's ends
+    /// among them, with the squared distances `ends`), and the thresholds it crosses between them.
+    fn turns(&mut self, env: &mut dyn StepEnv, k: usize, nodes: &[f64], g: &[f64], ends: [f64; 2], found: &mut Vec<TrajectoryEvent>) -> Result<(), DopError> {
+        let t = nodes[nodes.len() - 1];
+        let mut bt: Vec<f64> = vec![nodes[0]];
+        let mut bd2: Vec<f64> = vec![ends[0]];
+        for i in 0..nodes.len() - 1 {
+            let a = g[i];
+            let b = g[i + 1];
+            let is_min = a < 0.0 && b >= 0.0;
+            let is_max = a > 0.0 && b <= 0.0;
+            if !is_min && !is_max {
+                continue;
+            }
+            let (na, nb) = (nodes[i], nodes[i + 1]);
+            let tr = self.find(env, k, [na, nb], [a, b], if is_min { Holds::Lt0 } else { Holds::Gt0 }, None)?;
+            found.push(self.make(env, if is_min { EventKind::Periapsis } else { EventKind::Apoapsis }, tr, k, None)?);
+            if tr > bt[bt.len() - 1] && tr < t {
+                bt.push(tr);
+                bd2.push(self.d2()); // at tr, where make has just been
+            }
+        }
+        bt.push(t);
+        bd2.push(ends[1]);
+        self.crossings(env, k, &bt, &bd2, found)
+    }
+
+    /// The step as seen from body k of the watch list, a small moon. `off`: as in no_extremum.
+    fn small_step(&mut self, env: &mut dyn StepEnv, k: usize, off: [f64; 2], found: &mut Vec<TrajectoryEvent>) -> Result<(), DopError> {
+        let (s, at, was) = self.small[k].expect("a small moon");
+        let (t0, t1) = (self.node_t[0], self.node_t[NODES]);
+        // The nearest the craft comes to the planet, on the straight line between the ends of the step.
+        let from = |y: &[f64; 7], b: &States| -> [f64; 3] { std::array::from_fn(|j| y[j] - b.pos[3 * s.planet + j]) };
+        let (a, b) = (from(&self.node_y[0], &self.from), from(&self.node_y[NODES], &self.to));
+        let (mut ab, mut len2) = (0.0, 0.0);
+        for j in 0..3 {
+            let d = b[j] - a[j];
+            ab -= a[j] * d;
+            len2 += d * d;
+        }
+        let f = if len2 > 0.0 { (ab / len2).max(0.0).min(1.0) } else { 0.0 };
+        let mut near2 = 0.0;
+        for j in 0..3 {
+            let x = a[j] + f * (b[j] - a[j]);
+            near2 += x * x;
+        }
+        if !(near2 < s.reach * s.reach) {
+            return Ok(());
+        }
+        let mut moon = [was, [0.0; 6]];
+        if at != t0.to_bits() {
+            env.body_state(self.watch[k], t0, &mut moon[0]);
+        }
+        env.body_state(self.watch[k], t1, &mut moon[1]);
+        self.small[k] = Some((s, t1.to_bits(), moon[1]));
+        let (mut ge, mut ends) = ([0.0; 2], [0.0; 2]);
+        for (e, i) in [(0, 0), (1, NODES)] {
+            self.sc = self.node_y[i];
+            self.bs = moon[e];
+            self.subtract();
+            ge[e] = self.rv();
+            ends[e] = self.d2();
+        }
+        let h = t1 - t0;
+        let orbit2: f64 = (0..3).map(|j| moon[0][j] - self.from.pos[3 * s.planet + j]).map(|x| x * x).sum();
+        let most = if near2 < 9.0 * orbit2 { (h / (s.period / SMALL_NODES)).ceil() } else { 0.0 };
+        let n = NODES.max(most as usize);
+        if n == NODES {
+            let [m0, m1] = &moon;
+            if self.keeps_sign(s.accel + self.accel[s.planet], [&m0[..3], &m1[..3], &m0[3..], &m1[3..]], h, ge[0], ge[1], off) {
+                return self.crossings(env, k, &[t0, t1], &ends, found);
+            }
+        }
+        let mut nodes = Vec::with_capacity(n + 1);
+        let mut g = Vec::with_capacity(n + 1);
+        for i in 0..=n {
+            if i == 0 || i == n {
+                nodes.push(if i == 0 { t0 } else { t1 });
+                g.push(ge[(i == n) as usize]);
+                continue;
+            }
+            let t = t0 + (h * i as f64) / n as f64;
+            env.interp(t, &mut self.sc)?;
+            self.relative(env, k, t);
+            nodes.push(t);
+            g.push(self.rv());
+        }
+        self.turns(env, k, &nodes, &g, ends, found)
     }
 
     /// The distance to body k of the watch list crossing a threshold between the times `bt` (squared distances `bd2`),
@@ -480,15 +573,19 @@ impl EventFinder {
     /// ends, which its acceleration bound A says is off by at most A h^2 / 8 in position and A h / 2 in velocity.
     /// `off`: how far the craft may be from node_y, in position and velocity.
     fn no_extremum(&self, body: usize, h: f64, g0: f64, g1: f64, off: [f64; 2]) -> bool {
-        let a = self.accel[body];
+        let o = 3 * body;
+        self.keeps_sign(self.accel[body], [&self.from.pos[o..o + 3], &self.to.pos[o..o + 3], &self.from.vel[o..o + 3], &self.to.vel[o..o + 3]], h, g0, g1, off)
+    }
+
+    /// no_extremum for a body with the acceleration bound `a`; `body`: its positions at the ends, then its velocities.
+    fn keeps_sign(&self, a: f64, body: [&[f64]; 4], h: f64, g0: f64, g1: f64, off: [f64; 2]) -> bool {
         if !(g0 > 0.0 && g1 > 0.0 || g0 < 0.0 && g1 < 0.0) || !(a < f64::INFINITY) {
             return false;
         }
         // Plus far more than rounding: of the times (1e-7 s), the positions (1e-3 m) and the velocities.
         let er = 0.125 * a * h * h + 1.0 + off[0];
         let ev = 0.5 * a * h + 1e-3 + off[1];
-        let o = 3 * body;
-        let (p0, p1, v0, v1) = (&self.from.pos[o..o + 3], &self.to.pos[o..o + 3], &self.from.vel[o..o + 3], &self.to.vel[o..o + 3]);
+        let [p0, p1, v0, v1] = body;
         for i in 1..NODES {
             let f = i as f64 / NODES as f64;
             let y = &self.node_y[i];
@@ -670,7 +767,7 @@ mod tests {
         let (mut eph, mut fm) = crate::data::ephemeris(&w, None, None).unwrap();
         eph.ensure_chunk(0);
         fm.fly_model(crate::spacecraft::FINE_FIELD_MODEL);
-        let wb: Vec<WorldBody> = d.bodies.iter().map(|b| WorldBody { id: &b.id, radius: b.reference_radius, atmosphere: b.atmosphere }).collect();
+        let wb = crate::mission::replay::finder_bodies(&d, &eph, crate::spacecraft::FINE_FIELD_MODEL);
         let spheres = crate::mission::sandbox::sandbox_spheres(&d, &w.initial);
         let mut seed = 7u32;
         let mut rnd = || {

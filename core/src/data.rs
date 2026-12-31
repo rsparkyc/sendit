@@ -10,6 +10,7 @@ use crate::fine_field::{FineField, FineSpec, FineTerm};
 use crate::fixture::World;
 use crate::galilean::{GalileanFields, GALILEAN};
 use crate::orientation::{BodyFrame, PrimeMeridianKind, POLE_NODE_SPACING};
+use crate::small_moons::{self, SmallMoons};
 use crate::spacecraft::{FarSpec, ForceModel};
 
 pub const WORLD_TXT: &str = include_str!("../data/world.txt");
@@ -68,7 +69,7 @@ fn far_places(world: &World) -> Vec<FarSpec> {
 
 /// Around each planet, m: as far as what a fit leaves out, 3 GM d^2 / r^4 of every other body, stays under 1e-11 m/s^2 at the
 /// closest they come from 1950 to 2100, or as far as anyone needs (docs/lunar-gravity.md).
-const FAR_REACH: [(&str, f64); 9] = [
+pub const FAR_REACH: [(&str, f64); 9] = [
     ("mercury", 1.5e8),
     ("venus", 1.4e8),
     ("earth", 1.5e8),
@@ -115,6 +116,7 @@ pub fn ephemeris_with(world: &World, asset: Option<&[u8]>, expected_version: Opt
         }
     }
     eph.builder = Some(b);
+    let small = SmallMoons::new(small_moons::parse(small_moons::MARS_MOONS_TXT), &world.layout, |id| world.body(id));
     let mut fm = ForceModel::new(&world.gm, &world.fields, world.relativity);
     for (id, text) in files {
         let i = world.body(id);
@@ -126,5 +128,7 @@ pub fn ephemeris_with(world: &World, asset: Option<&[u8]>, expected_version: Opt
         let i = world.body(f.id);
         (i, world.gm[i], f, world.model(f.id))
     })));
+    fm.set_small(small.paths.iter().zip(&small.planet).map(|(p, &planet)| (planet, p.gm)).collect());
+    eph.small = Some(small);
     Ok((eph, fm))
 }

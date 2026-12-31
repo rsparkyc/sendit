@@ -44,6 +44,8 @@ SOURCES = {
     'triton': ('usgs/Triton_Voyager2_ClrMosaic_GlobalFill_600m.tif', 'lbl', None, True),
     'pluto': ('usgs/Pluto_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif', 'lbl', None, True),
     'charon': ('usgs/Charon_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif', 'lbl', None, True),
+    'phobos': ('usgs/Phobos_Viking_Mosaic_40ppd_DLRcontrol.tif', 'lbl', None, True),
+    'deimos': ('pds/deimos.png', None, -180.0, True),  # make-moon-shapes.py
     'mimas': ('nasa/PIA18437.jpg', None, 0.0, False),
     'enceladus': ('usgs/Enceladus_Cassini_mosaic_global_110m.tif', 'lbl', None, True),
     # Made from mission images by scripts of our own, which also fill what was never imaged (CREDITS.md).
@@ -69,7 +71,7 @@ QUALITY_OVERRIDE = {('tethys', 'hi'): 70, ('dione', 'hi'): 70, ('iapetus', 'hi')
 QUALITY_OVERRIDE |= {(b, t): 92 for b in ('uranus', 'miranda', 'ariel', 'umbriel', 'titania', 'oberon') for t in ('lo', 'hi')}
 # Bodies whose source maps hold no more than about 1024 px of detail (small moons; Hubble's Uranus): 1024 px high tier.
 HI_WIDTH = {'tethys': 1024, 'dione': 1024, 'rhea': 1024, 'iapetus': 1024, 'mimas': 1024, 'enceladus': 1024,
-            'uranus': 1024, 'miranda': 1024, 'ariel': 1024, 'umbriel': 1024, 'titania': 1024, 'oberon': 1024}
+            'uranus': 1024, 'miranda': 1024, 'ariel': 1024, 'umbriel': 1024, 'titania': 1024, 'oberon': 1024, 'phobos': 1024, 'deimos': 1024}
 NIGHT_TIERS = {'hi': 1024}  # night lights: one tier, loaded with Earth's high tier
 SUN_TIERS = {'hi': 1024}  # Sun: one tier (granulation is barely visible; the disc is unlit)
 CLOUD_TIERS = {'lo': 1024}  # clouds: one bundled tier (alpha only, see body-visuals.ts); 2048 is streamed

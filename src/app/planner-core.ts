@@ -28,7 +28,7 @@ import { stageRows } from './vehicle';
 import { BODIES, BODY_DATA, sourcedEphemeris, type Burn } from './physics';
 import type { CoreEngine } from './core-engine';
 import { corePropagator, type CorePropagateStats } from './core-propagate';
-import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyable, flyToTarget, costAfter, optimizeChain, osculatingVInf, planDeparture, propagate, restOfChain, searchChainDates, systemOf, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget, type RestOfChain } from './planning-layer';
+import { bForPeriapsis, bPlane, computePorkchopAsync, correctBurn, evaluateChain, findBody, flyable, flyToTarget, costAfter, optimizeChain, osculatingVInf, planDeparture, propagate, restOfChain, searchChainDates, memberOf, systemOf, setPropagator, turnSide, type BPlaneTarget, type ChainResult, type PositionTarget, type RestOfChain } from './planning-layer';
 import { bandRuns } from './ahead';
 import { BAND_SIGMAS, aimDistance, aimPoint, cross3, passOdds, passState, periapsisRadius, makeUp } from './pass';
 import { leastNorm, jacobian, minNormStep, newton3, norm3, pseudoInverse, tryF, type LeastNorm } from './newton';
@@ -153,6 +153,22 @@ function departure(m: Extract<ToPlanner, { type: 'departure' }>): void {
   post({ type: 'departure', id: m.id, plan: r.plan, index: r.index, split: split ? { plan: split.plan, first: split.first, second: split.second } : null, dv: d.dvMag, asymptoteErrorDeg: (d.asymptoteError * 180) / Math.PI, tImpulse: d.tImpulse, ms: performance.now() - t0w, warning });
 }
 
+/**
+ * How near to a body a flight is aimed at it, m: its sphere of influence. A moon whose sphere is inside it or hardly larger (Phobos,
+ * Deimos, Mimas) has none that a craft could be in: three radii, and `turn`, its time around its planet, for stagingOffsets.
+ */
+function aimingAt(id: string): { soi: number; turn?: number } {
+  const spheres = sandboxSpheres();
+  if (!spheres) throw new Error('the sandbox spheres need the core (installAscentCore)');
+  const soi = spheres.find((s) => s.body === id)?.radius;
+  if (soi !== undefined) return { soi };
+  const i = bodyIdx(id), about = BODY_DATA[i].parent;
+  const orbit = about === undefined ? undefined : memberOf(systemOf(BODY_DATA, about), id);
+  return orbit ? { soi: 3 * BODY_DATA[i].referenceRadius, turn: orbit.period } : { soi: 1e9 };
+}
+
+const ahead = (s: number) => (s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+
 async function correct(m: Extract<ToPlanner, { type: 'correct' }>): Promise<void> {
   try {
     await correctInner(m);
@@ -178,9 +194,7 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   const R = BODY_DATA[bi].referenceRadius;
   const mu = ephem.gm[bi];
   // The planner worker installs the core's ascent instance before any job runs (planner-worker.ts).
-  const spheres = sandboxSpheres();
-  if (!spheres) throw new Error('the sandbox spheres need the core (installAscentCore)');
-  const soi = spheres.find((s) => s.body === target.body)?.radius ?? 1e9;
+  const { soi, turn } = aimingAt(target.body);
   const burn0 = toAbsBurn(plan, i, bodyIdx) as Burn;
   const burnEnd = burn0.tStart + burn0.duration;
   // Encounter search ends at the next burn (the corrector flies only this burn) or the end of the plan.
@@ -273,27 +287,27 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   let vinfGuess = 0;
   let side = target.theta;
   {
-    const probe = bAt(burn, tRef - 2 * 3600);
+    const probe = bAt(burn, tRef - (turn === undefined ? 2 * 3600 : stagingOffsets(soi, 0, turn).first));
     vinfGuess = probe.vinf;
     if (side === null) side = sideOf(probe.bt, probe.br);
   }
   if (!Number.isFinite(vinfGuess)) return fail(`the approach to ${target.body} is not hyperbolic (captured or too slow); the corrector needs a flyby`);
-  const off = stagingOffsets(soi, vinfGuess);
+  const off = stagingOffsets(soi, vinfGuess, turn);
   const b = bForPeriapsis(R + target.altitude, vinfGuess, mu);
   const aim = bPlaneAim(b, side);
-  progress(m.id, 2, 4, `B-plane ${(off.first / 3600).toFixed(0)} h out`);
+  progress(m.id, 2, 4, `B-plane ${ahead(off.first)} out`);
   await yieldNow();
-  const r1 = stage(`B-plane ${(off.first / 3600).toFixed(1)} h before`, burn, { body: bi, bt: aim.bt, br: aim.br, epoch: tRef - off.first, tPeri: tRef }, 1000);
+  const r1 = stage(`B-plane ${ahead(off.first)} before`, burn, { body: bi, bt: aim.bt, br: aim.br, epoch: tRef - off.first, tPeri: tRef }, 1000);
   burn = r1.burn;
   const e1 = fly(burn, tRef);
   if (!Number.isFinite(e1.tClosest)) return fail('lost the encounter after the first B-plane stage; the plan was left as it was');
   // Stage 2: B-plane close in, at the actual approach time.
-  progress(m.id, 3, 4, `B-plane ${(off.second / 3600).toFixed(1)} h out`);
+  progress(m.id, 3, 4, `B-plane ${ahead(off.second)} out`);
   await yieldNow();
   const vinf2 = bAt(burn, e1.tClosest - off.second).vinf;
   const b2 = Number.isFinite(vinf2) ? bForPeriapsis(R + target.altitude, vinf2, mu) : b;
   const aim2 = bPlaneAim(b2, side);
-  const r2 = stage(`B-plane ${(off.second / 3600).toFixed(1)} h before`, burn, { body: bi, bt: aim2.bt, br: aim2.br, epoch: e1.tClosest - off.second, tPeri: e1.tClosest }, 1000);
+  const r2 = stage(`B-plane ${ahead(off.second)} before`, burn, { body: bi, bt: aim2.bt, br: aim2.br, epoch: e1.tClosest - off.second, tPeri: e1.tClosest }, 1000);
   // Judged on the B-plane miss: the periapsis-time term only keeps the solution on the approach branch.
   const bMiss = (r: ReturnType<typeof correctBurn>) => r.history[r.history.length - 1].miss;
   if (!(r2.converged || bMiss(r2) < B_MISS_OK)) return fail(`the corrector did not converge (last miss ${(stages[stages.length - 1].miss / 1e3).toFixed(1)} km in the B-plane); the plan was left as it was`);
@@ -337,7 +351,8 @@ async function correctInner(m: Extract<ToPlanner, { type: 'correct' }>): Promise
   progress(m.id, 4, 4, 'replaying the corrected plan');
   await yieldNow();
   const rr = replay(next2, m.missionId);
-  const meas = measuredClosest(rr.events, target.body, burnEnd);
+  // (A small moon is met again within hours or days, maybe nearer: this is about the pass aimed at.)
+  const meas = measuredClosest(turn === undefined ? rr.events : rr.events.filter((e) => Math.abs(e.t - e2.tClosest) < turn / 2), target.body, burnEnd);
   post({
     type: 'correct', id: m.id, ok: true,
     message: meas ? `Closest approach in the replay: ${(meas.altitude / 1e3).toFixed(1)} km altitude${meas.impact ? ' (enters the atmosphere / impacts)' : ''}` : `The replay shows no approach to ${target.body}`,
@@ -403,9 +418,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
   const name = BODY_DATA[bi].name;
   const R = BODY_DATA[bi].referenceRadius;
   const mu = ephem.gm[bi];
-  const spheres = sandboxSpheres();
-  if (!spheres) throw new Error('the sandbox spheres need the core (installAscentCore)');
-  const soi = spheres.find((s) => s.body === target.body)?.radius ?? 1e9;
+  const { soi, turn } = aimingAt(target.body);
   const want = R + target.altitude;
   const old = m.replace !== null ? m.plan.burns[m.replace] : undefined;
   if (old && old.seed !== undefined) return done({ ok: false, message: 'That burn has already been flown.' });
@@ -444,7 +457,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
   }
   if (!Number.isFinite(T0) || T0 < tA + 1800) return done({ ok: false, message: `No approach to ${name} found ahead: a correction needs a flight that gets near it. Plan a burn toward it first.` });
   if (!(epoch + at < T0 - 900)) return done({ ok: false, message: `That is too late: the closest approach to ${name} comes first.` });
-  const between = ahead.find((b) => epoch + b.start < T0 - 1.5 * stagingOffsets(soi, 3000).first && epoch + b.start < T0 - 6 * 3600);
+  const between = ahead.find((b) => epoch + b.start < T0 - 1.5 * stagingOffsets(soi, 3000, turn).first && epoch + b.start < T0 - 6 * 3600);
   if (between) return done({ ok: false, message: `Burn #${m.plan.burns.indexOf(between) + 1} is planned before the encounter with ${name}. Re-aim that burn instead, or remove it first.` });
 
   // What tracking has left open: the pass over the band's flights, and how much of it later times still leave.
@@ -524,9 +537,9 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
         } catch { /* it ends in a body: less far */ }
       }
       // Into this one: the pass it would make, from a little before.
-      const p = rel(x, T - Math.min(stagingOffsets(soi, speed).second, 0.25 * span));
+      const p = rel(x, T - Math.min(stagingOffsets(soi, speed, turn).second, 0.25 * span));
       const b = p.w * Math.hypot(p.bt, p.br);
-      return { closest: periapsisRadius([b, 0, 0], p.e, mu), tClosest: T - Math.min(stagingOffsets(soi, speed).second, 0.25 * span) + p.dtPeri };
+      return { closest: periapsisRadius([b, 0, 0], p.e, mu), tClosest: T - Math.min(stagingOffsets(soi, speed, turn).second, 0.25 * span) + p.dtPeri };
     };
     /** B-plane miss at Tb; the arrival time is free unless `hold` (near a 180-degree transfer holding it is nearly singular). */
     const res = (Tb: number, Tp: number, aim: { bt: number; br: number }, hold: boolean) => (x: V3) => {
@@ -540,7 +553,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
   type Setup = ReturnType<typeof setup>;
   /** First stage: the B-plane well before the encounter. Enough for the numbers of a later correction. */
   const coarse = (s: Setup, tt: number, hold: boolean, aimAt: (Tb: number) => { bt: number; br: number } = () => aim0) => {
-    const off = stagingOffsets(soi, speed).first;
+    const off = stagingOffsets(soi, speed, turn).first;
     let T = hold ? tWant! : T0;
     let x: V3 = [0, 0, 0];
     if (far) {
@@ -618,7 +631,7 @@ async function correctionInner(m: Extract<ToPlanner, { type: 'correction' }>, lo
     let x = from.x;
     const T = s.fly(x, from.T).tClosest;
     if (!Number.isFinite(T)) return null;
-    const Tb = Math.max(T - stagingOffsets(soi, speed).second, epoch + at + 0.5 * (T - epoch - at));
+    const Tb = Math.max(T - stagingOffsets(soi, speed, turn).second, epoch + at + 0.5 * (T - epoch - at));
     const near = s.rel(x, Tb);
     let bMag = aimDistance(want, Number.isFinite(near.w) ? near : b0, mu);
     const tried: { b: number; rp: number; x: V3; t: number }[] = [];

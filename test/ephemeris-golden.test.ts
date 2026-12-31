@@ -50,7 +50,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
-import { DAY, J2000_BODIES, bodyIndex } from '../src/physics/solar-system';
+import { DAY, J2000_BODIES, MASSIVE_BODIES, bodyIndex } from '../src/physics/solar-system';
 import type { Burn } from '../src/physics/types';
 import { loadTestCore } from '../src/app/core-test-module';
 import { corePropagator } from '../src/app/core-propagate';
@@ -59,7 +59,8 @@ import { SIX_SITES_DATA } from '../src/fixtures/release-six-sites';
 // The pinned digests, shared with the Rust core (core/src/parity.rs).
 import GOLDEN from './fixtures/golden.json';
 
-const N = J2000_BODIES.length;
+// The bodies the digests were recorded with. Phobos and Deimos (physics model 7) come after them, and leave their bits alone.
+const N = MASSIVE_BODIES.length;
 const engine = await loadTestCore();
 const eph: ChebyshevEphemeris = sourcedEphemeris((k) => {
   engine!.ensureChunk(k);
@@ -126,20 +127,20 @@ const SUBSETS: number[][] = [
 ];
 
 function evalDigests(order: number[]): Record<string, string> {
-  const pos = new Float64Array(3 * N);
-  const vel = new Float64Array(3 * N);
+  const pos = new Float64Array(3 * J2000_BODIES.length);
+  const vel = new Float64Array(3 * J2000_BODIES.length);
   const one = new Float64Array(6);
   const sp = new Float64Array(3 * N);
   const sv = new Float64Array(3 * N);
   const d = { positions: new Digest(), evaluateNull: new Digest(), evaluateVel: new Digest(), bodyState: new Digest(), evaluateBodies: new Digest() };
   for (const t of order) {
     eph.positions(t, pos);
-    d.positions.addAll(pos);
+    d.positions.addAll(pos, 3 * N);
     eph.evaluate(t, pos, null);
-    d.evaluateNull.addAll(pos);
+    d.evaluateNull.addAll(pos, 3 * N);
     eph.evaluate(t, pos, vel);
-    d.evaluateVel.addAll(pos);
-    d.evaluateVel.addAll(vel);
+    d.evaluateVel.addAll(pos, 3 * N);
+    d.evaluateVel.addAll(vel, 3 * N);
     for (let b = 0; b < N; b++) {
       eph.bodyState(b, t, one);
       d.bodyState.addAll(one);
@@ -205,7 +206,7 @@ describe.skipIf(!engine)('propagation golden digests (real ephemeris)', () => {
   it('LEO 30 days (Earth J2, solar 1PN)', () => {
     const e = state(EARTH, 0);
     const R = 6_778_000;
-    const v = Math.sqrt(J2000_BODIES[EARTH].gm / R);
+    const v = Math.sqrt(MASSIVE_BODIES[EARTH].gm / R);
     expect(runDigest([e[0] + R, e[1], e[2], e[3], e[4] + v, e[5], 1000], 0, 30 * DAY)).toBe(GOLDEN.prop.leo30);
   }, 120_000);
 
@@ -213,7 +214,7 @@ describe.skipIf(!engine)('propagation golden digests (real ephemeris)', () => {
     const t0 = -1.5 * C;
     const e = state(EARTH, t0);
     const R = 6_978_000;
-    const v = Math.sqrt(J2000_BODIES[EARTH].gm / R);
+    const v = Math.sqrt(MASSIVE_BODIES[EARTH].gm / R);
     const burns: Burn[] = [
       { tStart: t0 + 3000, duration: 600, thrust: 50e3, isp: 450, direction: [1, 0.1, -0.05], frame: { kind: 'orbital', body: EARTH } },
       { tStart: t0 + 20000, duration: 300, thrust: 20e3, isp: 320, direction: [0.3, -1, 0.2], frame: { kind: 'inertial' } },

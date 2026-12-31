@@ -155,15 +155,20 @@ export const FLIGHT_RESTARTED = 'The errors of burns now follow what real rocket
 /** Text shown when a flight begun before the finer gravity of physics model 6 (#281) is opened. */
 export const FLIGHT_KEPT = 'Gravity is finer now, so this flight, begun in an earlier version, may follow another path, even where it has already flown. It may now miss its target and may need a correction burn. Its clock and the burns it has flown are as they were.';
 
-/** The first physics model whose plans open in this one: since then only the burns' errors (models 4, 5) and the gravity of the Moon, the inner planets and Jupiter's large moons (model 6) have changed. */
+/** The same, of a flight begun in model 6: only Mars's moons are new (#420), and away from Mars it flies bit for bit as it did. */
+export const FLIGHT_KEPT_MOONS = 'Phobos and Deimos, the moons of Mars, are in the game now, and a craft feels them. This flight, begun in an earlier version, may follow another path from where it comes near Mars, and may need a correction burn there; elsewhere it is as it was. Its clock and the burns it has flown are as they were.';
+
+/** The first physics model whose plans open in this one: since then only the burns' errors (models 4, 5), the gravity of the Moon, the inner planets and Jupiter's large moons (model 6) and Mars's moons (model 7) have changed. */
 const OPENS_SINCE = 3;
 /** The first physics model with the burn errors of this one: a flight begun in it goes on, its seeds giving the errors they gave. */
 const SAME_ERRORS_SINCE = 5;
+/** The first physics model with the gravity of this one but for Mars's moons. */
+const SAME_GRAVITY_SINCE = 6;
 
 /**
- * A plan from a link, a save or the leaderboard, ready for the editor. A plan of model 5 becomes this model's with all it
- * has: its clock and the seeds of its flown burns too, since only gravity has changed (of the Moon, Earth, Mars, Venus, Mercury
- * and Jupiter's large moons), and rounding (far bodies together). What has been flown can come out different: near those bodies, and
+ * A plan from a link, a save or the leaderboard, ready for the editor. A plan of model 5 or 6 becomes this model's with all it
+ * has: its clock and the seeds of its flown burns too, since only gravity has changed: Mars's moons are new since model 6, and since model 5 the
+ * fields of the Moon, Earth, Mars, Venus, Mercury and Jupiter's large moons, and rounding (far bodies together). What has been flown can come out different: near those bodies, and
  * after flybys, which enlarge any difference; as far as an impact behind now, which is a flight that is over (flightOver) and can be rewound.
  * A plan of model 3 or 4 becomes this model's, not begun: its nodes are kept, what was flown of it is
  * not, for the burns' errors were others (model 3 fixed every burn's error by a hash of it, so its plans with burns were flown
@@ -173,7 +178,7 @@ export function openPlan(plan: MissionPlan, fingerprint: string): { plan: Missio
   if (plan.data !== fingerprint || plan.model >= PHYSICS_MODEL || plan.model < OPENS_SINCE) return { plan, now: plan.now ?? null, notice: null };
   // (A model-3 plan saved half edited, with errors, was never a flight.)
   const begun = plan.model < SEED_MODEL ? plan.burns.length > 0 && !validatePlan(plan).length : plan.now !== undefined || burnsIgnited(plan) > 0;
-  if (plan.model >= SAME_ERRORS_SINCE) return { plan: { ...plan, model: PHYSICS_MODEL }, now: plan.now ?? null, notice: begun ? FLIGHT_KEPT : null };
+  if (plan.model >= SAME_ERRORS_SINCE) return { plan: { ...plan, model: PHYSICS_MODEL }, now: plan.now ?? null, notice: !begun ? null : plan.model >= SAME_GRAVITY_SINCE ? FLIGHT_KEPT_MOONS : FLIGHT_KEPT };
   const { now: _now, ...rest } = plan;
   void _now;
   const burns = plan.burns.map(({ seed: _seed, ...b }): PlanBurn => { void _seed; return b; });

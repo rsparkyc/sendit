@@ -13,6 +13,8 @@
  * (setTime, from main.ts); until it has, bodies stay flat-colored. The image
  * credits link lives in the app's status bar (hud.ts).
  *
+ * SHAPE. Phobos and Deimos are drawn as they are (moon-shapes.ts), the others as spheres.
+ *
  * LOADING (tier choice: texture-tiers.ts). Nothing is fetched before the first frame is drawn.
  * Each body has bundled tiers (512 wide, and 1024 or 2048) and, when the build carries the streamed-tier
  * manifest, larger ones (4096, 8192) fetched from /textures/. A body's base tier is fetched once it is at
@@ -41,6 +43,7 @@ import { onPageLeaving, pageLeaving } from './page-leaving';
 import { BODIES } from './physics';
 import { IAU_ROTATION, bodyToIcrf, mul3 } from './body-rotation';
 import { bodyOrientation } from './orientation';
+import { moonShape, type MoonShape } from './moon-shapes';
 import { RING_PROFILE, ringProfileTexture } from './saturn-rings';
 import { type DeviceCaps, type TierSpec, cloudTier, cloudsEnabled, deviceCaps, gpuBudget, remoteTiers, shouldCancel, wantedTier } from './texture-tiers';
 import { ATMO_HEIGHT, CLOUD_DRIFT_PERIOD, CLOUD_HEIGHT, HAZE_CHUNK, HAZE_DECL, makeAtmosphereShell } from './atmosphere';
@@ -52,7 +55,7 @@ function url(name: string): string | undefined {
 
 /** Bodies whose bundled high tier is 1024 wide (HI_WIDTH in scripts/make-planet-textures.py); the others' is 2048. */
 export const HI_1024: readonly string[] = [
-  'tethys', 'dione', 'rhea', 'iapetus', 'mimas', 'enceladus', 'uranus', 'miranda', 'ariel', 'umbriel', 'titania', 'oberon',
+  'tethys', 'dione', 'rhea', 'iapetus', 'mimas', 'enceladus', 'uranus', 'miranda', 'ariel', 'umbriel', 'titania', 'oberon', 'phobos', 'deimos',
 ];
 
 const LO_PX = 6;
@@ -105,8 +108,8 @@ interface BodyEntry {
   uBlend: { value: number };
 }
 
-/** Unit sphere in the body-fixed frame, u = east longitude / 360, v = (lat + 90) / 180. */
-export function bodyFixedSphere(lonSegs = 64, latSegs = 32): THREE.BufferGeometry {
+/** Unit sphere in the body-fixed frame, u = east longitude / 360, v = (lat + 90) / 180. With `shape`: that body's surface instead, in its mean radii. */
+export function bodyFixedSphere(lonSegs = 64, latSegs = 32, shape?: MoonShape): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
@@ -116,7 +119,8 @@ export function bodyFixedSphere(lonSegs = 64, latSegs = 32): THREE.BufferGeometr
     for (let i = 0; i <= lonSegs; i++) {
       const u = i / lonSegs;
       const lon = u * 2 * Math.PI;
-      pos.push(Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat));
+      const r = shape ? shape.radius(lat, lon) : 1;
+      pos.push(r * Math.cos(lat) * Math.cos(lon), r * Math.cos(lat) * Math.sin(lon), r * Math.sin(lat));
       uv.push(u, v);
     }
   }
@@ -130,7 +134,7 @@ export function bodyFixedSphere(lonSegs = 64, latSegs = 32): THREE.BufferGeometr
     }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(shape ? shape.normals(lonSegs, latSegs) : pos.slice(), 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeBoundingSphere();
@@ -226,7 +230,8 @@ export class BodyVisuals {
       const baseColor = old.color ? old.color.clone() : new THREE.Color(1, 1, 1);
       let material: THREE.MeshLambertMaterial | null = null;
       if (i !== lightBody) {
-        mesh.geometry = geom; // the shared sphere is not disposed: scene.ts owns it
+        const shape = moonShape(b.id);
+        mesh.geometry = shape ? bodyFixedSphere(shape.columns, shape.rows - 1, shape) : geom; // the shared sphere is not disposed: scene.ts owns it
         material = new THREE.MeshLambertMaterial({ color: baseColor });
         mesh.material = material;
         old.dispose();

@@ -8,17 +8,20 @@ import frozen from '../fixtures/core-check.json';
 import frozen5 from '../fixtures/core-check-model5.json';
 import frozenHigh from '../fixtures/core-check-high-apogee.json';
 import frozenSix from '../fixtures/core-check-six-sites.json';
-import frozenNow from '../fixtures/core-check-model6.json';
+import frozen6 from '../fixtures/core-check-model6.json';
+import frozenNow from '../fixtures/core-check-model7.json';
 import { RELEASE3_CAMPAIGN, RELEASE3_DATA } from '../fixtures/release3';
 import { HIGH_APOGEE_CAMPAIGN, HIGH_APOGEE_DATA } from '../fixtures/release-high-apogee';
+import { RELEASE6_CAMPAIGN, RELEASE6_DATA } from '../fixtures/release6';
 import { SIX_SITES_CAMPAIGN, SIX_SITES_DATA } from '../fixtures/release-six-sites';
 import { RELEASE5_CAMPAIGN, RELEASE5_DATA } from '../fixtures/release5';
-import { defaultSite, flownSolution, solutionPlan, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5, SOLUTIONS_SIX_SITES } from '../../test/helpers/campaign-solutions';
+import { defaultSite, flownSolution, solutionPlan, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5, SOLUTIONS_MODEL6, SOLUTIONS_SIX_SITES } from '../../test/helpers/campaign-solutions';
 import { flownToEnd } from '../../test/helpers/hash-seeds';
 import { bandRuns, positionAt } from './ahead';
 import * as M2 from '../fixtures/model2-replay';
 import * as REAL from '../fixtures/model5-replay';
 import * as FINE from '../fixtures/model6-replay';
+import * as MOONS from '../fixtures/model7-replay';
 import * as SEEDED from '../fixtures/seeded-replay';
 import * as STAGED from '../fixtures/staged-replay';
 
@@ -29,6 +32,7 @@ const engine = await loadTestCore();
 const engine3 = await loadTestCore(RELEASE3_DATA);
 const engineHigh = await loadTestCore(HIGH_APOGEE_DATA);
 const engineSix = await loadTestCore(SIX_SITES_DATA);
+const engine6 = await loadTestCore(RELEASE6_DATA);
 const engine5 = await loadTestCore(RELEASE5_DATA);
 
 describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () => {
@@ -54,7 +58,8 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
 
   // The campaign as it is now, and as physics model 5 was released with it as the release after that had it and as the last release of model 5 had it, each on its own release's data.
   it.each([
-    { file: 'core-check-model6.json', pinned: frozenNow, campaign: CAMPAIGN, table: SOLUTIONS, on: () => engine! },
+    { file: 'core-check-model7.json', pinned: frozenNow, campaign: CAMPAIGN, table: SOLUTIONS, on: () => engine! },
+    { file: 'core-check-model6.json', pinned: frozen6, campaign: RELEASE6_CAMPAIGN, table: SOLUTIONS_MODEL6, on: () => engine6! },
     { file: 'core-check-model5.json', pinned: frozen5, campaign: RELEASE5_CAMPAIGN, table: SOLUTIONS_MODEL5, on: () => engine5! },
     { file: 'core-check-high-apogee.json', pinned: frozenHigh, campaign: HIGH_APOGEE_CAMPAIGN, table: SOLUTIONS_HIGH_APOGEE, on: () => engineHigh! },
     { file: 'core-check-six-sites.json', pinned: frozenSix, campaign: SIX_SITES_CAMPAIGN, table: SOLUTIONS_SIX_SITES, on: () => engineSix! },
@@ -91,6 +96,23 @@ describe.skipIf(!engine)('the Rust core as the replay engine (Node, wasm)', () =
     };
     expect(await fly(REAL.PLAN)).toEqual({ digest: REAL.DIGEST, full: REAL.FULL });
     expect(await fly(REAL.SOLID_PLAN)).toEqual({ digest: REAL.SOLID_DIGEST, full: REAL.SOLID_FULL });
+  }, 60_000);
+
+  it('model 7: past and into Phobos and Deimos (src/fixtures/model7-replay.ts), which model 6 does not know; away from Mars the two models fly the same', async () => {
+    const fly = async (p: typeof MOONS.PHOBOS_PASS, model = MOONS.MODEL) => {
+      const r = engine!.replayFull({ ...makePlan({ ...p, data: WORLD_FINGERPRINT }), model }, 'sandbox', null, 6);
+      return { outcome: r.result.outcome, state: r.result.finalState, steps: r.result.steps, events: r.result.events, digest: r.result.digest, full: await canonicalDigest({ result: r.result, evaluation: r.evaluation, samples: r.samples }) };
+    };
+    for (const [name, p] of Object.entries(MOONS.CASES)) {
+      const now = await fly(p.plan), before = await fly(p.plan, 6);
+      expect({ outcome: now.outcome, digest: now.digest, full: now.full }, name).toEqual({ outcome: p.outcome, digest: p.digest, full: p.full });
+      expect(before.events.some((e) => e.body === 'phobos' || e.body === 'deimos'), name).toBe(false);
+      if (name === 'away') expect({ state: now.state, steps: now.steps, events: now.events }).toEqual({ state: before.state, steps: before.steps, events: before.events });
+      else expect(now.state, name).not.toEqual(before.state);
+    }
+    // A plan that names them is one of model 7.
+    const about = { ...MOONS.PHOBOS_PASS, start: { ...MOONS.PHOBOS_PASS.start, center: 'phobos' } };
+    expect((await fly(about, 6)).outcome).toBe('invalid-plan');
   }, 60_000);
 
   it('model 6: the finer gravity of the Moon, low and through its fades, and of the inner planets, and the shapes of Jupiter\'s moons (src/fixtures/model6-replay.ts); an older model flies the old field', async () => {

@@ -27,7 +27,7 @@ The site has three pages:
   and which class or function it is. For development: nothing in the app links to it, and it is marked `noindex`.
   It uses the app's own code and CSS, and a storage of its own, so it leaves the player's settings alone.
 
-## Force model (`core/src/`, `PHYSICS_MODEL` 6)
+## Force model (`core/src/`, `PHYSICS_MODEL` 7)
 
 Massive bodies (`nbody.rs`, Kahan-Li 8th-order symmetric composition, step 1/32 d):
 the Sun, Mercury, Venus, Earth, the Moon, the Mars system barycenter, Jupiter, Saturn,
@@ -55,6 +55,7 @@ The spacecraft (`spacecraft.rs`, DOP853) feels these fields:
 | Jupiter, Saturn | J2..J9 | jup365, sat441 |
 | Io, Europa, Ganymede, Callisto | J2 and C22, within their reach | Published fits of Galileo and Juno tracking (`docs/galilean-gravity.md`) |
 | Uranus, Neptune | J2, J4, J6 | ura184, nep098 |
+| Phobos, Deimos | Point masses, within 270,000 km of Mars | mar099 |
 
 Uranus rotates retrograde, so only its even zonals are used.
 
@@ -82,8 +83,14 @@ Uranus rotates retrograde, so only its even zonals are used.
   ends 782,000 km away, Europa's 439,000, Ganymede's 552,000 and Callisto's 346,000. Away from Jupiter's system they cost nothing. The moons do not feel them themselves.
   Values, uncertainties and what they do to orbits: `docs/galilean-gravity.md`.
 
+- **Mars's moons, Phobos and Deimos** (from model 7 on, `small_moons.rs`), are not integrated: each goes along a path fitted to JPL's mar099, 0.08 km from it on average and at most
+  0.22 km from 1900 to 2150, and pulls only on the craft. The massive bodies and their checkpoints are what they were, bit for bit. Before each step the
+  integrator is held to half the time in which the craft could reach either moon, so it steps over neither.
+  A flight that stays more than 270,000 km from Mars is model 6's to the last bit. Neither has ordinary orbits, but a craft can keep near them. The path, its error and those flights: `docs/mars-moons.md`.
+
 Left out on purpose:
 
+- **The shapes of Phobos and Deimos**, and their pull on Mars. Each is a sphere of its mean radius, 11.1 and 6.2 km, to hit or to pass. They are drawn with their real shapes, whose ground is up to 3 km above or below that sphere.
 - **Jupiter's moons beyond J2 and C22.** Nothing more is measured well.
 - **Earth, Mars and Venus beyond degree 18, Mercury beyond 16.** After 30 days at 300 km this leaves 8 km (median; at most 27) at Earth, 26 at Mars (one orbit that keeps
   repeating over the same ground: 2,400), 8 at Venus (23) and 2 at Mercury (13), compared with degree 70. More would make every low orbit slower.
@@ -359,8 +366,8 @@ Assumptions beyond the parking model's:
 of the campaign reference solver. Each reference's total delta-v and time are stored in the
 leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up to the whole second,
 exactly as `keys` quantises them), so flying a reference scores exactly 10,000; the frozen
-engine results (`core/ts/engine-full.vec.ts`, `engine-full-model6.json`) and the verifier's frozen answers
-(`core/ts/lambda-parity.vec.ts`, `lambda-parity-model6.json`) pin every reference's flight and score. `parSite`, `sitePar`
+engine results (`core/ts/engine-full.vec.ts`, `engine-full-model7.json`) and the verifier's frozen answers
+(`core/ts/lambda-parity.vec.ts`, `lambda-parity-model7.json`) pin every reference's flight and score. `parSite`, `sitePar`
 and `loosestLimits` are derived from the table. Changing the references changes par and the
 limits, so it needs new mission versions (see the release notes).
 
@@ -1521,7 +1528,7 @@ They run `core/scripts/test.sh` on x86_64 and arm64, in four parts that take abo
 | `wasm` | the WebAssembly parity suites (scalar and SIMD), the frozen TypeScript results in V8 (`core/ts/*.vec.ts`), the unit tests that fly in the core on each architecture, the native Lambda verifier, and the modules' import list |
 | `engine-full-scalar`, `engine-full-simd` | `core/ts/engine-full.vec.ts` on one module each |
 
-Long checks that use one core run beside each other (`together` in `test.sh`; the five campaigns of `lambda-parity.vec.ts`).
+Long checks that use one core run beside each other (`together` in `test.sh`; the campaigns of `lambda-parity.vec.ts`, five at a time).
 
 The `engines` jobs run `check.html` in Chromium, Firefox and WebKit: every check there flies in the core and is
 compared with the golden digests recorded on V8.
@@ -2082,6 +2089,28 @@ To release. **Every board starts empty and nothing is re-verified**, as with mod
 Old entries stay in the table under model 5. They could be re-verified later: `reverify` without `--from` flies a mission's stored plans again and files
 those that still succeed, except for the missions with a new version, which need `--from` the old one. It would need a change first: a stored plan is flown as the model it was made
 with, so model 5's would fly the older field.
+
+#### Release: Mars's moons (physics model 7; mission versions unchanged)
+
+Issue #420. Phobos and Deimos are in the game: on the map with their real shapes, pulling on a craft near Mars, passed, aimed at, kept near and hit ("Force model" above; paths, errors, costs and limits in
+`docs/mars-moons.md`). They go along given paths and pull on the craft alone, so the planets and moons there were move as before, to the last bit.
+
+- **Campaign.** All 71 references complete their missions as they were, with the same delta-v and time as they score. No mission was solved again: pars, limits and versions stay.
+  Of the 84 results frozen for model 6 (`engine-full-model6.json`), 72 are the same in model 7 to the last bit; the other twelve are `mars-flyby` and `mars-orbit` from each site.
+- **Historical flights.** All three fly as they did, to the last bit; only the model written in their plans is new.
+- **Players' plans.** A save or link of model 5 or 6 becomes one of model 7 with its clock, seeds and flown burns. If the flight had begun, a notice says what may differ: for model 6, only the way near Mars. Models 3
+  and 4 open at their start, as before.
+- **Leaderboard.** Only model 7 is accepted. The verifier's worst case stays the one low over the Moon, about 26 s of its 45 s ("Verifier" above).
+- **Frozen fixtures** of earlier releases are unchanged. The `-model6` ones are now checked on their own release's missions (`core/fixtures/frozen/mission-data-model6.json`, `src/fixtures/release6.ts`). New beside
+  them: `engine-full-model7.json`, `lambda-parity-model7.json`, `src/fixtures/core-check-model7.json` and `model7-replay.ts`.
+
+To release. **Every board starts empty and nothing is re-verified**, as with models 5 and 6: the physics version is part of a board's key.
+
+1. Merge the PR, after the releases above are deployed and their re-verification has finished. The automatic deploy stops at the release gate; nothing is deployed yet.
+2. Actions > Deploy > Run workflow, from main, with `version_change_acknowledged` checked. The leaderboard's template does not change.
+3. The gate prints `reverify` commands and calls them pending. Do **not** run them for this release.
+
+Old entries stay in the table under model 6.
 
 ## Deploy pipeline
 

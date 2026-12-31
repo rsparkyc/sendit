@@ -5,7 +5,7 @@
  * perturbed variants of the Earth-Moon references. All of it is as the release of
  * physics model 3 had it (src/fixtures/release3.ts, campaign-solutions-model3.json),
  * which the frozen results are for; the campaign as it is now is
- * currentCorpus, and as earlier releases of model 5 had it release5Corpus, highApogeeCorpus and sixSitesCorpus. `mission` is set for the
+ * currentCorpus, and as earlier releases of model 5 had it release5Corpus, highApogeeCorpus and sixSitesCorpus, and of model 6 release6Corpus. `mission` is set for the
  * plans flown for a campaign mission (references and their perturbations).
  *
  * Plans only: the replay options each case was once recorded with (sphere
@@ -19,10 +19,11 @@ import { initialMissionPlan } from '../../src/mission/objectives';
 import { makePlan, type MissionPlan } from '../../src/mission/plan';
 import type { CompleteMission } from '../../src/mission/objectives';
 import { PHYSICS_MODEL } from '../../src/mission/world';
-import { flownSolution, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5, SOLUTIONS_SIX_SITES, solutionPlan } from '../../test/helpers/campaign-solutions';
+import { flownSolution, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5, SOLUTIONS_MODEL6, SOLUTIONS_SIX_SITES, solutionPlan } from '../../test/helpers/campaign-solutions';
 import { RELEASE3_CAMPAIGN, RELEASE3_MODEL } from '../../src/fixtures/release3';
 import { RELEASE5_CAMPAIGN, RELEASE5_MODEL } from '../../src/fixtures/release5';
 import { HIGH_APOGEE_CAMPAIGN, HIGH_APOGEE_MODEL } from '../../src/fixtures/release-high-apogee';
+import { RELEASE6_CAMPAIGN, RELEASE6_MODEL } from '../../src/fixtures/release6';
 import { SIX_SITES_CAMPAIGN, SIX_SITES_MODEL } from '../../src/fixtures/release-six-sites';
 import * as STAGED from '../../src/fixtures/staged-replay';
 import * as M2 from '../../src/fixtures/model2-replay';
@@ -103,3 +104,5 @@ export const release5Corpus = (fp: string): CorpusCase[] => campaignCorpus(RELEA
 export const highApogeeCorpus = (fp: string): CorpusCase[] => campaignCorpus(HIGH_APOGEE_CAMPAIGN, SOLUTIONS_HIGH_APOGEE, HIGH_APOGEE_MODEL, fp);
 /** The campaign of the last release of model 5 (src/fixtures/release-six-sites.ts): likewise. */
 export const sixSitesCorpus = (fp: string): CorpusCase[] => campaignCorpus(SIX_SITES_CAMPAIGN, SOLUTIONS_SIX_SITES, SIX_SITES_MODEL, fp);
+/** The campaign of physics model 6 (src/fixtures/release6.ts): likewise. */
+export const release6Corpus = (fp: string): CorpusCase[] => campaignCorpus(RELEASE6_CAMPAIGN, SOLUTIONS_MODEL6, RELEASE6_MODEL, fp);

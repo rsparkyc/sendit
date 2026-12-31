@@ -210,7 +210,7 @@ test('phone viewport, download accounting and frame time', async ({ page, browse
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-// Bodies textured later (Venus, the outer planets, Mimas, Enceladus, Uranus's moons, the Sun): each fetches its map and is
+// Bodies textured later (Venus, the outer planets, Mimas, Enceladus, Uranus's moons, Mars's, the Sun): each fetches its map and is
 // photographed lit from the Sun, at a desktop and a phone viewport.
 for (const [label, w, h] of [['desktop', 1280, 800], ['phone', 360, 740]] as const) {
   test(`newly textured bodies (${label})`, async ({ page }) => {
@@ -223,6 +223,7 @@ for (const [label, w, h] of [['desktop', 1280, 800], ['phone', 360, 740]] as con
       ['venus', 'sun', 2.4e7], ['saturn', 'sun', 2.6e8], ['uranus', 'sun', 1.0e8], ['neptune', 'sun', 1.0e8],
       ['mimas', 'sun', 1.2e6], ['enceladus', 'sun', 1.5e6],
       ['miranda', 'sun', 1.4e6], ['ariel', 'sun', 3.4e6], ['umbriel', 'sun', 3.5e6], ['titania', 'sun', 4.7e6], ['oberon', 'sun', 4.5e6],
+      ['phobos', 'sun', 6.6e4], ['deimos', 'sun', 3.8e4],
     ];
     for (const [id, toward, dist] of bodies) {
       await page.evaluate((id) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, atIgnition, burnsDone, burnsIgnited, FLIGHT_KEPT, FLIGHT_RESTARTED, flightOver, flightRecord, ignite, nextIgnition, nowMet, openPlan, pastChange, rewound, verdict } from './flight';
+import { advance, atIgnition, burnsDone, burnsIgnited, FLIGHT_KEPT, FLIGHT_KEPT_MOONS, FLIGHT_RESTARTED, flightOver, flightRecord, ignite, nextIgnition, nowMet, openPlan, pastChange, rewound, verdict } from './flight';
 import { Editor } from './editor';
 import { PHYSICS_MODEL, decodePlan, encodePlan, makePlan, validatePlan, type MissionPlan } from './mission-layer';
 import { parsePlanHash, parseSavedEditor, planHash, serializeEditor, versionNotice } from './share';
@@ -204,11 +204,11 @@ describe('links and saves carry the flight', () => {
     expect(flightRecord({ plan: p, now: null })).toEqual(p);
     expect(openPlan(decodePlan(encodePlan(p)), FP)).toEqual({ plan: p, now: null, notice: null });
   });
-  it('a flight of model 5 goes on in this one: its clock, seeds and burns kept, and it says gravity is finer', () => {
-    const p = { ...plan(1000, 5000), model: 5 };
+  it.each([[5, 'gravity is finer', FLIGHT_KEPT], [6, 'Mars has its moons', FLIGHT_KEPT_MOONS]] as const)('a flight of model %i goes on in this one: its clock, seeds and burns kept, and it says %s', (model, _what, notice) => {
+    const p = { ...plan(1000, 5000), model };
     const flown = { ...ignite(p, counter()), now: 2000 };
     for (const old of [flown, { ...p, now: 500 }]) {
-      const want = { plan: { ...old, model: PHYSICS_MODEL }, now: old.now, notice: FLIGHT_KEPT };
+      const want = { plan: { ...old, model: PHYSICS_MODEL }, now: old.now, notice };
       expect(openPlan(old, FP)).toEqual(want);
       expect(validatePlan(openPlan(old, FP).plan)).toEqual([]);
       expect(openPlan(parsePlanHash(planHash('sandbox', old)!, FP).plan!, FP)).toEqual(want);
@@ -217,7 +217,7 @@ describe('links and saves carry the flight', () => {
       // Saved again it is this model's: said once.
       expect(openPlan(openPlan(old, FP).plan, FP).notice).toBeNull();
     }
-    expect(FLIGHT_KEPT).toMatch(/may now miss its target and may need a correction burn/);
+    expect(notice).toMatch(/may need a correction burn/);
     // It can be rewound as any flight.
     const o = openPlan(flown, FP);
     expect(rewound(o, -Infinity)).toEqual({ plan: { ...plan(1000, 5000) }, now: null });

@@ -5,6 +5,7 @@ import { BODIES, bodyIndex } from './physics';
 import { button, foldNote } from './planner-widgets';
 import { span } from './readouts';
 import { VIRTUAL, withThe } from './target';
+import { noOrbitsText } from './no-orbits';
 import { NumberField, type NumberFieldOptions, type Way } from './number-field';
 import { TimeField } from './time-field';
 import { bodyRadius, distanceMode, fromCenter } from './units';
@@ -52,6 +53,8 @@ export class VirtualPanel {
   private readonly body: HTMLElement;
   private readonly note = note('hint');
   private readonly low = note('error', '', 'vo-low');
+  /** Why the orbit was not moved to the body asked for. */
+  private readonly none = note('warn', '', 'vo-none', { role: 'status' });
   private readonly ships: NumberField;
   private readonly chips = el('div', { className: 'vo-chips', role: 'group', ariaLabel: 'Compare with' });
   private readonly aims: HTMLElement;
@@ -94,10 +97,12 @@ export class VirtualPanel {
     };
     const DEGREES = { unit: '°', digits: [0, 4], step: 0 } as const, KM = { unit: 'km', digits: [0, 3], step: 1, grouped: true } as const;
     fillBodySelect(this.about, (i) => BODIES[i].id);
+    this.none.hidden = true;
     this.about.onchange = () => this.move(this.about.value);
+    this.about.onblur = () => { this.none.hidden = true; };
     this.turning.root.title = 'How fast the bulge of the body turns the ascending node and the periapsis';
     this.fold = keptFold('virtual-values', 'Exact values', false, el('div', { className: 'vo-fields ui-rows' },
-      row(el('span', { textContent: 'Around' }), this.about),
+      row(el('span', { textContent: 'Around' }), this.about), this.none,
       field('rp', 'Periapsis', 'periapsis, km', { ...KM, limits: (dir) => this.reach('rp', dir), most: (dir) => (dir ? 'the apoapsis' : this.edge()) }),
       field('ra', 'Apoapsis', 'apoapsis, km', { ...KM, limits: (dir) => this.reach('ra', dir), least: (dir) => (dir ? 'the periapsis' : 'the least it can be'), most: () => this.edge() }),
       field('incDeg', 'Inclination', "inclination against the body's equator, as in the Orbit window", { ...DEGREES, limits: () => [0, 180] }),
@@ -380,7 +385,13 @@ export class VirtualPanel {
 
   /** The same shape around another body: as many of its radii out, against its own equator. */
   private move(id: string): void {
-    const i = bodyIndex(id), t = this.act.t();
+    const i = bodyIndex(id), t = this.act.t(), why = noOrbitsText(id);
+    setText(this.none, why ?? '');
+    this.none.hidden = !why;
+    if (why) {
+      this.about.value = this.orbit.orbit!.body;
+      return;
+    }
     this.orbit.set(t, (o): VirtualOrbit => {
       const k = BODIES[i].refRadius / bodyRadius(o.body), max = this.act.reach(i), p = this.act.pole(i, t);
       const ra = Math.min(max, o.ra * k);

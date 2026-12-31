@@ -20,14 +20,14 @@
  * The same submissions for the campaign physics model 5 was released with
  * (src/fixtures/release5.ts) have their answers in lambda-parity-model5.json, for that of
  * the release after it (release-high-apogee.ts) in lambda-parity-high-apogee.json, for that of
- * the last release of model 5 (release-six-sites.ts) in lambda-parity-six-sites.json, and
- * for the campaign as it is now in lambda-parity-model6.json, all recorded from the binary.
+ * the last release of model 5 (release-six-sites.ts) in lambda-parity-six-sites.json, for that of
+ * model 6 (release6.ts) in lambda-parity-model6.json, and for the campaign as it is now in lambda-parity-model7.json, all recorded from the binary.
  * Also the production path: the leaderboard service (engine.ts) over the
  * binary's direct invocations (ops check / verify, with a 6-chunk cache so
  * chunks are evicted and rebuilt): whole responses (status and body, ranks
  * included) must equal the frozen ones.
  *
- * The five run at once: the time goes into the binaries, and each has its own two processes and its own service.
+ * They run at once, five at a time (Vitest's maxConcurrency): the time goes into the binaries, and each has its own two processes and its own service.
  *
  * Skipped unless LAMBDA_BIN is set (core/scripts/test.sh sets it):
  *   LAMBDA_BIN=core/target/release/lambda pnpm vitest run --config core/ts/vitest.config.ts core/ts/lambda-parity.vec.ts
@@ -40,8 +40,9 @@ import { initialMissionPlan, type CompleteMission } from '../../src/mission/obje
 import { RELEASE3_CAMPAIGN, RELEASE3_MODEL } from '../../src/fixtures/release3';
 import { RELEASE5_CAMPAIGN, RELEASE5_MODEL } from '../../src/fixtures/release5';
 import { HIGH_APOGEE_CAMPAIGN, HIGH_APOGEE_MODEL } from '../../src/fixtures/release-high-apogee';
+import { RELEASE6_CAMPAIGN, RELEASE6_MODEL } from '../../src/fixtures/release6';
 import { SIX_SITES_CAMPAIGN, SIX_SITES_MODEL } from '../../src/fixtures/release-six-sites';
-import { solutionPlan, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5, SOLUTIONS_SIX_SITES, type Solution } from '../../test/helpers/campaign-solutions';
+import { solutionPlan, SOLUTIONS, SOLUTIONS_HIGH_APOGEE, SOLUTIONS_MODEL3, SOLUTIONS_MODEL5, SOLUTIONS_MODEL6, SOLUTIONS_SIX_SITES, type Solution } from '../../test/helpers/campaign-solutions';
 import { flownToEnd } from '../../test/helpers/hash-seeds';
 import { createEngine, type EngineOptions } from '../../server/leaderboard/engine';
 import { CONFIG, Harness } from '../../server/leaderboard/test-kit';
@@ -53,6 +54,7 @@ const BIN = process.env.LAMBDA_BIN;
 const DATA3 = new URL('../fixtures/frozen/mission-data-model3.json', import.meta.url).pathname;
 const DATA5 = new URL('../fixtures/frozen/mission-data-model5.json', import.meta.url).pathname;
 const DATA_HIGH_APOGEE = new URL('../fixtures/frozen/mission-data-high-apogee.json', import.meta.url).pathname;
+const DATA_MODEL6 = new URL('../fixtures/frozen/mission-data-model6.json', import.meta.url).pathname;
 const DATA_SIX_SITES = new URL('../fixtures/frozen/mission-data-six-sites.json', import.meta.url).pathname;
 const ASSET = new URL('../../src/data/checkpoints-1950-2100.bin', import.meta.url).pathname;
 
@@ -102,8 +104,13 @@ it.concurrent.skipIf(!BIN)('native Lambda verifier gives the frozen answers for 
   env: { MISSION_DATA: DATA_SIX_SITES }, service: { catalog: SIX_SITES_CAMPAIGN, physics: { model: SIX_SITES_MODEL, fingerprint: WORLD_FINGERPRINT } },
 }), 3_600_000);
 
+it.concurrent.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign of model 6', () => parity({
+  file: 'lambda-parity-model6', open: false, campaign: RELEASE6_CAMPAIGN, references: SOLUTIONS_MODEL6, model: RELEASE6_MODEL, flown: flownToEnd,
+  env: { MISSION_DATA: DATA_MODEL6 }, service: { catalog: RELEASE6_CAMPAIGN, physics: { model: RELEASE6_MODEL, fingerprint: WORLD_FINGERPRINT } },
+}), 3_600_000);
+
 it.concurrent.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign as it is now', () => parity({
-  file: 'lambda-parity-model6', open: true, campaign: CAMPAIGN, references: SOLUTIONS, model: PHYSICS_MODEL, flown: flownToEnd, env: {}, service: {},
+  file: 'lambda-parity-model7', open: true, campaign: CAMPAIGN, references: SOLUTIONS, model: PHYSICS_MODEL, flown: flownToEnd, env: {}, service: {},
 }), 3_600_000);
 
 async function parity(release: Release): Promise<void> {

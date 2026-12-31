@@ -1,5 +1,5 @@
 {
- "physicsModel": 6,
+ "physicsModel": 7,
  "fingerprint": "76a862ea",
  "checkpointVersion": "87364e3630c0060b",
  "bodies": [
@@ -350,6 +350,32 @@
    "rotation": "charon",
    "j2": null,
    "j2Radius": null
+  },
+  {
+   "id": "phobos",
+   "parent": 5,
+   "gm": 708754.6067,
+   "radius": 11080,
+   "referenceRadius": 11080,
+   "atmosphere": 0,
+   "pole": [0.43747068328547734, -0.3937224150492656, 0.8084565920032513],
+   "rotation": null,
+   "j2": null,
+   "j2Radius": null,
+   "onPath": true
+  },
+  {
+   "id": "deimos",
+   "parent": 5,
+   "gm": 96155.69648,
+   "radius": 6200,
+   "referenceRadius": 6200,
+   "atmosphere": 0,
+   "pole": [0.4600796118064394, -0.3994178302816783, 0.792964152817208],
+   "rotation": null,
+   "j2": null,
+   "j2Radius": null,
+   "onPath": true
   }
  ],
  "earthRotation": {
