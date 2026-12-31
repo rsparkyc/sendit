@@ -441,8 +441,9 @@ button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
 .pl-next-row small { color: var(--text-2); }
 /* In the narrowest windows both lists still show all their columns. */
 @container (max-width: 435px) {
-  .pl-tour-row { grid-template-columns: 12px minmax(0, 1fr) 73px 48px 76px 40px; column-gap: 3px; padding-inline: 2px; }
-  .pl-next-row { grid-template-columns: 8px minmax(0, 1fr) 73px 59px 38px 33px 40px; column-gap: 2px; padding-inline: 3px; }
+  .pl-tour-row { grid-template-columns: 12px minmax(0, 1fr) 73px 48px 76px 40px; column-gap: 3px; }
+  .pl-next-row { grid-template-columns: 8px minmax(0, 1fr) 72px 60px 38px 31px 39px; column-gap: 2px; }
+  .pl-next-row.dead > :last-child { white-space: normal; } /* ("dead end") */
 }
 .pl-next-row.head { position: sticky; top: 0; align-items: end; font-size: var(--fs-small); color: var(--text-2); background: var(--panel-solid); }
 .pl-next-row.head > span { white-space: normal; }
