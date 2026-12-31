@@ -9,7 +9,7 @@ vi.mock('./physics', async (original) => {
 
 it('finds the giant and its moons, with goals, axes and words of its own', async () => {
   const v = await import('./moon-view');
-  const { orbitSize } = await import('./moon-map');
+  const { orbitSize } = await import('./pass-map-view');
   const { systemView } = await import('./system-view');
   expect(v.tourCenters()).toEqual(['brenn']);
   expect(v.moonsTooSmall()).toEqual(['aro']);
@@ -17,5 +17,5 @@ it('finds the giant and its moons, with goals, axes and words of its own', async
   for (const about of ['brenn', 'tavi', 'ulme']) expect(v.goalFault('brenn', v.firstGoal('brenn', about))).toBeNull();
   expect(v.farthest('brenn')).toBeGreaterThan(2e9);
   expect(v.firstLongest('brenn')).toBeGreaterThan(10);
-  expect(orbitSize('brenn', { rp: 1e8, ra: 3e9 })).toBe('0.10 × 3.00 million km');
+  expect(orbitSize(v.tourLook('brenn'), { rp: 1e8, ra: 3e9 })).toBe('0.10 × 3.00 million km');
 });

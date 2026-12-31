@@ -226,13 +226,13 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
   const tour = page.locator('.pl-moons');
   const rows = tour.locator('.pl-tour-row[data-stop]');
   const pic = tour.locator('.pl-where-pic');
-  const text = tour.locator('.pl-tour-text');
+  const text = tour.locator('.pl-where-text');
   const enlarge = tour.getByRole('button', { name: 'Enlarge', exact: true }), smaller = tour.getByRole('button', { name: 'Smaller', exact: true });
   const size = async () => { const b = (await pic.boundingBox())!; return [Math.round(b.width), Math.round(b.height)]; };
   /** The picture is drawn for the size it has. */
   const drawn = () => expect.poll(async () => {
     const [w, h] = await size();
-    return tour.locator('svg.pl-tour-map').evaluate((e, [w, h]) => Math.abs(Number(e.getAttribute('width')) - w) + Math.abs(Number(e.getAttribute('height')) - h), [w, h]);
+    return tour.locator('svg.pl-overlay').evaluate((e, [w, h]) => Math.abs(Number(e.getAttribute('width')) - w) + Math.abs(Number(e.getAttribute('height')) - h), [w, h]);
   }).toBeLessThanOrEqual(2);
   await tour.getByRole('button', { name: 'Build by hand' }).click();
   await expect(tour.locator('.pl-next button').first()).toBeVisible({ timeout: 150_000 });
@@ -324,5 +324,91 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
   await expect(smaller).toHaveCount(0);
   await expect(tour.locator('select[title="Goal"]')).toBeVisible();
   await drawn();
+  expect(errors).toEqual([]);
+});
+
+test('a tour of moons: the map says what an orbit on it is, a stop is looked at by a click, and nothing is said of options that are gone', async ({ page }) => {
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  await page.evaluate((p) => (window as any).sendit.editor.load('sandbox', p), PLAN);
+  await settled(page);
+  await openTour(page);
+  const tour = page.locator('.pl-moons');
+  const rows = tour.locator('.pl-tour-row[data-stop]');
+  const pic = tour.locator('.pl-where-pic'), text = tour.locator('.pl-where-text'), here = tour.locator('.pl-here');
+  const middle = async (q: string) => { const b = (await tour.locator(q).first().boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+  await tour.getByRole('button', { name: 'Build by hand' }).click();
+  await expect(tour.locator('.pl-next button').first()).toBeVisible({ timeout: 150_000 });
+  await idle(page);
+
+  // Picked, with the pointer left where it is: what comes next is another list, and the orbit clicked is none of it.
+  await page.mouse.move(...await middle('circle.pl-next-dot[data-next="0"]'));
+  await expect(text).toContainText('click to go there');
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(rows).toHaveCount(2);
+  await idle(page);
+  await expect(tour.locator('circle.pl-next-dot').first()).toBeVisible();
+  await expect(text).not.toContainText('click to go there');
+  await expect(here).toHaveCount(0);
+
+  // A dead end says so, and is not to be clicked. (One with none to be had lying on it, as that would be meant.)
+  await page.evaluate(() => {
+    const u = (window as any).sendit.planner.moonUi;
+    const [one, two] = u.hand.options, { on } = two;
+    u.hand = { ...u.hand, options: [{ ...one, deadEnd: true }, { ...two, deadEnd: false, on: { ...on, periapsis: on.periapsis + 1e8, apoapsis: on.apoapsis / 3 } }] };
+    u.render();
+  });
+  await page.mouse.move(...await middle('circle.pl-next-dot:not(.dead)'));
+  await expect(pic).toHaveCSS('cursor', 'pointer');
+  await page.mouse.move(...await middle('circle.pl-next-dot[data-next="0"]'));
+  await expect(text).toContainText('a dead end, no pass can follow');
+  await expect(pic).not.toHaveCSS('cursor', 'pointer');
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(rows).toHaveCount(2);
+
+  // Any other orbit: its size, its period, and how fast it meets the moons.
+  const b = (await pic.boundingBox())!;
+  await page.mouse.move(b.x + b.width * 0.75, b.y + 14);
+  await expect(text).toContainText(/[\d.]+ × [\d.]+ million km, period [\d.,]+ h/);
+  await expect(text).toContainText(/v∞ .*(Ganymede|Callisto) [\d.]+.* km\/s/);
+  await expect(here).toHaveCount(1);
+
+  // The capture's orbit: its dot opens it in the list.
+  const dot = await middle('.pl-tour-orbit[data-stop="0"]');
+  await page.mouse.move(...dot);
+  await expect(text).toContainText('After the capture at Jupiter');
+  await page.mouse.click(...dot);
+  await expect(rows.first()).toHaveAttribute('aria-expanded', 'true');
+  await expect(tour.locator('.pl-map-leg[data-stop="0"]')).toHaveCount(1);
+
+  // With the keys alone: from pass to pass, the pass taken, and the map dim while the ones after it are looked for.
+  await rows.first().click();
+  await tour.locator('.pl-where-pic').focus();
+  await page.keyboard.press('PageDown');
+  await expect(text).toContainText(/v∞ .* km\/s/);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(async () => {
+    if (/click to go there/.test((await text.textContent())!)) return true;
+    await page.keyboard.press('Shift+ArrowRight');
+    return false;
+  }).toBe(true);
+  // (All that it says while it waits, from before the key on: that can be over in some tens of milliseconds.)
+  await page.evaluate(() => {
+    const where = document.querySelector('.pl-moons .pl-where')!, said: string[] = (window as any).waits = [];
+    const look = () => { if (where.classList.contains('waiting')) said.push(where.querySelector('.pl-map-note')!.textContent!); };
+    new MutationObserver(look).observe(where, { attributes: true, subtree: true, childList: true });
+    look();
+  });
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => (window as any).waits.join()), { message: 'the map waits, and says for what, once a pass is taken with Enter', timeout: 10_000 }).toContain('Looking for the passes that can come next');
+  await expect(rows).toHaveCount(3);
+  await idle(page);
+  await expect(tour.locator('.pl-where')).not.toHaveClass(/waiting/);
   expect(errors).toEqual([]);
 });

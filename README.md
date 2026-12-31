@@ -757,7 +757,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     (`opening-chain.ts`: five launch windows that come back every 8 years less 2.4 days; looked at over 1950 to 2100, every one can be flown).
   - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and "Where next?". "Suggest routes" and "Where next?" before
     the planets under "Add a stop" open the last two. "Enlarge" is for "Where next?" only: another view has its usual size, and "Where next?" is as large as it was on the way back. Enlarged, the tabs share a line with its own controls.
-  - "Where next?", over the pinned map (`pass-map.ts`, drawn by `pass-map-view.ts`, math in `src/planning/tisserand.ts`)
+  - "Where next?", over the pinned map (`PassMap` in `pass-map.ts`, math in `src/planning/tisserand.ts`)
     puts a map of orbits in its place: closest to the Sun across, farthest up (a Tisserand graph). Every planet from Mercury to Pluto has its
     lines there, in its color: all orbits on one line meet that planet at the same v∞, the number on it. The planets of the chain, and those the pass can
     reach, are clear, the others faint. The axes go by orbital speed (−1/√r), so that the inner planets get two thirds of the map and Pluto is still on it,
@@ -766,7 +766,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     planet's real position and velocity then, so a leg flown and a return are exactly on it (`test/planning-tisserand.test.ts`); as far as one
     pass at the lowest safe altitude turns, and thin beyond. White dots are returns to that planet; a click adds the pass and its resonant leg.
     Diamonds are the other planets the line reaches, in the chain or not, each at the orbit that meets it slowest; pointing at one
-    says the v∞ there and whether one pass is enough, and a click makes it the next stop. Leaving the first
+    says the v∞ there and whether one pass is enough, and a click makes it the next stop. A leg's number says which leg it is; a click chooses its orbit. Leaving the first
     stop, the line is the launch's: every direction, no returns, and no flyby needed. Each of these looks for dates at once, and is one Undo step with them.
   - Any other point of that map is an orbit too, best where the lines of two planets cross. Pointing says its period, the v∞ at each planet it meets, and whether
     the pass looked at gives it. A click chooses it, and the row below lists the legs it can be (`leg-choice.ts`): between two stops that are neighbors already, or with
@@ -776,7 +776,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     Aiming only chooses dates: every cost shown is burns.
   - **Capture with a planet's moons** (`moon-editor.ts`; map `moon-map.ts`, words and goals `moon-view.ts`, by hand `moon-hand.ts`), in the same tab, wherever a planet has a moon worth
     a flyby: for a plan whose flight arrives there ("Capture with its moons…"), or after a chain (the last stop's "moons" choice). Nothing in it names a planet: the moons, axes, goals and colors come from
-    the body list, and `moon-view-made-up.test.ts` runs them about a made-up giant. All the useful moons' lines are on one map of orbits; each dot is the orbit after a stop. "Enlarge" gives this map too all the room above the footer.
+    the body list, and `moon-view-made-up.test.ts` runs them about a made-up giant. All the useful moons' lines are on one map of orbits; each dot is the orbit after a stop.
+    - That map and "Where next?" are one control (`OrbitMap` in `pass-map.ts`, drawn by `pass-map-view.ts`), so pointing, the keys, "Enlarge" (over the picture, at the right), the waiting state
+      and the text under it are the same in both. Each host (`PassMap`, `MoonMap`) gives it points, lines and a goal (`MapLayers`), the words, and what a click does. `/controls.html` shows it with fixed data.
     - "Find a tour" searches; "Build by hand" shows every pass that can come next, as dots on the map (larger: less still to spend; hollow: a dead end) and in a list, with a picture of the pass under the map.
       A stop can be chosen again, taken out, or given a date or lowest altitude, and "Find the rest" goes on from the passes picked. What is still to spend does not know the time left, so that is shown beside it.
     - Costs are burns, as a range: what flying a tour has taken, against what the search has (`likely` in `moon-types.ts`). After flying, what it took is shown with what was searched for.
@@ -1067,6 +1069,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   Where the line goes over from one edit's flight to another's (`seams.ts`) the stretch between the two samples is left out: not drawn, not smoothed, and no place read or picked there.
   AN / DN marks, the Events list and the timeline follow a few times a second; the error band is off until the release. After it the last
   edit's flight is drawn to its end in one go before the full replay, which is what is scored, takes its place.
+- **The line between its samples** (`smooth-path.ts`): a long flight has as few as 26 samples a revolution of a low orbit, so the page adds
+  points between them, by the same interpolation that places the spacecraft. Around the time cursor and now they leave corners of 0.9
+  degrees, up to a cap of 13,500 points. The rest of the line gets points of its own, as fine in every revolution: 1.7 to 6.9 degrees, the
+  finest that takes no more than 40,000 of them (30,000 for the purple coast past the next burn). They come over the frames after the line is
+  first drawn, and not during a drag. A low orbit of more than some three months would take more, and past the cursor's part keeps its corners of 14 degrees.
 - **What a drag changes** (`drag-change.ts`): while a gizmo handle is held, the apoapsis and periapsis after the burn (and locked ones from there
   on) also say how much they have changed since the grab, "Apoapsis 6,197 km alt +485 km", and one revolution of the orbit as it was then
   stays as a faint gray line. When the periapsis goes below the surface or into an atmosphere that ends the flight, the red mark

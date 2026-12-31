@@ -8,6 +8,9 @@
  * time cursor and now) both ways, each side getting its share: what is near them is smooth whatever the rest of the flight
  * would cost. `near` says how far the seeds may move before it is worth doing again.
  *
+ * Beyond that the samples alone would show their corners beside the smooth part, so the whole line gets some points as well (`even`):
+ * as many in every revolution, as fine as a cap of their own allows. They don't depend on the seeds, and are worked out once for a line.
+ *
  * While a burn is dragged a new flight comes every frame or two, and all before the burn is the same as in the one before. That
  * part is taken from the line `before` as it is, points added included: evaluating the ephemeris for it is most of the cost.
  */
@@ -18,21 +21,41 @@ import { findInterval, SAMPLE_STRIDE, stateAt, type Trajectory } from './traject
 
 /** The most the drawn line turns from one chord to the next, rad (0.9 degrees): some 430 points a revolution, 190 m off a low orbit. */
 export const SMOOTH_TURN = 0.015;
+/**
+ * The most the line turns from one chord to the next where no seed is near, rad: the finest of these there are points enough for (`even`).
+ * If the coarsest takes too many (years of low orbit, a corner of 14 degrees at each sample) there are none.
+ */
+export const EVEN_TURNS: readonly number[] = [0.03, 0.045, 0.06, 0.09, 0.12];
 /** A stretch whose chord passes nearer than this to the curve needs no points, m. */
 const FLAT = 1;
 /** Samples per block of the line (SmoothPath.blocks). */
 const BLOCK = 255;
 
+/** Points for the whole line, equally fine everywhere: those of stretch i are `at[i]` to `at[i + 1]` of `points`. */
+export interface EvenPoints {
+  /** The turn they leave, of EVEN_TURNS; 0: it would take more than `budget`, and there are none. */
+  readonly turn: number;
+  readonly budget: number;
+  readonly at: Int32Array;
+  readonly points: Float64Array;
+  /** Of the stretches before this one only (the line goes on differently from there). */
+  readonly until: number;
+}
+
 export interface SmoothPath extends FramePath {
   /** The line with a point per sample only. */
   readonly base: FramePath;
-  /** Points added, and the most there could have been. */
+  /** Points added around the seeds, and the most there could have been. */
   readonly added: number;
   readonly budget: number;
   /** The times (absolute s) around each seed within which the line is smooth well beyond a cursor there. */
   readonly near: readonly (readonly [number, number])[];
   /** Vertex of every BLOCK-th sample: stretches between two of them that got the same points are the same from one path to the next. */
   readonly blocks: Int32Array;
+  /** Per block, 1: it has no points added, or the ones it has in `before`, of the same `base`. */
+  readonly same: Uint8Array;
+  /** The points all of it has, whatever the seeds; null: not worked out. */
+  readonly even: EvenPoints | null;
   /** Points were left out for want of `work`. */
   readonly short: boolean;
   /** What it was made from, for the next one (`before`). */
@@ -45,6 +68,8 @@ export interface SmoothOptions {
   readonly budget: number;
   /** Samples and points worked out at most, not counting those of `before`; of the points at least LEAST_POINTS. Absent: as many as there are. */
   readonly work?: number;
+  /** Points for the whole line besides (EVEN_TURNS), at most. Absent: those `before` has, as far as the flights are the same. */
+  readonly even?: number;
   /** The line drawn before this one, in the same frame and by the same ephemeris. */
   readonly before?: SmoothPath | null;
 }
@@ -115,6 +140,9 @@ export function smoothStale(p: SmoothPath, seeds: readonly number[], budget: num
   if ((p.added >= p.budget && budget > p.budget) || (p.short && !limited)) return true;
   return seeds.some((t) => !p.near.some(([a, b]) => t >= a && t <= b));
 }
+
+/** Whether the line has the points for all of it that `budget` allows. */
+export const isEven = (p: SmoothPath, budget: number): boolean => p.even !== null && p.even.budget === budget && p.even.until >= p.base.times.length - 1;
 
 /** One way out from a seed: the next stretch to look at, and the points spent so far. */
 interface Side { i: number; readonly step: 1 | -1; spent: number; done: boolean; /** The first stretch left out for want of work. */ lacks?: number }
@@ -236,6 +264,51 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
     return p - 1;
   };
 
+  const given = opts.before?.even ?? null;
+  /** Of those points, the stretches that are as they were. */
+  const givenTo = !given || !kept ? 0 : kept === tr.n ? given.until : Math.max(0, Math.min(given.until, kept - 2));
+  let even: EvenPoints | null = given && givenTo > 0 ? (givenTo === given.until ? given : { ...given, until: givenTo }) : null;
+  /** Work out the points for the whole line, a stretch at a time. */
+  function* evenOut(budget: number): Generator<void, void> {
+    const turns = new Float64Array(Math.max(0, m)), need = EVEN_TURNS.map(() => 0);
+    const none: EvenPoints = { turn: 0, budget, at: new Int32Array(0), points: new Float64Array(0), until: Math.max(0, m) };
+    for (let i = 0; i < m; i++) {
+      const turn = turnOf(i);
+      if (turn > EVEN_TURNS[0] && whole(i)) {
+        turns[i] = turn;
+        EVEN_TURNS.forEach((x, k) => { need[k] += Math.ceil(turn / x) - 1; });
+        if (need[need.length - 1] > budget) {
+          even = none;
+          return;
+        }
+      }
+      yield;
+    }
+    const level = need.findIndex((x) => x <= budget), turn = EVEN_TURNS[level];
+    const from = new Int32Array(m + 1), out = new Float64Array(3 * need[level]);
+    let o = 0;
+    for (let i = 0; i < m; i++) {
+      const p = Math.max(1, Math.ceil(turns[i] / turn)), ta = times[i], h = times[i + 1] - ta, start = o;
+      if (given && i < givenTo && given.turn === turn && given.at[i + 1] - given.at[i] === p - 1) {
+        out.set(given.points.subarray(3 * given.at[i], 3 * given.at[i + 1]), 3 * o);
+        o += p - 1;
+      } else {
+        for (let k = 1; k < p; k++) {
+          const t = ta + (h * k) / p;
+          if (!frame(t) || !stateAt(tr, t, st)) {
+            o = start;
+            break;
+          }
+          toFrame(s.fs, st, 0, out, 3 * o++);
+        }
+      }
+      from[i + 1] = o;
+      yield;
+    }
+    even = { turn, budget, at: from, points: out, until: m };
+  }
+  let evening = opts.even === undefined || (even && even.budget === opts.even && even.until >= m) ? null : evenOut(opts.even);
+
   const at = (t: number): number => {
     let lo = 0, hi = n;
     while (lo < hi) {
@@ -264,29 +337,59 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
     // (Nothing to be smooth: the cursor may go anywhere.)
     if (!near.length) near.push([-Infinity, Infinity]);
     const added = opts.budget - left;
+    const layer = even && even.turn > 0 ? even : null, until = layer ? Math.min(layer.until, m) : 0;
+    const evenly = (i: number): number => (i < until ? layer!.at[i + 1] - layer!.at[i] : 0);
     const blocks = new Int32Array(Math.floor(m / BLOCK) + 1);
-    if (!extra.size) {
+    // The stretches with points of their own around the seeds (the last one looked at may have got fewer than all have).
+    const fine = [...extra.keys()].filter((i) => extra.get(i)!.length > 3 * evenly(i)).sort((x, y) => x - y);
+    const more = fine.reduce((sum, i) => sum + extra.get(i)!.length / 3 - evenly(i), until ? layer!.at[until] : 0);
+    const same = sameBlocks(blocks.length, layer, until);
+    const rest = { base, added, budget: opts.budget, near, blocks, same, even, short, from: { tr, extra } };
+    if (!more) {
       for (let b = 0; b < blocks.length; b++) blocks[b] = b * BLOCK;
-      return { points, times, gaps: [...apart], base, added: 0, budget: opts.budget, near, blocks, short, from: { tr, extra } };
+      return { points, times, gaps: [...apart], ...rest };
     }
-    const ps = new Float64Array(3 * (n + added)), ts = new Float64Array(n + added);
+    const ps = new Float64Array(3 * (n + more)), ts = new Float64Array(n + more);
     let from = 0, o = 0, b = 0;
-    /** Vertices from..to of the base as they are. */
+    /** Vertices from..to of the base as they are, with the points all have in the stretches between them. */
     const copy = (to: number) => {
+      for (; from <= to && from < until; from++) {
+        if (from === b * BLOCK) blocks[b++] = o;
+        for (let k = 0; k < 3; k++) ps[3 * o + k] = points[3 * from + k];
+        ts[o++] = times[from];
+        if (from === to) continue;
+        const { at, points: q } = layer!, p = at[from + 1] - at[from] + 1, h = times[from + 1] - times[from];
+        for (let k = 1, x = 3 * at[from]; k < p; k++, x += 3) {
+          ps[3 * o] = q[x];
+          ps[3 * o + 1] = q[x + 1];
+          ps[3 * o + 2] = q[x + 2];
+          ts[o++] = times[from] + (h * k) / p;
+        }
+      }
+      if (from > to) return;
       ps.set(points.subarray(3 * from, 3 * to + 3), 3 * o);
       ts.set(times.subarray(from, to + 1), o);
       for (; b < blocks.length && b * BLOCK <= to; b++) blocks[b] = o + b * BLOCK - from;
       o += to + 1 - from;
       from = to + 1;
     };
-    for (const i of [...extra.keys()].sort((x, y) => x - y)) {
+    for (const i of fine) {
       copy(i);
-      const x = extra.get(i)!, p = pieces[i], h = times[i + 1] - times[i];
+      const x = extra.get(i)!, p = x.length / 3 + 1, h = times[i + 1] - times[i];
       ps.set(x, 3 * o);
       for (let k = 1; k < p; k++) ts[o++] = times[i] + (h * k) / p;
     }
     copy(m);
-    return { points: ps, times: ts, gaps: gapsAt(ts, tr.seams), base, added, budget: opts.budget, near, blocks, short, from: { tr, extra } };
+    return { points: ps, times: ts, gaps: gapsAt(ts, tr.seams), ...rest };
+  };
+  /** SmoothPath.same. */
+  const sameBlocks = (count: number, layer: EvenPoints | null, until: number): Uint8Array => {
+    const same = new Uint8Array(count).fill(1), { before } = opts;
+    const was = before?.base === base ? before : null;
+    if (layer && was?.even !== even) for (let b = 0; b < count; b++) if (layer.at[Math.min(until, (b + 1) * BLOCK)] > layer.at[Math.min(until, b * BLOCK)]) same[b] = 0;
+    for (const [i, x] of extra) if (was?.from.extra.get(i) !== x) same[Math.floor(i / BLOCK)] = 0;
+    if (was) for (const i of was.from.extra.keys()) if (!extra.has(i)) same[Math.floor(i / BLOCK)] = 0;
+    return same;
   };
 
   return {
@@ -296,6 +399,8 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
           let d: Side | null = null;
           for (const x of sides) if (!x.done && (!d || x.spent < d.spent)) d = x;
           if (!d || left <= 0) {
+            if (evening && !evening.next().done) continue;
+            evening = null;
             out = join();
             break;
           }
@@ -333,8 +438,8 @@ type Drawn = Map<string, AnchoredSegment[]>;
 
 /**
  * anchorSegments of stretches of a SmoothPath, cut at its blocks. A stretch with the same points as in the line drawn before is the
- * same object, and the scene leaves it on the GPU: years of parking orbit are not sent anew. Those are the blocks that got no points
- * added when only the smooth part has moved (`again`), and all in the vertices two lines have in common (sameVertices).
+ * same object, and the scene leaves it on the GPU: years of parking orbit are not sent anew. Those are the blocks whose points are the
+ * same when only the smooth part has moved (`again`), and all in the vertices two lines have in common (sameVertices).
  */
 export class LineSegments {
   private before: Drawn = new Map();
@@ -362,7 +467,7 @@ export class LineSegments {
   }
 
   /** Vertices a to z (inclusive), but for the stretches at its gaps. `glow`: of the whole line. */
-  of(path: FramePath & { blocks?: Int32Array }, a: number, z: number, unit: number, glow?: Float32Array): AnchoredSegment[] {
+  of(path: FramePath & { blocks?: Int32Array; same?: Uint8Array }, a: number, z: number, unit: number, glow?: Float32Array): AnchoredSegment[] {
     const cut = (i: number, j: number) => {
       this.sent += j - i + 1;
       return anchorSegments(path.points.subarray(3 * i, 3 * j + 3), unit, 256, glow?.subarray(3 * i, 3 * j + 3));
@@ -378,7 +483,7 @@ export class LineSegments {
     for (let i = a; i < z; b++) {
       const j = b < path.blocks.length ? Math.min(z, path.blocks[b]) : z;
       const key = `${path.times[i]} ${path.times[j]} ${j - i}`;
-      const seg = (j < this.same || (this.again && j - i < 256) ? this.before.get(key) : undefined) ?? cut(i, j);
+      const seg = (j < this.same || (this.again && path.same?.[b - 1]) ? this.before.get(key) : undefined) ?? cut(i, j);
       this.now.set(key, seg);
       out.push(...seg);
       i = j;

@@ -9,13 +9,17 @@ import { keptFold, panelFold } from '../app/folds';
 import { aboveZero, NumberField, type NumberFieldOptions } from '../app/number-field';
 import { wrapDegrees } from '../app/number-parts';
 import { GIZMO, MAP, SPACECRAFT_COLOR, stageChip } from '../app/palette';
+import { OrbitMap, passLayers } from '../app/pass-map';
+import { distance, meets, orbitSize, passFrom, speedsText, type Spot } from '../app/pass-map-view';
 import { BODIES } from '../app/physics';
+import { circular, orbitAt, orbitPeriod } from '../app/planning-layer';
 import { closePopover, showPopover } from '../app/popover';
 import { calendarToTdb, DAY, labelTime } from '../app/time';
 import { TimeField, type TimeFieldOptions } from '../app/time-field';
 import { onTimeMode, setTimeMode, TIME_MODE_LABEL, timeMode, type TimeMode } from '../app/timefmt';
 import { parseDecimal } from '../app/decimal';
 import { openList } from '../app/select-list';
+import { systemView } from '../app/system-view';
 import { StepChoice, Tuner } from '../app/tuner';
 
 /** 2027-01-10 12:58:50 UTC. */
@@ -586,6 +590,40 @@ function overs(): HTMLElement[] {
   ];
 }
 
+function charts(): HTMLElement[] {
+  // A pass of Venus at a v∞ of 6 km/s, from an orbit out to the Earth's.
+  const view = systemView();
+  const { mu, bodies } = view;
+  const venus = bodies.find((b) => b.id === 'venus')!;
+  const at = circular(distance(venus), mu), w = 6e3, pump = 1.4;
+  const pass = passFrom(at, { w, pump, crank: 0 }, { launch: false, body: venus, minRadius: 6.4e6, mu, ratios: [[1, 1], [3, 4], [4, 3], [3, 2]].map(([m, n]) => ({ m, n })), bodies });
+  const legs = [orbitAt(at, w, pump, 0, mu)];
+  const box = el('div', { className: 'pl-root cx-map' });
+  const taken = held('taken last');
+  taken.set('nothing');
+  let chosen: Spot | null = null;
+  const show = () => map.update(view, passLayers({ pass, legs }, { stops: [venus], stop: 0 }, view, chosen));
+  const map: OrbitMap = new OrbitMap({
+    name: () => 'Example map of orbits: arrow keys move along the line, with Shift to the next point',
+    room: () => [['88.88 × 88.88 AU, period 88,888 days'], [`v∞ ${bodies.slice(0, 4).map((b) => `${b.name} 88.8`).join(', ')} km/s, and 5 more`]],
+    read: (o) => (o ? [`${orbitSize(view.look, o.orbit)}, period ${view.long(orbitPeriod(o.orbit, mu), true)}`, speedsText(meets(o.orbit, bodies, mu), [venus.id], view.noun)] : ['Thick line: one pass of Venus, v∞ 6.00 km/s', 'Point at a dot, a crossing or anywhere else']),
+    take: (o) => {
+      taken.set(o.key ?? orbitSize(view.look, o.orbit));
+      chosen = o;
+      show();
+      return false;
+    },
+    enlarge: (on) => box.classList.toggle('large', on),
+  });
+  box.append(map.root);
+  show();
+  return [el('article', { className: 'cx-wide', ariaLabel: 'Map of orbits' },
+    about('Map of orbits', 'Every orbit about a body as a point, with each planet’s or moon’s lines of equal v∞ (a Tisserand graph). “Where next?” and the tour of moons are both this one.',
+      'new OrbitMap(host, { head, foot }), update(system, layers) · src/app/pass-map.ts, drawn by src/app/pass-map-view.ts',
+      ['The host says what lies on it (points, lines, ways, a goal), what is said of a place, and what a click does.', 'Pointing, the keys, Enlarge, the waiting state and the steady height of the text are the map’s own.']),
+    box, taken.root)];
+}
+
 function windows(): HTMLElement[] {
   const frame = el('iframe', { className: 'cx-frame', src: '?stage', title: 'Two windows and the toolbar' });
   return [el('article', { className: 'cx-wide', ariaLabel: 'Window' },
@@ -636,6 +674,7 @@ const SECTIONS: readonly { id: string; title: string; text: string; make(): HTML
   { id: 'folds', title: 'Folds', text: 'What can wait, behind one line.', make: folds },
   { id: 'facts', title: 'Values and notes', text: 'What is shown and not set.', make: facts },
   { id: 'over', title: 'Popovers and questions', text: 'What comes up over the rest.', make: overs },
+  { id: 'charts', title: 'Charts', text: 'Drawn in one place each. The porkchop and the chain’s own map are only in the planner.', make: charts },
   { id: 'windows', title: 'Windows', text: 'What everything else stands in. Try these: they are the app’s own, on an empty ground.', make: windows },
   { id: 'variables', title: 'Color and size', text: 'Color belongs to the flight; controls are gray. Use the variables, not values of your own.', make: variables },
 ];

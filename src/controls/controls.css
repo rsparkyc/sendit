@@ -51,6 +51,11 @@ html.cx, html.cx body { height: auto; overflow: visible; }
 .cx-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .cx-popped { width: 300px; }
 
+/* A map of orbits: as wide as in the planner, or, enlarged, all there is. */
+.cx-map { display: flex; width: 376px; height: 380px; border: 1px solid var(--edge); }
+.cx-map.large { width: auto; height: 560px; }
+.cx-map + .cx-holds { padding-top: 6px; }
+
 /* The whole width of the section, for the frame with the windows and the variables. */
 .cx-wide { padding: 20px 0; }
 .cx-wide > .cx-about { max-width: 760px; margin-bottom: 14px; }

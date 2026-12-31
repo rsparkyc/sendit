@@ -8,7 +8,7 @@ import type { MoonGoalAsked, MoonStop, MoonTour } from './moon-types';
 import { RTOL } from './moon-flight';
 import { removeNode } from './nodes';
 import { bodyIndex, BODIES, BODY_DATA } from './physics';
-import { circular, memberOf, minFlybyAltitude, orbitPeriod, rootOf, systemOf, systemsOf, type ChainResult, type Orbit, type Ratio, type System } from './planning-layer';
+import { circular, memberOf, minFlybyAltitude, orbitPeriod, rootOf, systemOf, systemsOf, type ChainResult, type Orbit, type System } from './planning-layer';
 import { passFrom, type Pass } from './pass-map-view';
 import type { MissionPlan, ReplayResult } from './mission-layer';
 import { systemView, type MapLook, type SystemView } from './system-view';
@@ -191,12 +191,9 @@ export function tourLook(center: string): MapLook {
   return l;
 }
 
-/** Returns looked at on the map: turns of the moon to turns of the ship. */
-export const RETURNS: readonly Ratio[] = [[1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [8, 1], [10, 1], [3, 2], [5, 2], [7, 2], [4, 3], [5, 3], [5, 4], [1, 2], [2, 3], [3, 4]].map(([m, n]) => ({ m, n }));
-
 /**
  * What the pass at stop `z` can do, from the orbit the ship comes on: the moon on a circle, the v∞ the real one, and the orbit's
- * tilt taken up by the crank angle, so that the line goes through the orbit as it is. Null: not a pass, or the two do not fit.
+ * tilt taken up by the crank angle, so that the line goes through the orbit as it is. (Only the line: which returns and which other moons are on it, the list of options says.) Null: not a pass, or the two do not fit.
  */
 export function tourPass(view: SystemView, z: MoonStop, before: Orbit | null): Pass | null {
   const body = view.bodies.find((b) => b.id === z.body);
@@ -212,6 +209,6 @@ export function tourPass(view: SystemView, z: MoonStop, before: Orbit | null): P
   const across = Math.sqrt((2 * mu * before.rp * before.ra) / (before.rp + before.ra)) / m.a;
   const along = vP + w * Math.cos(pump);
   const side = Math.sqrt(Math.max(0, across * across - along * along)) / Math.max(1e-9, w * Math.sin(pump));
-  return passFrom(at, { w, pump, crank: Math.asin(Math.min(1, side)) }, { launch: false, body, minRadius: m.minRadius, mu, ratios: RETURNS, bodies: view.bodies });
+  return passFrom(at, { w, pump, crank: Math.asin(Math.min(1, side)) }, { launch: false, body, minRadius: m.minRadius, mu, ratios: [], bodies: [] });
 }
 
