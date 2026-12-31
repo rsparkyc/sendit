@@ -1427,7 +1427,7 @@ function showTapPop(t: number | null, x: number, y: number, text?: string, extra
   if (!extra.length) popKey = null;
   const kids: HTMLElement[] = [];
   const head = el('div', { className: 'tp-head' });
-  const close = button('✕', hideTapPop, 'icon tp-close', { ariaLabel: 'Dismiss' });
+  const close = button('✕', hideTapPop, 'icon', { ariaLabel: 'Dismiss' });
   const parts = t === null ? null : pointParts(t);
   head.append((parts && t !== null ? timeEl(t, 0, 'tp-time') : el('span', { className: 'tp-time', textContent: title })), close);
   kids.push(head);

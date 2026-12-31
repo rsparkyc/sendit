@@ -264,7 +264,6 @@ html.touch .scrub-ticks .span.burn { pointer-events: none; }
 .tap-pop { position: absolute; min-width: 240px; max-width: min(320px, calc(100vw - 16px)); box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--panel-solid); border: 1px solid var(--accent); border-radius: 10px; z-index: 8; box-shadow: 0 4px 18px rgba(0,0,0,0.6); }
 .tp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px -6px -2px 0; }
 .tp-time { font: 600 14px var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; }
-.tp-close { width: 44px; height: 44px; margin: -6px -6px -6px 0; }
 .tp-text { font-size: 12.5px; line-height: 1.4; color: var(--fg); }
 .ui-btn.tp-add { width: 100%; min-height: 36px; display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; touch-action: manipulation; }
 .tp-kbd { display: none; font: 11px var(--mono); padding: 1px 6px; border: 1px solid currentColor; border-radius: 4px; opacity: 0.7; line-height: 1.4; }
@@ -472,8 +471,6 @@ html.touch .ascent-detail summary { min-height: 44px; display: flex; align-items
 .orbit-h { margin: 10px 0 2px; color: var(--text-2); font: 600 11px system-ui, sans-serif; }
 .orbit-grid .real > b { color: #ffd36b; }
 .orbit-note { margin-top: 6px; }
-html.touch .tb-met { min-height: 44px; min-width: 44px; }
-html.touch .scrub-met { min-height: 44px; }
 
 /* Narrow windows: the status bar's orbit readout wraps instead of being cut off on a phone. */
 

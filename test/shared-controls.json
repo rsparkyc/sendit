@@ -96,7 +96,7 @@
       "number": { "n": 1, "why": "to clean up" }
     },
     "src/app/style.css": {
-      "look": { "n": 45, "why": "to clean up" }
+      "look": { "n": 42, "why": "to clean up" }
     },
     "src/app/time-el.ts": {
       "role": { "n": 1, "why": "a time anywhere in a text: a click shows it on the next clock" }

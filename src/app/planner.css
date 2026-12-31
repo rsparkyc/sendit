@@ -414,6 +414,8 @@
 .pl-tour-picker[hidden], .pl-next[hidden] { display: none; }
 .pl-tour-said { display: grid; gap: 4px; line-height: 1.4; }
 .pl-next { max-height: 236px; overflow-y: auto; border: 1px solid var(--edge); border-radius: var(--radius); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+/* Off while something is worked out, and dimmed only when that takes a moment: most of it is done in less, and the list would flash. */
+:is(.pl-next, .pl-tour-others) .ui-entry:disabled { transition: opacity 0s 0.3s; }
 .pl-next-row { display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 77px 67px 53px 41px 65px; gap: 0 2px; align-items: baseline; }
 .pl-next-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-next-row > :nth-child(n + 4) { text-align: right; }
