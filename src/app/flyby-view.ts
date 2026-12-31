@@ -331,21 +331,84 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1 }: Map
 
 // -- Close-up of a flyby --------------------------------------------------------------
 
-/** The close-up's own units (it is drawn at any width), and where in it the planet is. */
-const PASS = { w: 160, h: 120, cx: 62, cy: 60, half: 57 };
-/** Of the half-height it covers, how far to the right of the planet a periapsis can be. */
-const PASS_REACH = 1.45;
+/** How the body flown past moves: its velocity about what it goes around (m/s, ICRF), which side its orbit goes counterclockwise seen from (any length), and the name of what it goes around. */
+export interface PassMotion { v: V3; north: V3; center: string }
+
+/** The motion of a body with this state about its center (m, m/s). */
+export const motionOf = (s: V3, center: string): PassMotion => ({ v: [s[3], s[4], s[5]], north: cross([s[0], s[1], s[2]], [s[3], s[4], s[5]]), center });
+
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** Unit vector, or null for one that has no direction. */
+const unit = (v: V3): V3 | null => {
+  const n = mag(v);
+  return n > 0 && Number.isFinite(n) ? v.map((x) => x / n) : null;
+};
+/** Direction of a × b, or null where they are too nearly parallel (or either is nothing) for there to be one. */
+const across = (a: V3, b: V3, least = 1e-9): V3 | null => {
+  const [p, q] = [unit(a), unit(b)];
+  const c = p && q && cross(p, q);
+  return c && mag(c) > least ? unit(c) : null;
+};
+
+/** The plane a close-up is drawn in, from the side it is looked at. */
+export interface PassFrame {
+  /** Across the picture and up in it; toward the viewer. */
+  right: V3;
+  up: V3;
+  toward: V3;
+  /** Part of the body's velocity that is in the plane, 0..1, and its angle to the plane, rad. */
+  along: number;
+  tilt: number;
+  /** How far to the left the center is: 1, all in the plane; 0, in front of the picture or behind it. */
+  left: number;
+}
+
+/** Less of the body's motion than this in the plane is no direction: it goes straight through the picture. */
+const THROUGH = 0.02;
+
+/**
+ * The plane of the way in and out, turned so that the body's motion about its center is up, and seen from the side that
+ * has the center on the left. (Always possible: with n toward the viewer, n × v is to the left, and its product with the
+ * direction to the center is n · (r × v) / |r|.) Without a turn there is no such plane: then the one with the way in and
+ * the body's motion. A motion straight through the picture comes toward the viewer, with north up.
+ */
+export function passFrame(vIn: V3, vOut: V3, { v, north }: PassMotion): PassFrame | null {
+  const [V, N] = [unit(v), unit(north)];
+  if (!V || !N || !unit(vIn) || !unit(vOut)) return null;
+  const n = across(vIn, vOut) ?? across(vIn, v) ?? N;
+  const inPlane = Math.hypot(...V.map((x, k) => x - dot(V, n) * n[k]));
+  const through = inPlane < THROUGH;
+  const side = dot(n, through ? V : N);
+  const toward = side < 0 ? n.map((x) => -x) : n;
+  const right = across(through ? N : V, toward) ?? planeOf(toward).x;
+  const up = cross(toward, right);
+  const inward = across(N, V);
+  return { right, up, toward, along: through ? 0 : Math.min(1, inPlane), tilt: Math.acos(Math.min(1, inPlane)), left: inward ? -dot(inward, right) : 0 };
+}
+
+/** The close-up's own units (it is drawn at any width). The planet is in the middle: the closest approach can be on any side. */
+const PASS = { w: 160, h: 120, cx: 80, cy: 60, half: 57 };
+/** Of the half-height it covers, how far from the planet a periapsis can be. */
+const PASS_REACH = 0.88;
+/** Half-height it covers, in lowest safe radii, for the usual pass. */
+const PASS_USUAL = 3.6;
 /** Each step out makes the planet this much smaller; after the last one a pass is off the picture. */
 const PASS_STEP = 3;
 const PASS_STEPS = 3;
+/** Size of its text (planner.css .pl-flyby-svg .lbl). */
+const PASS_CHAR = 5.2;
+const PASS_LINE = 9;
+/** The arrow of the planet's motion, when all of that is in the plane. */
+const PASS_ARROW = 26;
 
 /**
- * Half-height a close-up covers, m: always the same for a pass within some 4.5 radii, so the planet keeps its size
+ * Half-height a close-up covers, m: always the same for a pass within some 3 radii, so the planet keeps its size
  * while the pass moves; then out by whole steps (steadyExtent). A pass beyond the last step is not in the picture
  * (`off`), which goes back to the planet at its usual size.
  */
 export function passExtent(f: Pick<FlybyReport, 'rpPowered' | 'minRadius'>, was: number | null = null): { ext: number; zoom: number; off: boolean } {
-  const base = 3.2 * f.minRadius;
+  const base = PASS_USUAL * f.minRadius;
   const rp = Number.isNaN(f.rpPowered) ? 0 : f.rpPowered;
   const ext = steadyExtent(rp / PASS_REACH, base, PASS_STEP, was);
   const zoom = Math.round(ext / base);
@@ -356,54 +419,140 @@ export function passExtent(f: Pick<FlybyReport, 'rpPowered' | 'minRadius'>, was:
 export const solved = (f: FlybyReport): boolean => Number.isFinite(f.vInfInMag) && Number.isFinite(f.vInfOutMag) && f.vInfInMag > 0 && f.vInfOutMag > 0;
 
 /**
- * Close-up of one flyby in its own plane, periapsis to the right: the planet,
- * its minimum-altitude ring, and the way in and out (hyperbola branches with the
- * powered-flyby model's periapsis). `f` null, or without a solution: only the planet, in a frame of the same size.
+ * The way past the planet in a frame's plane, m, x to the right and y up, from the planet: the closest approach, and
+ * from there back along the way in and on along the way out, to `far` from the planet (hyperbola branches of the powered-flyby model).
  */
-export function flybySvg(f: FlybyReport | null, mu: number, body: string, name: string, was: number | null = null): string {
+export function passPath(f: FlybyReport, mu: number, frame: PassFrame, far: number): { periapsis: [number, number]; before: [number, number][]; after: [number, number][] } {
+  // (A turn no pass can make has no periapsis: as good as straight at the center.)
+  const rp = f.rpPowered > 0 ? Math.min(f.rpPowered, 1e30) : 1e-3 * f.radius;
+  const angle = (v: V3) => Math.atan2(dot(v, frame.up), dot(v, frame.right));
+  const spin = dot(cross(f.vInfIn, f.vInfOut), frame.toward) < 0 ? -1 : 1;
+  const half = (vinf: number) => Math.asin(1 / eccentricity(vinf, mu, rp));
+  const [a, b] = [half(f.vInfInMag), half(f.vInfOutMag)];
+  // Where the closest approach turns by more or less than is asked for, it is off by as much on the way in as on the way out.
+  const heading = angle(f.vInfIn) + spin * (a + (turnAngle(f.vInfIn, f.vInfOut) - a - b) / 2);
+  const at = heading - (spin * Math.PI) / 2;
+  const [c, s] = [Math.cos(at), Math.sin(at)];
+  const branch = (vinf: number, way: 1 | -1) => {
+    // By hyperbolic anomaly: even steps for a flat pass and for a needle.
+    const size = mu / (vinf * vinf);
+    const e = eccentricity(vinf, mu, rp);
+    const end = Math.acosh(Math.max(1, (far / size + 1) / e));
+    return Array.from({ length: 41 }, (_, i): [number, number] => {
+      const H = (end * i) / 40;
+      const [x, y] = [size * (e - Math.cosh(H)), way * spin * size * Math.sqrt(e * e - 1) * Math.sinh(H)];
+      return [c * x - s * y, s * x + c * y];
+    });
+  };
+  return { periapsis: [rp * c, rp * s], before: branch(f.vInfInMag, -1), after: branch(f.vInfOutMag, 1) };
+}
+
+/** Whether two boxes share any of the picture. */
+const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+/**
+ * Close-up of one flyby in its own plane, to scale: the planet, its minimum-altitude ring, and the way in and out. The
+ * planet's motion about its center (`motion`) is always up, along its orbit (dashed; straight at this scale), with the
+ * center on the left. So a closest approach in the upper half is ahead of the planet and takes speed off, and one in the
+ * lower half is behind it and adds some. The arrow is as long as the part of that motion that is in the plane.
+ * `f` null, or without a solution: only the planet, in a frame of the same size.
+ */
+export function flybySvg(f: FlybyReport | null, mu: number, body: string, name: string, motion: PassMotion | null, was: number | null = null): string {
   const { w, h, cx, cy, half } = PASS;
-  const drawn = f !== null && mu > 0 && solved(f);
-  const v = drawn ? verdict(f) : 'none';
+  const frame = f && motion && mu > 0 && solved(f) ? passFrame(f.vInfIn, f.vInfOut, motion) : null;
+  const v = f && frame ? verdict(f) : 'none';
   const col = v === 'none' ? '#778' : VERDICT_COLOR[v];
   const [R, low] = f ? [f.radius, f.minRadius] : [1, 1];
-  const { ext, zoom, off } = drawn ? passExtent(f, was) : { ext: 3.2 * low, zoom: 1, off: false };
+  const { ext, zoom, off } = f && frame ? passExtent(f, was) : { ext: PASS_USUAL * low, zoom: 1, off: false };
   const k = half / ext;
   const said = v === 'none' ? 'no pass to show' : VERDICT_TEXT[v];
   const out = [`<svg class="pl-flyby-svg" data-verdict="${v}" data-zoom="${off ? 'off' : zoom}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(name)} flyby close-up: ${esc(said)}" xmlns="http://www.w3.org/2000/svg">`];
+  const disk = Math.max(1.5, R * k);
+  const path = f && frame ? passPath(f, mu, frame, 4 * ext) : null;
+  if (frame) out.push(`<title>${esc(passTitle(frame, name, motion!.center, path!.periapsis[1], v === 'ok'))}</title>`);
   out.push(`<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" fill="#0b0f18" rx="4" stroke="${col}" stroke-opacity="0.6"/>`);
+  const color = bodyColor(body);
+  if (frame && frame.along > 0) out.push(`<path class="pl-pass-orbit" d="M${cx},${h - 1}V1" stroke="${color}" stroke-opacity="0.7" stroke-dasharray="3 4"/>`);
   if (low > R) out.push(`<circle cx="${cx}" cy="${cy}" r="${fx(low * k)}" fill="#6aa0ff" fill-opacity="0.15" stroke="#6aa0ff" stroke-opacity="0.5" stroke-dasharray="3 3"/>`);
-  out.push(`<circle class="pl-planet" cx="${cx}" cy="${cy}" r="${fx(Math.max(1.5, R * k))}" fill="${bodyColor(body)}" fill-opacity="0.85"/>`);
-  if (drawn && !off) {
-    // (A turn no pass can make has no periapsis: as good as straight at the center.)
-    const rp = f.rpPowered > 0 ? f.rpPowered : 1e-3 * f.radius;
-    const branch = (vinf: number, sign: 1 | -1) => {
-      // From periapsis out to well past the edge, by hyperbolic anomaly: even steps for a flat pass and for a needle.
-      const a = mu / (vinf * vinf);
-      const e = eccentricity(vinf, mu, rp);
-      const end = Math.acosh((4 * ext / a + 1) / e);
-      return Array.from({ length: 41 }, (_, i): [number, number] => {
-        const H = (end * i) / 40;
-        return [cx + a * (e - Math.cosh(H)) * k, cy - sign * a * Math.sqrt(e * e - 1) * Math.sinh(H) * k];
-      });
-    };
-    // Incoming below the axis heading up (nu < 0), outgoing above.
-    const [a, b] = [branch(f.vInfInMag, -1), branch(f.vInfOutMag, 1)];
-    out.push(`<polyline points="${[...a.slice(1).reverse(), ...b].map(([x, y]) => `${fx(x)},${fx(y)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2"/>`);
-    out.push(`<circle cx="${fx(cx + rp * k)}" cy="${cy}" r="3" fill="${col}"/>`);
+  out.push(`<circle class="pl-planet" cx="${cx}" cy="${cy}" r="${fx(disk)}" fill="${color}" fill-opacity="0.85"/>`);
+  if (!f || !frame || !path) return [...out, '</svg>'].join('');
+
+  const tip = cy - disk - PASS_ARROW * frame.along;
+  if (frame.along > 0) out.push(`<path class="pl-pass-motion" d="M${cx},${fx(cy - disk)}V${fx(tip)}M${cx - 3.5},${fx(tip + 4.5)}L${cx},${fx(tip)}L${cx + 3.5},${fx(tip + 4.5)}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`);
+  // Coming straight at the viewer: the point of the arrow.
+  else out.push(`<circle class="pl-pass-motion" cx="${cx}" cy="${cy}" r="2" fill="#0b0f18"/>`);
+
+  // Texts go where they cover the least: the arrow and each other above all, then the line.
+  const boxes: Box[] = [{ x: cx - 5, y: tip - 2, w: 10, h: cy - tip }, { x: cx - disk, y: cy - disk, w: 2 * disk, h: 2 * disk }];
+  const line: [number, number][] = [];
+  const text = (s: string, places: readonly (readonly [number, number])[]) => {
+    const tw = s.length * PASS_CHAR;
+    let best: Box | null = null, least = Infinity;
+    for (const [x, y] of places) {
+      const b = { x: Math.max(4, Math.min(w - 4 - tw, x)), y: Math.max(3, Math.min(h - 3 - PASS_LINE, y)), w: tw, h: PASS_LINE };
+      const cost = boxes.reduce((sum, t) => sum + 10 * overlap(b, t), 0) + line.filter(([px, py]) => px > b.x - 1 && px < b.x + tw + 1 && py > b.y - 1 && py < b.y + PASS_LINE + 1).length;
+      if (cost < least) [best, least] = [b, cost];
+    }
+    if (!best) return;
+    boxes.push(best);
+    out.push(`<text x="${fx(best.x)}" y="${fx(best.y + 7)}" class="lbl">${esc(s)}</text>`);
+  };
+  const ends: { s: string; x: number; y: number }[] = [];
+  if (off) {
+    // Which way it is.
+    const [x, y] = path.periapsis, d = Math.hypot(x, y) || 1;
+    boxes.push({ x: cx + (50 * x) / d - 8, y: cy - (50 * y) / d - 8, w: 16, h: 16 });
+    out.push(`<path class="pl-pass-off" d="M-4,-5L4,0L-4,5" transform="translate(${fx(cx + (50 * x) / d)},${fx(cy - (50 * y) / d)}) rotate(${fx((Math.atan2(-y, x) * 180) / Math.PI)})" fill="none" stroke="${col}" stroke-width="2"/>`);
+  } else {
+    const [a, b] = [path.before, path.after].map((pts) => pts.map(([x, y]): [number, number] => [cx + x * k, cy - y * k]));
+    const all = [...a.slice(1).reverse(), ...b];
+    out.push(`<polyline points="${all.map(([x, y]) => `${fx(x)},${fx(y)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2"/>`);
+    out.push(`<circle class="pl-pass-low" cx="${fx(cx + path.periapsis[0] * k)}" cy="${fx(cy - path.periapsis[1] * k)}" r="3" fill="${col}"/>`);
+    const inside = ([x, y]: readonly [number, number]) => x > 9 && y > 9 && y < h - 9 && x < w - 9;
+    for (let i = 1; i < all.length; i++) {
+      const [[x0, y0], [x1, y1]] = [all[i - 1], all[i]];
+      const n = Math.min(60, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3));
+      for (let j = 0; j < n; j++) line.push([x0 + ((x1 - x0) * j) / n, y0 + ((y1 - y0) * j) / n]);
+    }
     // Arrowheads where the way in enters the picture and the way out leaves it.
-    const edge = (pts: [number, number][], label: string, way: 1 | -1) => {
-      let i = pts.findIndex(([x, y]) => x < 9 || y < 9 || y > h - 9 || x > w - 9);
-      if (i < 0) i = pts.length - 1;
+    const edge = (pts: [number, number][], s: string, way: 1 | -1) => {
+      const i = pts.findIndex((p) => !inside(p));
       if (i < 1) return;
       const [[x0, y0], [x1, y1]] = [pts[i - 1], pts[i]];
+      // (The place on that step where it comes to the edge: steps are long there.)
+      let [near, far] = [0, 1];
+      for (let j = 0; j < 12; j++) {
+        const m = (near + far) / 2;
+        if (inside([x0 + m * (x1 - x0), y0 + m * (y1 - y0)])) near = m;
+        else far = m;
+      }
+      const [x, y] = [x0 + near * (x1 - x0), y0 + near * (y1 - y0)];
       const deg = (Math.atan2(way * (y1 - y0), way * (x1 - x0)) * 180) / Math.PI;
-      out.push(`<path d="M-4,-4L5,0L-4,4z" transform="translate(${fx(x0)},${fx(y0)}) rotate(${fx(deg)})" fill="#ddd"/>`);
-      out.push(`<text x="${fx(Math.max(4, Math.min(w - 20, x0 + 8)))}" y="${fx(Math.max(12, Math.min(h - 5, y0 + 4)))}" class="lbl">${label}</text>`);
+      out.push(`<path d="M-4,-4L5,0L-4,4z" transform="translate(${fx(x)},${fx(y)}) rotate(${fx(deg)})" fill="#ddd"/>`);
+      boxes.push({ x: x - 5, y: y - 5, w: 10, h: 10 });
+      ends.push({ s, x, y });
     };
     edge(a, 'in', -1);
     edge(b, 'out', 1);
   }
-  if (off || zoom > 1) out.push(`<text x="${off ? w - 5 : 5}" y="${h - 6}"${off ? ' text-anchor="end"' : ''} class="lbl">${off ? 'Off the picture →' : `Zoomed out ${zoom}×`}</text>`);
+  for (const { s, x, y } of ends) {
+    const tw = s.length * PASS_CHAR;
+    text(s, [[x + 8, y - 4], [x - 8 - tw, y - 4], [x + 6, y - 14], [x - 6 - tw, y - 14], [x + 6, y + 6], [x - 6 - tw, y + 6], [x - tw / 2, y - 16], [x - tw / 2, y + 8]]);
+  }
+  if (off || zoom > 1) {
+    const s = off ? 'Off the picture' : `Zoomed out ${zoom}×`;
+    const x = w - 5 - s.length * PASS_CHAR;
+    text(s, [[5, h - 13], [x, h - 13], [5, 5], [x, 5]]);
+  }
+  // Not where the center is nearly in front of the picture or behind it.
+  if (frame.left > 0.25) text(`← ${motion!.center}`, [cy - 5, cy - 18, cy + 9, cy - 31, cy + 22, 5, h - 13].map((y) => [5, y] as const));
   out.push('</svg>');
   return out.join('');
+}
+
+/** What the picture shows, in words. `height`: how far up the closest approach is; `free`: without a burn, which has a say in the speed too. */
+function passTitle(frame: PassFrame, name: string, center: string, height: number, free: boolean): string {
+  const moves = frame.along > 0 ? `${name} moves up, along its orbit around ${center} (dashed)` : `${name} moves toward you, straight through this picture, on its orbit around ${center}`;
+  const off = frame.along > 0 && frame.tilt * DEG >= 0.5 ? `, and ${(frame.tilt * DEG).toFixed(0)}° out of this picture: its arrow is shorter for it` : '';
+  return `${moves}${off}.${frame.along > 0 ? ` The closest approach is ${height > 0 ? 'ahead of' : 'behind'} it${free ? `, which ${height > 0 ? 'takes speed off' : 'adds speed'}` : ''}.` : ''}`;
 }
