@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { graph, graphSvg, mapFrame, mapScale, meets, onMap, passInfo, passMapSvg, passScene, pointed, reachOf, type MapBody, type PassMapData } from './pass-map-view';
+import { passLayers } from './pass-map';
+import { graph, graphSvg, mapFrame, mapScale, meets, onMap, orbitSize, overlaySvg, passInfo, passScene, pointed, reachOf, speedsText, spotOf, type MapBody, type PassMapData, type Spot } from './pass-map-view';
 import { arrivalLeast, type ChainResult, type Orbit } from './planning-layer';
+import { systemView } from './system-view';
 
 const MU = 1.32712440018e20;
 const AU = 149_597_870_700;
@@ -25,6 +27,10 @@ function chain(w: number, pump: number): PassMapData {
   return { stops: [EARTH, VENUS, MERCURY], result, muSun: MU, stop: 1, ratios: [{ m: 1, n: 1 }, { m: 3, n: 4 }, { m: 2, n: 3 }], bodies: [MERCURY, VENUS, EARTH, MARS] };
 }
 
+const WORDS = systemView();
+const layers = (d: PassMapData, chosen: Orbit | null = null) => passLayers(passScene(d), d, WORDS, chosen && { orbit: chosen });
+const draw = (d: PassMapData, f: ReturnType<typeof mapFrame>, at: Spot | null, chosen: Orbit | null = null) => overlaySvg(layers(d, chosen), { ...WORDS, mu: MU, bodies: [...d.bodies] }, f, at);
+
 describe('Where next? map', () => {
   const d = chain(8e3, 1.4);
   const s = passScene(d);
@@ -42,15 +48,24 @@ describe('Where next? map', () => {
   it('pointing: a return, the crossing of two planets\' lines, the line, any other orbit, or none', () => {
     const p = s.pass!;
     const { x, y } = mapScale(f);
-    const at = (o: Orbit, dx = 0, dy = 0) => pointed(p, g, f, x(o.rp) + dx, y(o.ra) + dy);
-    for (const m of p.marks) expect(at(m, 2, -2)).toEqual({ pump: expect.any(Number) });
-    const clear = g.crosses.find((c) => [...p.marks, ...p.targets].every((m) => Math.hypot(x(m.rp) - x(c.orbit.rp), y(m.ra) - y(c.orbit.ra)) > 14))!;
+    const l = layers(d);
+    const at = (o: Orbit, dx = 0, dy = 0) => pointed(l, g, f, x(o.rp) + dx, y(o.ra) + dy);
+    for (const m of p.marks) expect(at(m, 2, -2)).toMatchObject({ key: expect.stringMatching(/^(return|body|leg):/) });
+    // A diamond and a dot at nearly one place can each be pointed at; of two dots there the first is meant.
+    const [dot, other] = [l.points[0], { ...l.points[1], key: 'other', orbit: { ...l.points[0].orbit, rp: l.points[0].orbit.rp * 1.0005 } }];
+    const two = (shape: 'dot' | 'diamond') => [dot, other].map(({ orbit: o }) => pointed({ points: [dot, { ...other, shape }] }, g, f, x(o.rp), y(o.ra))!.key);
+    expect(two('diamond')).toEqual([dot.key, 'other']);
+    expect(two('dot')).toEqual([dot.key, dot.key]);
+    // On a point itself it is that point, whatever crosses under it; the leg that arrives has its number to point at.
+    for (const q of l.points) expect(at(q.orbit)).toEqual(spotOf(q));
+    expect(at(s.legs[0]!)).toEqual({ key: 'leg:1', orbit: { rp: s.legs[0]!.rp, ra: s.legs[0]!.ra } });
+    const clear = g.crosses.find((c) => l.points.every(({ orbit: m }) => Math.hypot(x(m.rp) - x(c.orbit.rp), y(m.ra) - y(c.orbit.ra)) > 14))!;
     expect(at(clear.orbit)).toEqual({ orbit: clear.orbit, ids: clear.ids });
     const [px, py] = [f.l + 20, f.t + 8];
-    const free = pointed(p, g, f, px, py) as { orbit: Orbit };
+    const free = pointed(l, g, f, px, py) as { orbit: Orbit };
     expect([x(free.orbit.rp), y(free.orbit.ra)].map(Math.round)).toEqual([px, py]);
     // Farthest below closest: no orbit.
-    expect(pointed(p, g, f, f.r - 5, f.b - 5)).toBeNull();
+    expect(pointed(l, g, f, f.r - 5, f.b - 5)).toBeNull();
     const m = p.marks.find((q) => q.m === 3)!;
     const i = passInfo(p, m.pump, MU)!;
     expect(i.mark).toBe(m);
@@ -74,6 +89,20 @@ describe('Where next? map', () => {
     }
   });
 
+  it('has names of its own for what is clipped, so that two maps can be on a page', () => {
+    const ids = (svg: string) => [...svg.matchAll(/(?:id="|url\(#)([\w-]+)/g)].map((m) => m[1]);
+    for (const id of ['a', 'b']) for (const svg of [graphSvg(g, f, new Set(), id).svg, overlaySvg(layers(d), WORDS, f, null, [], id)]) expect(new Set(ids(svg)).size).toBe(1);
+    expect(ids(overlaySvg(layers(d), WORDS, f, null, [], 'a'))[0]).not.toBe(ids(overlaySvg(layers(d), WORDS, f, null, [], 'b'))[0]);
+  });
+
+  it('says sizes and speeds in as many figures as they are good for, and of four bodies at the most', () => {
+    expect(orbitSize(WORDS.look, { rp: 0.387 * AU, ra: 30.07 * AU })).toBe('0.39 × 30.1 AU');
+    expect(orbitSize(WORDS.look, { rp: AU, ra: 9.96 * AU }, true)).toBe('1.00 × 10.0');
+    const met = ALL.slice(0, 6).map((b, i) => ({ id: b.id, name: b.name, a: 1, w: 1e3 * (i + 1) }));
+    expect(speedsText(met, ['saturn', 'mars'], 'planet')).toBe('v∞ Mercury 1.0, Venus 2.0, Mars 4.0, Saturn 6.0 km/s, and 2 more');
+    expect(speedsText([], [], 'moon')).toBe('Meets no moon');
+  });
+
   it('where two lines cross, the orbit meets both planets at the v∞ written on them', () => {
     expect(g.crosses.length).toBeGreaterThan(20);
     for (const c of g.crosses) {
@@ -92,7 +121,7 @@ describe('Where next? map', () => {
   });
 
   it('every label is in the picture, and an orbit chosen has the line of each planet it meets', () => {
-    const svg = passMapSvg(s, d, f, { pump: s.pass!.marks[0].pump }, g.crosses[0].orbit, 'x');
+    const svg = draw(d, f, spotOf(layers(d).points[0]), g.crosses[0].orbit);
     expect(svg).not.toContain('NaN');
     expect([...svg.matchAll(/class="pl-map-leg"/g)]).toHaveLength(2);
     expect([...svg.matchAll(/class="pl-mark"/g)]).toHaveLength(s.pass!.marks.filter(onMap).length);
@@ -116,12 +145,13 @@ describe('Where next? map', () => {
     const mars = p.targets[2];
     expect(passInfo(p, mars.pump, MU)!.target).toBe(mars);
     const { x, y } = mapScale(f);
-    expect(pointed(p, g, f, x(mars.rp) - 2, y(mars.ra) - 1)).toEqual({ pump: mars.pump });
-    const idle = passMapSvg(s, d, f, null, null, 'x');
+    const at = pointed(layers(d), g, f, x(mars.rp) - 2, y(mars.ra) - 1);
+    expect(at).toMatchObject({ key: 'body:mars', pump: mars.pump });
+    const idle = draw(d, f, null);
     expect([...idle.matchAll(/class="pl-target"/g)]).toHaveLength(3);
     // The lines of a planet that is not in the chain only while it is pointed at.
     expect(idle).not.toContain('pl-to-line');
-    expect(passMapSvg(s, d, f, { pump: mars.pump }, null, 'x')).toContain('pl-to-line');
+    expect(draw(d, f, at)).toContain('pl-to-line');
   });
 
   it('leaving the first stop it is the launch: every direction, no returns, and no flyby needed', () => {
@@ -139,13 +169,13 @@ describe('Where next? map', () => {
     // The Hohmann transfer reaches Venus at 2.71 km/s: with more speed than that needs, no slower.
     expect(p.targets[0].w / 1e3).toBeGreaterThan(2.7);
     expect(passInfo(p, 0.3, MU)!.passes).toBe(1);
-    expect(passMapSvg(passScene(two), two, f, null, null, 'x')).not.toContain('NaN');
+    expect(draw(two, f, null)).not.toContain('NaN');
   });
 
   it('a pass next to a leg without a solution has no line', () => {
     const e = chain(8e3, 1.4);
     (e.result.flybys[0] as { vInfInMag: number }).vInfInMag = NaN;
     expect(passScene(e).pass).toBeNull();
-    expect(passMapSvg(passScene(e), e, f, null, null, 'x')).not.toContain('NaN');
+    expect(draw(e, f, null)).not.toContain('NaN');
   });
 });

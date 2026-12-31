@@ -252,6 +252,27 @@ test('buttons, choices, texts, folds, questions and windows work, and the player
   expect(await stored(context)).toEqual(before);
 });
 
+test('the map of orbits is pointed at, clicked, gone over with the keys and enlarged', async ({ page }) => {
+  await open(page);
+  const map = item(page, 'Map of orbits'), text = map.locator('.pl-where-text'), pic = map.locator('.pl-where-pic');
+  await map.scrollIntoViewIfNeeded();
+  const dot = (await map.locator('.pl-mark[data-ratio="1:1"]').boundingBox())!;
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await expect(text).toContainText(/AU, period 22[45] days/);
+  await page.mouse.click(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await expect(map.locator('.cx-holds b')).toHaveText('return:1:1');
+  await page.mouse.move(5, 5);
+  await expect(text).toContainText('Thick line: one pass of Venus');
+  await pic.press('Shift+ArrowRight');
+  await pic.press('Enter');
+  await expect(map.locator('.cx-holds b')).not.toHaveText('return:1:1');
+  const was = (await pic.boundingBox())!.height;
+  await map.getByRole('button', { name: 'Enlarge' }).click();
+  await expect.poll(async () => (await pic.boundingBox())!.height).toBeGreaterThan(was + 100);
+  await map.getByRole('button', { name: 'Smaller' }).click();
+  await expect.poll(async () => (await pic.boundingBox())!.height).toBe(was);
+});
+
 test('the app has no link to it', async ({ page, request }) => {
   await page.goto(`${BASE}/`);
   await expect(page.locator('.tb-help')).toBeVisible();

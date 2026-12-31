@@ -10,6 +10,7 @@
  */
 import '../app/style.css';
 import '../app/window.css';
+import '../app/planner.css';
 import './controls.css';
 import { ownSelects } from '../app/select-list';
 import { showPage } from './page';

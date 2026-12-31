@@ -1330,7 +1330,7 @@ test('flyby chain: the lines of all planets on one map; where two cross is a leg
   await expect(pl.locator('select[title="Colors show the arrival at"]')).toHaveCount(0);
   /** Where on the page the lines of two planets cross, for these v∞, km/s. */
   const cross = (a: string, wa: number, b: string, wb: number) => pl.evaluate((root, [a, wa, b, wb]) => {
-    const map = (window as any).sendit.planner.chainUi.where;
+    const { map } = (window as any).sendit.planner.chainUi.where;
     const c = map.graphNow().crosses.find((x: { ids: string[]; levels: number[] }) => x.levels[x.ids.indexOf(a as string)] === wa && x.levels[x.ids.indexOf(b as string)] === wb);
     map.point({ orbit: c.orbit, ids: c.ids });
     const r = root.querySelector('.pl-where-pic svg .pl-here')!.getBoundingClientRect();
@@ -1719,16 +1719,85 @@ test('flyby chain: a diamond or a route takes nothing for a chain it does not sh
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: Where next? points at nothing once the pointer has left it, whatever it was on (#392)', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await expect(pl.locator('.pl-reach')).toHaveCount(1);
+  const text = pl.locator('.pl-where-text .pl-room > :last-child');
+  const pic = (await pl.locator('.pl-where-pic').boundingBox())!;
+  const marks = await pl.locator('.pl-mark, .pl-target, .pl-map-leg').evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] as const; }));
+  expect(marks.length).toBeGreaterThan(5);
+  const stuck: string[] = [];
+  for (const [x, y] of marks) {
+    // (As a hand does: onto it, a little about on it, and off the map in one go.)
+    await page.mouse.move(x - 2, y - 1);
+    await page.mouse.move(x, y);
+    await expect(pl.locator('.pl-here')).toHaveCount(1);
+    await page.mouse.move(pic.x + pic.width + 300, pic.y + pic.height + 200);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    if (await pl.locator('.pl-here').count() || !/^Thick line/.test((await text.textContent())!)) stuck.push(`${Math.round(x)}, ${Math.round(y)}: ${await text.textContent()}`);
+  }
+  expect(stuck).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: a leg on Where next? says which it is and what it meets, and a click chooses its orbit', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  const text = pl.locator('.pl-where-text .pl-room > :last-child');
+  const b = (await pl.locator('.pl-map-leg[data-leg="2"]').boundingBox())!;
+  const at = [b.x + b.width / 2, b.y + b.height / 2] as const;
+  await page.mouse.move(...at);
+  await expect(text).toContainText('Leg 2, as flown');
+  await expect(text).toContainText(/[\d.]+ × [\d.]+ AU, period \d+ days/);
+  await expect(text).toContainText(/v∞ .*Mercury [\d.]+/);
+  await expect(pl.locator('.pl-where-pic')).toHaveCSS('cursor', 'pointer');
+  await page.mouse.click(...at);
+  await expect(pl.locator('.pl-chosen')).toHaveCount(1);
+  await expect(pl.locator('select[title="Leg on the orbit chosen"] option').first()).toHaveText('Venus to Mercury: leg 2');
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  // From an orbit off the line, Shift and an arrow go back to the nearest point.
+  await pl.locator('.pl-where-pic').press('PageDown');
+  await expect(text).not.toContainText('Leg');
+  await pl.locator('.pl-where-pic').press('Shift+ArrowRight');
+  await expect(text).toContainText(/Leg \d, as flown|back at Venus|by orbit/);
+  expect(await pl.locator('.pl-where svg title').count()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: while Where next? waits for the chain it is dim, says why, and takes nothing', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  const [where, pic, text, note] = ['.pl-where', '.pl-where-pic', '.pl-where-text', '.pl-where .pl-map-note'].map((q) => pl.locator(q));
+  await expect(pl.locator('.pl-reach')).toHaveCount(1);
+  const b = (await pl.locator('.pl-mark[data-passes="1"]').first().boundingBox())!;
+  await page.evaluate(() => { const { where } = (window as any).sendit.planner.chainUi; where.update(where.chain.ids, null, 'Loading planet positions…', 'now'); });
+  await expect(note).toHaveText('Loading planet positions…');
+  await expect(where).toHaveClass(/waiting/);
+  await expect(pic).toHaveCSS('opacity', '0.35');
+  await expect(text).toBeHidden();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(pl.locator('.pl-here')).toHaveCount(0);
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  await page.evaluate(() => { const { where } = (window as any).sendit.planner.chainUi; where.update(where.chain.ids, where.chain.result, '', 'now'); });
+  await expect(where).not.toHaveClass(/waiting|noted/);
+  await expect(text).toBeVisible();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 - 1);
+  await expect(text).toContainText(/\d:\d, back at Venus/);
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: Where next? follows a drag and nothing in it moves, whatever it says, in any layout or font', async ({ page }) => {
   const pl = await whereNext(page);
   await pl.getByRole('button', { name: /^Where next/ }).click();
   await expect(pl.locator('.pl-reach')).toHaveCount(1);
   // Every text it can say, at widths stacked and beside the results, in fonts as wide as other systems' (all in one go: no frame is waited for).
   const wrong = await pl.evaluate((root) => {
-    const map = (window as any).sendit.planner.chainUi.where;
+    const { map, shown } = (window as any).sendit.planner.chainUi.where;
     const out: string[] = [];
     const style = document.head.appendChild(document.createElement('style'));
-    const spots = [null, ...[...map.shown.s.pass.marks, ...map.shown.s.pass.targets].map((m: { pump: number }) => ({ pump: m.pump })), ...[0.6, 1.5, 2.2, 3].map((pump) => ({ pump })),
+    const spots = [null, ...map.layers.points.map(({ key, orbit, pump }: { key: string; orbit: object; pump?: number }) => ({ key, orbit, pump })), ...[30, 80, 120, 170].map((i) => { const { pump, ...orbit } = shown.s.pass.all[i]; return { pump, orbit }; }),
       ...map.graphNow().crosses.filter((_: unknown, i: number) => i % 5 === 0).map((c: { orbit: object; ids: string[] }) => ({ orbit: c.orbit, ids: c.ids }))];
     for (const font of ['letter-spacing: 0', 'letter-spacing: 0.3px', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) for (const picker of [0, 95]) {
       style.textContent = `.planner .pl-where :not(svg, svg *) { ${font} !important; } .planner .pl-where select { min-width: ${picker}px; }`;
@@ -1765,9 +1834,10 @@ test('flyby chain: Where next? follows a drag and nothing in it moves, whatever 
   const now = () => pl.evaluate((root) => ({
     line: root.querySelector('.pl-reach')?.getAttribute('d'), said: root.querySelector('.pl-where-first:last-child, .pl-where-text .pl-room > :last-child > div')!.textContent,
     still: ['.pl-where-pic', '.pl-where-text', '.pl-where-leg', '.pl-chain-result', '.pl-plot[data-plot="leg-1"]'].map((q) => { const r = root.querySelector(q)!.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }),
-    ticks: [...root.querySelectorAll('svg.pl-pass-map > text.dim:not(.pl-level)')].filter((t) => /^[\d.]+$/.test(t.textContent!)).map((t) => `${t.textContent} ${t.getAttribute('x')} ${t.getAttribute('y')}`),
+    ticks: [...root.querySelectorAll('.pl-where-pic svg.pl-graph > text.dim')].filter((t) => /^[\d.]+$/.test(t.textContent!)).map((t) => `${t.textContent} ${t.getAttribute('x')} ${t.getAttribute('y')}`),
   }));
   const was = await now();
+  expect(was.ticks.length).toBeGreaterThan(6);
   await page.mouse.move(b.x + x, b.y + y);
   await page.mouse.down();
   let before = was;
