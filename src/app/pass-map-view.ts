@@ -9,7 +9,7 @@
 import { esc } from './dom';
 import { systemView, type MapAxes, type MapBody, type MapLook, type SystemView } from './system-view';
 import { bodyColor, CHAR, labeler, LINE, type Box } from './flyby-view';
-import { arrivalLeast, ballisticPeriapsis, circular, curve, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, orbitThrough, passesNeeded, pumpAt, resonancePumps, vInfAt, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
+import { arrivalLeast, ballisticPeriapsis, circular, curve, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, orbitThrough, passesNeeded, progradePumps, pumpAt, resonancePumps, vInfAt, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
 
 const DEG = 180 / Math.PI;
 
@@ -233,11 +233,24 @@ export interface Cross { ids: [string, string]; levels: [number, number]; orbit:
 /** Every planet's lines, and where they cross, for a map of a size: made once. */
 export interface Graph { large: boolean; planets: PlanetLines[]; crosses: Cross[] }
 
+/**
+ * The pump angles of the line of a body on a circle of radius `a` at v∞ `w`, m/s. Only orbits that go around as the body does: the
+ * map cannot tell others from them, and all it says of a place is of those. (Its ends are a parabola and, where it goes that far, a
+ * fall into the center: just short of them.)
+ */
+function lineRange(a: number, w: number, mu: number): [number, number] | null {
+  const range = progradePumps(Math.sqrt(mu / a), w);
+  return range && [range[0] && range[0] + 1e-6, range[1] < Math.PI ? range[1] - 1e-3 : Math.PI];
+}
+
 export function graph(bodies: readonly MapBody[], mu: number, f: MapFrame): Graph {
   const large = isLarge(f);
   const planets = bodies.filter((b) => b.lines !== false).map((b): PlanetLines => {
     const a = distance(b);
-    return { id: b.id, name: b.name, a, lines: (f.look.levels?.(a, large) ?? levelsOf(a, mu, f.look.speed, large)).map((level) => ({ level, pts: curve(circular(a, mu), level * 1e3, 0, mu, 0, Math.PI, 72) })) };
+    return { id: b.id, name: b.name, a, lines: (f.look.levels?.(a, large) ?? levelsOf(a, mu, f.look.speed, large)).map((level) => {
+      const range = lineRange(a, level * 1e3, mu);
+      return { level, pts: range ? curve(circular(a, mu), level * 1e3, 0, mu, ...range, 72) : [] };
+    }) };
   });
   const crosses: Cross[] = [];
   planets.forEach((p, i) => planets.slice(i + 1).forEach((q) => {
@@ -247,6 +260,50 @@ export function graph(bodies: readonly MapBody[], mu: number, f: MapFrame): Grap
     }
   }));
   return { large, planets, crosses };
+}
+
+/** A line is split until it is this near its curve, and no piece in view is longer, px. */
+const BEND = 0.15, PIECE = 24;
+/**
+ * The orbits that meet a body on a circle of radius `a` at v∞ `w`, m/s (`lineRange`): a line for this map, smooth at its
+ * size. (Even steps of the pump angle are far apart where the line comes close to the center.) Drawn anew as the pointer moves, so it
+ * has more points only where it bends and is in view.
+ */
+export function bodyLine(a: number, w: number, mu: number, f: MapFrame): CurvePoint[] {
+  const range = lineRange(a, w, mu);
+  if (!range) return [];
+  const at = circular(a, mu);
+  const { x, y } = mapScale(f);
+  type At = { o: CurvePoint; x: number; y: number };
+  const point = (pump: number): At | null => {
+    const o = orbitAt(at, w, pump, 0, mu);
+    return o && o.rp > 0 ? { o: { pump, ...o }, x: x(o.rp), y: y(o.ra) } : null;
+  };
+  const out: CurvePoint[] = [];
+  const to = (p: At, q: At, splits: number): void => {
+    // (Both ends off the map on one side: nothing between them shows, as the line only rises.)
+    const hidden = Math.max(p.x, q.x) < f.l || Math.min(p.x, q.x) > f.r || Math.max(p.y, q.y) < f.t || Math.min(p.y, q.y) > f.b;
+    const m = hidden || !splits ? null : point((p.o.pump + q.o.pump) / 2);
+    if (m) {
+      const [dx, dy] = [q.x - p.x, q.y - p.y], long = Math.hypot(dx, dy);
+      if (long > PIECE || Math.abs(dx * (m.y - p.y) - dy * (m.x - p.x)) > BEND * long) {
+        to(p, m, splits - 1);
+        to(m, q, splits - 1);
+        return;
+      }
+    }
+    out.push(q.o);
+  };
+  const [lo, hi] = range;
+  const N = 16;
+  let last: At | null = null;
+  for (let i = 0; i <= N; i++) {
+    const p = point(lo + ((hi - lo) * i) / N);
+    if (p && last) to(last, p, 9);
+    else if (p) out.push(p.o);
+    last = p ?? last;
+  }
+  return out;
 }
 
 const fx = (v: number) => v.toFixed(1);
@@ -427,12 +484,12 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
   // The body pointed at: the orbits that meet it that slowly, and the part of the line that comes to it at all.
   const to = on?.to && bodies.find((b) => b.id === on.to!.id);
   if (on && to && main) {
-    out.push(line('pl-to-line', path(curve(circular(distance(to), mu), on.to!.w, 0, mu)), bodyColor(to.id), 1.5));
+    out.push(line('pl-to-line', path(bodyLine(distance(to), on.to!.w, mu, f)), bodyColor(to.id), 1.5));
     out.push(line('pl-to-part', path((on.hollow ? main.all : main.near).filter((o) => arrivalLeast(o, to.orbit, mu, 2))), '#fff', 2));
   }
   // The orbits that meet a body just as fast as this one does.
   const like = l.chosen ?? (at && at.pump === undefined ? at.orbit : null);
-  if (like) for (const m of meets(like, bodies, mu)) out.push(line('pl-like', path(curve(circular(m.a, mu), m.w, 0, mu)), bodyColor(m.id), 2, ` data-body="${m.id}"`));
+  if (like) for (const m of meets(like, bodies, mu)) out.push(line('pl-like', path(bodyLine(m.a, m.w, mu, f)), bodyColor(m.id), 2, ` data-body="${m.id}"`));
   out.push('</g>');
 
   const seen = l.points.filter((p) => onLook(p.orbit, f.look)).map((p) => ({ p, at: place(p.orbit) }));

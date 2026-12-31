@@ -22,7 +22,7 @@
  */
 import { maxTurn } from './flyby';
 import type { RouteLeg, RoutePlanet } from './routes';
-import { circular, onePass, orbitAt, orbitPeriod, passesNeeded, pumpAt, resonancePumps, vInfAt, type Orbit, type Ratio } from './tisserand';
+import { circular, onePass, orbitAt, orbitPeriod, passesNeeded, progradePumps, pumpAt, resonancePumps, vInfAt, type Orbit, type Ratio } from './tisserand';
 
 /** A body on its circle. */
 export type Place = Pick<RoutePlanet, 'id' | 'a' | 'gm' | 'minRadius'>;
@@ -107,14 +107,11 @@ function edge(yes: number, no: number, is: (x: number) => boolean): number {
   return yes;
 }
 
-/** The closed orbits of v-infinity w at a body that go around as it does; null: none. (Backward ones have the graph's places of others, met at another v-infinity.) */
+/** The orbits of v-infinity w at a body that the graph has (tisserand.ts `progradePumps`); null: none. */
 export function lineOf(p: Place, w: number, mu: number): Pumps | null {
-  const v = speedAt(p, mu);
-  const lo = Math.acos(Math.max(-1, Math.min(1, (v * v - w * w) / (2 * w * v))));
-  const hi = w > v ? Math.acos(-v / w) : Math.PI;
+  const ends = progradePumps(speedAt(p, mu), w);
   // (Just inside: at the ends are a parabola and a fall into the center.)
-  const ends: Pumps = [lo && lo + 1e-6, hi < Math.PI ? hi - 1e-3 : hi];
-  return ends[0] < ends[1] ? ends : null;
+  return ends && [ends[0] && ends[0] + 1e-6, ends[1] < Math.PI ? ends[1] - 1e-3 : ends[1]];
 }
 
 const orbitOn = (p: Place, w: number, pump: number, mu: number): Orbit | null => orbitAt(circular(p.a, mu), w, pump, 0, mu);

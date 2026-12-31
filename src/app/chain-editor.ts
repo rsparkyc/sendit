@@ -209,6 +209,8 @@ export class ChainEditor {
   private roomy = false;
   /** Where the part under the map was scrolled to when that was enlarged. */
   private under = 0;
+  /** Where the map enlarged and all under it was last scrolled to. */
+  private scrolled = 0;
   private readonly where: PassMap;
   private readonly explorer: Explorer;
   /** The dates being looked for are for what was explored. */
@@ -446,6 +448,7 @@ export class ChainEditor {
     this.strip.append(el('div', { className: 'pl-views' }, this.views.root, this.map.root, this.routes.root, this.where.root));
     this.views.show('map');
     main.append(this.strip, body);
+    main.addEventListener('scroll', () => { if (this.visible) this.scrolled = main.scrollTop; }, { passive: true });
     this.after = this.results.root.nextElementSibling!;
     new ResizeObserver(([e]) => {
       const { width, height } = e.contentRect;
@@ -1429,6 +1432,8 @@ export class ChainEditor {
   /** The tab is shown: hold the ephemeris the plots need and draw them. */
   show(): void {
     this.visible = true;
+    // (Chromium comes back from another tab up to some lines off, with what is above laid out anew.)
+    if (this.strip.classList.contains('big')) this.strip.parentElement!.scrollTop = this.scrolled;
     this.reopen();
     // A first result for the starting chain, unless that would cancel a job started in another tab.
     if (!this.last && !this.host.plannerBusy()) this.request();
