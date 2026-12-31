@@ -1,6 +1,6 @@
 /** Exploring on the Tisserand Graph of the Flyby chain tab: a tour made up by clicking, with no destination, then dates for it. */
 import { expect, test, type Locator, type Page } from './test';
-import { measure } from './orbit-map';
+import { atRest, mapView, measure, zoomAt } from './orbit-map';
 import { toolButton } from './windows';
 
 const SHOTS = 'test-results/planner';
@@ -169,5 +169,160 @@ test('exploring: from planet to planet by clicking, back and another way; the ch
   await pl.getByRole('button', { name: /^Undo/ }).click();
   expect(await stops(pl)).toEqual(chain);
   await expect(pl.getByRole('button', { name: /^Undo/ })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test('exploring zoomed in: marks come apart, no drag is a step, a click takes what is under it, and what comes next is in view', async ({ page }) => {
+  const { pl, errors } = await graph(page);
+  const MAP = ['chainUi', 'where', 'map'];
+  const where = pl.locator('.pl-where'), pic = where.locator('.pl-where-pic');
+  const text = pl.locator('.pl-where-text .pl-room > :last-child');
+  const trail = pl.getByRole('group', { name: 'Steps so far' }).locator('button, b');
+  const [out, reset] = ['Zoom out', 'Reset zoom'].map((name) => where.getByRole('button', { name }));
+  const view = async () => { const { x, y } = await mapView(page, MAP); return { x, y }; };
+  const width = (w: number) => pl.evaluate((e, w) => { e.style.width = `${w}px`; }, w);
+  type Mark = { key: string; at: [number, number]; seen: boolean; free: boolean };
+  /** What a click can take next, and where the player is: where on the page, and whether that is in view, and not under a button. */
+  const next = async (): Promise<Mark[]> => {
+    await atRest(page, MAP);
+    await measure(where, []);
+    return pic.evaluate((e) => {
+      const m = (window as any).sendit.planner.chainUi.where.map, f = m.frame(), b = e.getBoundingClientRect(), s = (v: number) => -1 / Math.sqrt(v);
+      const { x: X, y: Y } = f.view, A = f.look.axes, inside = (v: number, [lo, hi]: number[]) => v >= lo && v <= hi;
+      return m.layers.points.filter((p: any) => (p.under || (p.takes && p.shape !== 'badge')) && inside(p.orbit.rp, A.x) && inside(p.orbit.ra, A.y)).map((p: any) => {
+        const [x, y] = [s(p.orbit.rp), s(p.orbit.ra)];
+        const at = [b.left + f.l + ((x - X[0]) / (X[1] - X[0])) * (f.r - f.l), b.top + f.b - ((y - Y[0]) / (Y[1] - Y[0])) * (f.b - f.t)];
+        const seen = inside(x, X) && inside(y, Y);
+        return { key: p.key, at, seen, free: seen && e.contains(document.elementFromPoint(at[0], at[1])) };
+      });
+    });
+  };
+  const earths = async () => (await next()).filter((p) => p.key.startsWith('body:earth'));
+  const apart = (all: Mark[]) => Math.min(...all.slice(1).map((p, i) => Math.hypot(p.at[0] - all[i].at[0], p.at[1] - all[i].at[1])));
+
+  // To Jupiter, fast: the Earth is met again on many orbits there, close together on the map.
+  await pl.getByRole('button', { name: 'Explore', exact: true }).click();
+  await pl.getByRole('button', { name: /^Enlarge/ }).click();
+  const [{ at: [jx, jy] }] = await measure(where, ['.pl-target[data-body="jupiter"]']);
+  await page.mouse.click(jx - 200, jy - 30);
+  await pl.getByRole('group', { name: 'Steps so far' }).getByRole('button', { name: 'Jupiter' }).click();
+  await expect(trail).toHaveText(['Earth', 'Jupiter']);
+  await page.mouse.move(2, 2);
+  await page.screenshot({ path: `${SHOTS}/5c-explore-many-large.png` });
+  await pl.getByRole('button', { name: /^Smaller/ }).click();
+  const far = await earths();
+  expect(far.length).toBeGreaterThan(5);
+  await page.screenshot({ path: `${SHOTS}/5d-explore-many.png` });
+  const mid = far[Math.floor(far.length / 2)].at.map(Math.round) as [number, number];
+  await zoomAt(page, MAP, mid, 14);
+  await page.mouse.move(2, 2);
+  const near = await earths();
+  await page.screenshot({ path: `${SHOTS}/5e-explore-many-zoomed.png` });
+  console.log(`Earth's diamonds: ${far.length}, nearest two ${apart(far).toFixed(1)} px apart, zoomed ${apart(near).toFixed(1)}`);
+  expect(apart(near)).toBeGreaterThan(4 * apart(far));
+
+  // A box begun and ended on marks, and moving along from a mark, are no steps. Nor is the click that ends them.
+  const closer = await view();
+  const drag = async (from: [number, number], to: [number, number]) => {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(...to, { steps: 6 });
+  };
+  const free = near.filter((p) => p.free);
+  expect(free.length).toBeGreaterThan(1);
+  const [a, b] = [free[0].at, free[free.length - 1].at];
+  await drag([a[0], a[1] + 60], b);
+  await expect(where.locator('.pl-zoom-box')).toBeVisible();
+  await page.mouse.up();
+  await atRest(page, MAP);
+  expect(await view()).not.toEqual(closer);
+  await expect(trail).toHaveText(['Earth', 'Jupiter']);
+  await out.click();
+  await atRest(page, MAP);
+  await page.keyboard.down('Shift');
+  await drag(a, [a[0] + 25, a[1] + 10]);
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await atRest(page, MAP);
+  expect(await view()).not.toEqual(closer);
+  await expect(trail).toHaveText(['Earth', 'Jupiter']);
+  await out.click();
+  await atRest(page, MAP);
+  expect(await view()).toEqual(closer);
+  await expect(trail).toHaveText(['Earth', 'Jupiter']);
+
+  // Zoomed, a click takes the one of them that is under it.
+  const way = (await earths()).filter((p) => p.free).pop()!;
+  await page.mouse.move(...way.at);
+  await expect(text).toContainText('Click to go to Earth');
+  const orbit = /[\d.]+ × [\d.]+ AU/.exec((await text.textContent())!)![0];
+  await page.mouse.click(...way.at);
+  await page.mouse.move(2, 2);
+  await expect(trail).toHaveText(['Earth', 'Jupiter', 'Earth']);
+  // What comes next was not all in view: now it is.
+  expect((await next()).filter((p) => !p.seen)).toEqual([]);
+  // And no more of the map than that takes.
+  expect((await mapView(page, MAP)).zoom[0]).toBeGreaterThan(2);
+  await page.screenshot({ path: `${SHOTS}/5f-explore-next.png` });
+  const taken = await page.evaluate(() => { const { rp, ra } = (window as any).sendit.planner.chainUi.explorer.tour.steps[1].orbit; return [rp, ra].map((v) => (v / 149597870700).toFixed(2)).join(' × '); });
+  expect(`${taken} AU`).toBe(orbit);
+
+  // When what comes next is in view, the map stays as it is. (Zoomed about the middle of what is there before and after a return.)
+  await reset.click();
+  await atRest(page, MAP);
+  // (All of it is in view: there is nowhere to move it to, and that is no zoom.)
+  const [{ at: whole }] = await measure(where, ['.pl-where-pic']);
+  await page.keyboard.down('Shift');
+  await drag(whole, [whole[0] + 25, whole[1] + 10]);
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(reset).toBeHidden();
+  await width(1310);
+  await trail.first().click();
+  await page.mouse.click(...(await next()).find((p) => p.key === 'body:venus')!.at);
+  await expect(trail).toHaveText(['Earth', 'Venus']);
+  const back = async () => (await next()).find((p) => p.key === 'return:1:1')!.at;
+  const before = await next();
+  await page.mouse.click(...(await back()));
+  await expect(trail).toHaveText(['Earth', 'Venus', '1:1 Venus']);
+  const both = [...before, ...(await next())].map((p) => p.at);
+  await pl.getByRole('button', { name: 'Step back' }).click();
+  await zoomAt(page, MAP, [0, 1].map((k) => Math.round((Math.min(...both.map((p) => p[k])) + Math.max(...both.map((p) => p[k]))) / 2)) as [number, number], 2);
+  const was = await view();
+  await expect(reset).toBeVisible();
+  await page.mouse.click(...(await back()));
+  await expect(trail).toHaveText(['Earth', 'Venus', '1:1 Venus']);
+  expect((await next()).every((p) => p.seen)).toBe(true);
+  expect(await view()).toEqual(was);
+  // Another planet to begin from, out of view: it comes into view.
+  await pl.locator('select[title="Body to explore from"]').selectOption('jupiter');
+  expect((await next()).filter((p) => !p.seen)).toEqual([]);
+
+  // The buttons for it are clear of the others at any width, small and enlarged.
+  await atRest(page, MAP);
+  await zoomAt(page, MAP, (await next())[0].at.map(Math.round) as [number, number], 4);
+  await expect(reset).toBeVisible();
+  for (const large of [false, true]) {
+    if (large) await pl.getByRole('button', { name: /^Enlarge/ }).click();
+    const wrong = await pl.evaluate((root) => {
+      const out: string[] = [];
+      const style = document.head.appendChild(document.createElement('style'));
+      for (const font of ['letter-spacing: 0', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) for (const w of [340, 400, 460, 720, 984, 1310, 1387]) {
+        style.textContent = `.planner .pl-where :not(svg, svg *) { ${font} !important; }`;
+        root.style.width = `${w}px`;
+        const shown = (q: string) => [...root.querySelectorAll<HTMLElement>(q)].filter((e) => e.getClientRects().length).map((e) => ({ name: e.className || e.textContent!, r: e.getBoundingClientRect() }));
+        const zoom = shown('.pl-where .pl-plot-zoom > *'), all = [...zoom, ...shown('.pl-where-head > *, .pl-explore-foot > *, .pl-view-tabs button')], plot = root.querySelector('.pl-where-plot')!.getBoundingClientRect();
+        if (zoom.length < 1) out.push(`${w} ${font}: no zoom buttons`);
+        zoom.forEach(({ name, r }, i) => {
+          if (r.left < plot.left || r.right > plot.right || r.top < plot.top || r.bottom > plot.bottom) out.push(`${w} ${font}: ${name} leaves the picture`);
+          for (const o of all.slice(i + 1)) if (Math.min(r.right, o.r.right) - Math.max(r.left, o.r.left) > 0.5 && Math.min(r.bottom, o.r.bottom) - Math.max(r.top, o.r.top) > 0.5) out.push(`${w} ${font}: ${name} is on ${o.name}`);
+        });
+      }
+      style.remove();
+      root.style.width = '1310px';
+      return out;
+    });
+    expect(wrong).toEqual([]);
+  }
   expect(errors).toEqual([]);
 });

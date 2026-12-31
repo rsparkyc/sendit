@@ -4,7 +4,7 @@
  * can leave on, returns (white dots) and other bodies (diamonds), and a click goes on from there. The steps stay on the graph as
  * numbered points; a click on one goes back to it. The math is planning/explore.ts: circles in one plane, as the graph is.
  *
- * It is a guest on the map of pass-map.ts, which it has while exploring. The chain is not touched until "Find dates" makes the
+ * It is a guest on the map of pass-map.ts, which it has while exploring, and which zooms and moves as ever: after a step the view stays if what comes next is in it. The chain is not touched until "Find dates" makes the
  * tour the chain, on dates that were found for it (chain-editor.ts).
  */
 import { button, el } from './dom';
@@ -40,7 +40,7 @@ export class Explorer implements MapGuest {
   readonly foot = el('div', { className: 'pl-explore-foot' }, this.trail, this.back, this.findBtn);
   readonly system: MapSystem;
   /** Set by the map: draw it anew. */
-  draw: () => void = () => {};
+  draw: (moved?: boolean) => void = () => {};
   /** Set by the map: the chain is this tour now, so show that. */
   leave: () => void = () => {};
   private readonly bodies: MapBody[];
@@ -112,7 +112,7 @@ export class Explorer implements MapGuest {
     this.stop();
     this.search = null;
     this.refresh();
-    this.draw();
+    this.draw(true);
   }
 
   private stop(): void {

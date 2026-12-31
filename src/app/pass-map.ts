@@ -6,6 +6,9 @@
  * which orbits the next pass of a planet can give. It takes the top-down map's place while it is wanted, so it is in view while a plot's dot is
  * dragged and costs nobody else any room; "Enlarge" makes it as large as the tab, and the rest is under it, a scroll away.
  *
+ * It zooms and moves as the porkchops do (porkchop-plot.ts), and zoomed in it has more lines and closer marks. The view stays as the
+ * dates change, small and enlarged; another system begins with the whole map.
+ *
  * Pointing anywhere says what the orbit there is and how fast it meets each planet. A click on a return or a planet of the
  * pass's line adds that stop to the chain. A click anywhere else chooses the orbit, and the row below offers the legs it can be:
  * "Plan this leg" puts that one in the chain and looks for dates that come closest to those v∞ (chain-editor.ts). At the
@@ -13,9 +16,11 @@
  */
 import { button, el, esc, note } from './dom';
 import { drawer, enlarger, roomy, writer } from './chain-views';
-import { badgesOver, distance, graph, graphSvg, isLarge, mapFrame, mapScale, meets, onLook, orbitSize, overlaySvg, passInfo, passScene, pointed, reachOf, speedsText, spotOf, type Graph, type MapBody, type MapFrame, type MapLayers, type MapPoint, type MapSystem, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
+import { PlotAxes } from './porkchop-plot';
+import { badgesOver, distance, graph, graphSvg, inFrame, isLarge, mapFrame, mapLimits, mapScale, meets, onLook, orbitSize, overlaySvg, passInfo, passScene, placeOf, pointed, reachOf, speedsText, spotOf, wholeView, ZOOMED, zoomOf, type Graph, type MapBody, type MapFrame, type MapLayers, type MapPoint, type MapSystem, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
 import { legChoices, type LegChoice } from './leg-choice';
 import { bodyColor, type Box } from './flyby-view';
+import type { PlotView } from './plot-zoom';
 import { orbitAt, orbitPeriod, type ChainResult, type LegAim, type Orbit, type Ratio } from './planning-layer';
 import type { SystemView } from './system-view';
 import { fromCenter } from './units';
@@ -49,6 +54,10 @@ export class OrbitMap {
   private readonly lines = el('div', { className: 'pl-where-svg' });
   private readonly svg = el('div', { className: 'pl-where-svg' });
   private readonly pic = el('div', { className: 'pl-where-pic', tabIndex: 0, role: 'slider' }, this.lines, this.svg);
+  /** The box being drawn. */
+  private readonly boxed = el('div', { className: 'pl-zoom-box', hidden: true });
+  /** What it is zoomed to, and the gestures for that. */
+  readonly axes: PlotAxes;
   private readonly text = el('div', { className: 'pl-where-text' });
   private readonly note = note('hint', '', 'pl-map-note', { role: 'status' });
   private readonly big = enlarger((on) => this.host.enlarge(on));
@@ -65,20 +74,46 @@ export class OrbitMap {
   private at: Spot | null = null;
   private expired = false;
   private size = { w: 0, h: 0 };
+  /** The axes it is drawn for. */
+  private zoomedTo: PlotView | null = null;
   /** Where the pointer was last. */
   private was: [number, number] | null = null;
+  /** The mouse pointed last, not the keys: what is under it is pointed at while the map zooms. */
+  private mouse = false;
+  /** The press that was let go last had drawn a box or moved the map: the click that comes of it is none. */
+  private dragged = false;
 
   constructor(private readonly host: OrbitMapHost, { head = [], foot = [] }: { head?: readonly HTMLElement[]; foot?: readonly HTMLElement[] } = {}) {
     // (The button is over the picture, not in a corner of it: a small map has no room there beside nine planets' names.)
-    this.root = el('div', { className: 'pl-where' }, el('div', { className: 'pl-where-head' }, ...head, this.big.btn), this.pic, el('div', { className: 'pl-where-said' }, this.text, this.note), ...foot);
+    const plot = el('div', { className: 'pl-where-plot' });
+    this.axes = new PlotAxes(plot, this.pic, {
+      area: () => {
+        const { l, t, r, b } = this.frame();
+        return { x: l, y: t, w: r - l, h: b - t };
+      },
+      limits: () => mapLimits(this.v!.look),
+      draw: () => this.redraw(),
+    });
+    plot.append(this.pic, this.boxed, this.axes.buttons, this.axes.hintBox);
+    this.root = el('div', { className: 'pl-where' }, el('div', { className: 'pl-where-head' }, ...head, this.big.btn), plot, el('div', { className: 'pl-where-said' }, this.text, this.note), ...foot);
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
       this.draw();
     }).observe(this.pic);
-    this.pic.addEventListener('pointermove', (e) => this.point(this.spotAt(e)));
-    this.pic.addEventListener('pointerleave', () => this.point(null));
+    this.pic.addEventListener('pointerdown', () => { this.dragged = false; });
+    this.pic.addEventListener('pointermove', (e) => {
+      const { busy } = this.axes;
+      this.dragged ||= busy;
+      this.mouse = !busy;
+      this.point(busy ? null : this.spotAt(e));
+    });
+    this.pic.addEventListener('pointerleave', () => {
+      this.mouse = false;
+      this.point(null);
+    });
     this.pic.addEventListener('blur', () => this.point(null));
     this.pic.addEventListener('click', (e) => {
+      if (this.dragged || e.shiftKey || e.metaKey || e.ctrlKey) return;
       this.point(this.spotAt(e));
       this.take(false);
     });
@@ -88,9 +123,12 @@ export class OrbitMap {
   /** What system it is of. (Its texts' room comes with it: the picture would change its size once it has been drawn.) */
   show(v: MapSystem): void {
     if (this.v?.look === v.look && this.v.bodies === v.bodies) return;
+    // (The same system as exploring has it, its bodies on circles: it stays zoomed to where it is.)
+    const other = this.v?.look !== v.look;
     this.v = v;
     this.layers = this.graph = this.at = null;
     this.drawn.of = this.plain.of = '';
+    if (other) this.axes.setHome(wholeView(v.look));
     this.pic.ariaLabel = this.host.name(v);
     this.room = this.host.room(v);
     this.say(['']);
@@ -103,6 +141,13 @@ export class OrbitMap {
     this.expired = false;
     this.at = this.kept(l);
     this.draw();
+  }
+
+  /** Have in view what can be done next, and the point it is about; when it is, the view stays. */
+  bring(): void {
+    const { v, layers: l } = this;
+    if (!v || !l) return;
+    this.axes.fit(l.points.filter((p) => onLook(p.orbit, v.look) && (p.under || (p.takes && p.shape !== 'badge'))).map((p) => placeOf(p.orbit)));
   }
 
   private kept({ points, main }: MapLayers): Spot | null {
@@ -144,16 +189,29 @@ export class OrbitMap {
   }
 
   private frame(): MapFrame {
-    return mapFrame(this.size.w, this.size.h, this.v!.look);
+    return mapFrame(this.size.w, this.size.h, this.v!.look, this.axes.view ?? undefined);
   }
 
-  /** The bodies' lines and where they cross, for the map's size. */
+  /** The bodies' lines and where they cross, for the map's size and what it is zoomed to. */
   private graphNow(): Graph {
     const { v } = this;
     const f = this.frame();
-    const of = String(isLarge(f));
+    // (Of the whole map they are the same at any size.)
+    const of = zoomOf(f) >= ZOOMED ? [f.w, f.h, ...f.view.x, ...f.view.y].join() : String(isLarge(f));
     if (this.graph?.of !== of) this.graph = { of, g: graph(v!.bodies, v!.mu, f) };
     return this.graph.g;
+  }
+
+  /** The axes moved, or a box is being drawn. */
+  private redraw(): void {
+    if (!this.v) return;
+    const { box } = this.axes;
+    this.boxed.hidden = !box;
+    if (box) Object.assign(this.boxed.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
+    // (The pointer has not moved, but the map under it has.)
+    if (this.axes.view === this.zoomedTo) return;
+    if (this.mouse && this.was && !this.axes.busy) this.point(this.under(this.was));
+    this.draw();
   }
 
   private draw(): void {
@@ -161,7 +219,9 @@ export class OrbitMap {
     const { w, h } = this.size;
     if (!v || !l || w < 80 || h < 60) return;
     const f = this.frame();
-    const of = [w, h, ...[...l.strong].sort()].join();
+    this.zoomedTo = this.axes.view;
+    for (const [k, px] of Object.entries({ l: f.l, t: f.t, r: w - f.r, b: h - f.b })) this.axes.root.style.setProperty(`--pad-${k}`, `${px}px`);
+    const of = [w, h, ...f.view.x, ...f.view.y, ...[...l.strong].sort()].join();
     if (this.plain.of !== of) this.plain = { of, ...graphSvg(this.graphNow(), f, l.strong, this.id) };
     // The numbers on the bodies' lines make way for the circled ones.
     const keep = badgesOver(l.points, f, this.plain.taken);
@@ -192,8 +252,14 @@ export class OrbitMap {
     if (!this.v || !this.layers || this.closed) return null;
     // A click comes in whole pixels, a move does not: a click is where the pointer was, so that it takes what was said there.
     if (e.type !== 'click' || !this.was || Math.hypot(e.clientX - this.was[0], e.clientY - this.was[1]) > 1.5) this.was = [e.clientX, e.clientY];
+    return this.under(this.was);
+  }
+
+  /** What is at a place of the page. */
+  private under([px, py]: [number, number]): Spot | null {
+    if (!this.v || !this.layers || this.closed) return null;
     const b = this.pic.getBoundingClientRect();
-    return pointed(this.layers, this.graphNow(), this.frame(), this.was[0] - b.left, this.was[1] - b.top);
+    return pointed(this.layers, this.graphNow(), this.frame(), px - b.left, py - b.top);
   }
 
   point(at: Spot | null): void {
@@ -225,8 +291,18 @@ export class OrbitMap {
     if (!way && !page && e.key !== 'Enter') return;
     e.preventDefault();
     e.stopPropagation();
-    if (page) return this.nextCross(page);
-    if (!way) return this.take(true);
+    this.mouse = false;
+    if (!way && !page) return this.take(true);
+    if (page) this.nextCross(page);
+    else this.step(e, way!);
+    // Where the keys go is in view.
+    if (this.at) this.axes.reveal(placeOf(this.at.orbit));
+  }
+
+  /** An arrow key. */
+  private step(e: KeyboardEvent, way: number): void {
+    const { layers, at } = this;
+    const l = layers!;
     /** On the line: there already, or it is where the keys begin. */
     const line = at && at.pump === undefined ? null : l.main;
     if (e.shiftKey) return this.nextPoint(way, line ?? null);
@@ -277,7 +353,11 @@ export class OrbitMap {
   /** To the next place where two bodies' lines cross, of those whose lines are clear, the first the one it is about. */
   private nextCross(way: number): void {
     const { strong, home = '', crosses } = this.layers!;
-    const all = crosses === false ? [] : this.graphNow().crosses.filter((c) => c.ids.every((id) => strong.has(id)));
+    // (Zoomed in, those in view; when there are none, all.)
+    const clear = crosses === false ? [] : this.graphNow().crosses.filter((c) => c.ids.every((id) => strong.has(id)));
+    const f = this.frame();
+    const seen = clear.filter((c) => inFrame(c.orbit, f));
+    const all = seen.length ? seen : clear;
     all.sort((a, b) => Number(b.ids.includes(home)) - Number(a.ids.includes(home)));
     if (!all.length) return;
     const i = all.findIndex((c) => same(this.at, { orbit: c.orbit }));
@@ -301,8 +381,8 @@ export interface MapGuest {
   layers(): MapLayers;
   read(at: Spot | null): string[];
   take(at: Spot, key: boolean): boolean;
-  /** Set by the map: something on it changed; and: the player has the chain again. */
-  draw: () => void;
+  /** Set by the map: something on it changed (`moved`: where the player is, so what comes next is to be in view); and: the player has the chain again. */
+  draw: (moved?: boolean) => void;
   leave: () => void;
 }
 
@@ -408,8 +488,10 @@ export class PassMap {
       head: [(this.heads = el('label', {}, 'Leaving ', this.stopSel)), explore.head, this.exploreBtn],
       foot: [(this.feet = el('div', { className: 'pl-where-leg' }, this.legSel, this.planBtn)), explore.foot],
     });
-    explore.draw = () => {
-      if (this.exploring) this.map.update(explore.system, explore.layers());
+    explore.draw = (moved = false) => {
+      if (!this.exploring) return;
+      this.map.update(explore.system, explore.layers());
+      if (moved) this.map.bring();
     };
     explore.leave = () => this.explore(false);
     this.exploreBtn.hidden = !explore.able;
@@ -434,13 +516,15 @@ export class PassMap {
     if (on) {
       explore.open(this.chain?.ids[0] ?? '');
       this.map.wait('');
-      explore.draw();
+      explore.draw(true);
       return;
     }
     explore.close();
     this.map.wait(this.why);
-    if (this.shown) this.draw();
-    else this.map.show(view);
+    if (this.shown) {
+      this.draw();
+      this.map.bring();
+    } else this.map.show(view);
     if (this.old) this.map.expire();
     this.offer();
   }
@@ -452,6 +536,11 @@ export class PassMap {
     head.hidden = foot.hidden = !on;
     this.exploreBtn.setAttribute('aria-pressed', String(on));
     this.exploreBtn.title = on ? 'Stop exploring: the chain is as it was' : 'Explore: click from one to the next with no destination and no dates; the chain stays as it is';
+  }
+
+  /** What the wheel zooms. */
+  get axes(): PlotAxes {
+    return this.map.axes;
   }
 
   /** Look at the pass at a stop (0-based). */

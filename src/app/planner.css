@@ -225,11 +225,12 @@
 /* A map of orbits (pass-map.ts), where the next pass can go or a tour of moons: a picture, and under it room for its longest texts. The Tisserand Graph is in the map's place, taller and just as wide, so that the results beside it stay as they are. */
 .pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
 .pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(147px, min(66cqh + 27px, 100% - 170px), 507px); }
-/* Enlarged, it has all there is above the footer but for the first stop, which says that there is more: the map scrolls away with the rest, and the results are there too (chain-editor.ts arrange). */
-.pl-chain-main:has(> .pl-strip.big) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
-.pl-chain-main > .pl-strip.where.big { flex: none; min-height: calc(100% - 44px); }
-.pl-chain-main > .pl-strip.big ~ .pl-scroll { flex: none; overflow: visible; }
-.pl-strip.big > .pl-views > .pl-where { flex: 1 0 auto; overflow: visible; }
+/* Enlarged, it has all there is above the footer but for the start of what follows, which says that there is more: the map scrolls away with the rest, and what was found is there too (map-room.ts). */
+:is(.pl-chain-main, .pl-tour-column):has(> .pl-strip.big) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+:is(.pl-chain-main, .pl-tour-column) > .pl-strip.where.big { flex: none; min-height: calc(100% - 44px); }
+:is(.pl-chain-main, .pl-tour-column) > .pl-strip.big ~ .pl-scroll { flex: none; overflow: visible; }
+.pl-strip.big > .pl-views > .pl-where { flex: 1 0 auto; }
+.pl-strip.big .pl-where { overflow: visible; }
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
 .beside .pl-views { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
 /* A name of two words stays on one line, small and enlarged. */
@@ -241,8 +242,12 @@
 .pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
 :is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 :is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }
-.pl-where-pic { position: relative; flex: 1 1 0; min-height: 130px; outline-offset: -2px; }
+.pl-where-plot { position: relative; flex: 1 1 0; min-height: 130px; display: flex; }
+.pl-where-pic { position: relative; flex: 1 1 0; outline-offset: -2px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pl-zoom-box { position: absolute; box-sizing: border-box; border: 1.5px solid #fff; outline: 1px solid #0b0f18; background: rgb(255 255 255 / 0.14); pointer-events: none; }
 .pl-where-pic.can { cursor: pointer; }
+.plot-pan .pl-where-pic { cursor: grab; }
+.pl-where-plot.grabbing .pl-where-pic { cursor: grabbing; }
 /* (The pointer is on the picture, never on a dot of it: a dot is replaced as the map is drawn again, and WebKit then never says that the pointer left.) */
 .pl-where-svg { position: absolute; inset: 0; pointer-events: none; }
 .pl-where-svg > svg { display: block; }
@@ -283,7 +288,7 @@
 .pl-route-row[aria-pressed="true"] > :is(.pl-route-dv:not([data-is="found"]), .pl-route-more) { color: var(--on-text-2); }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
 .pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
-.waiting > :is(.pl-map-pic, .pl-where-pic, .pl-pass-pic, .ui-fold, .pl-result-body), .waiting .pl-where-text { opacity: 0.35; transition-delay: 0.1s; }
+.waiting > :is(.pl-map-pic, .pl-pass-pic, .ui-fold, .pl-result-body), .waiting :is(.pl-where-pic, .pl-where-text) { opacity: 0.35; transition-delay: 0.1s; }
 .pl-card-title { font-weight: 600; }
 .pl-verdict { font-weight: 600; }
 /* A flyby's numbers: a longer number must not leave its label less room, which could then take another line. */
@@ -387,12 +392,6 @@
 .pl-moons.beside .pl-strip.where { flex-basis: clamp(200px, min(62cqh, 100% - 150px), 620px); }
 .pl-moons.beside .pl-where { contain: strict; flex: 1 1 0; width: auto; border-right: 0; }
 .pl-moons.beside .pl-tour-found { flex: 0 0 clamp(396px, 44cqw, 560px); align-content: start; padding: var(--sp-2) var(--sp-3); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; border-left: 1px solid var(--edge); }
-/* Enlarged, it has all there is above the footer. What is beside it keeps its width and stays where it is scrolled to. */
-.pl-moons .pl-strip.where.big { flex: 1 0 100%; border-bottom: 0; }
-.pl-moons .pl-strip.big ~ .pl-scroll { visibility: hidden; }
-.pl-strip.big ~ .pl-tour-close { display: none; }
-.pl-moons.beside .pl-chain-main { position: relative; }
-.pl-tour-column:has(> .pl-strip.big) + .pl-tour-found { position: absolute; inset: 0 0 0 auto; width: clamp(396px, 44cqw, 560px); visibility: hidden; }
 .pl-tour-result, .pl-tour-numbers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; line-height: 1.4; }
 .pl-tour-sums td { font-variant-numeric: tabular-nums; }
 .pl-tour-sums :is(th, td):not(:first-child) { text-align: right; padding-right: 0; padding-left: var(--sp-2); white-space: nowrap; }
@@ -424,7 +423,7 @@ button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
 .pl-course .pl-scroll > * { max-width: 40rem; }
 @container (min-width: 440px) { .pl-waiting td:not(:first-child) { white-space: nowrap; } }
 
-/* The pass looked at or being picked, under the map: always in view, whatever is scrolled. */
+/* The pass looked at or being picked, under the map: always in view, whatever is scrolled (but with the map enlarged, which scrolls too). */
 .pl-tour-close { flex: none; display: flex; gap: var(--sp-2); height: 100px; padding: 6px; border-bottom: 1px solid var(--edge); background: #0b0f18; font-size: var(--fs-small); line-height: 1.35; font-variant-numeric: tabular-nums; }
 .pl-tour-close[hidden], .pl-tour-close > [hidden] { display: none; }
 .pl-tour-close > .pl-pass-pic { flex: none; height: 100%; }
@@ -434,6 +433,7 @@ button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
 .pl-tour-picker[hidden], .pl-next[hidden] { display: none; }
 .pl-tour-said { display: grid; gap: 4px; line-height: 1.4; }
 .pl-next { max-height: 236px; overflow-y: auto; border: 1px solid var(--edge); border-radius: var(--radius); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.pl-strip.big ~ .pl-scroll .pl-next { max-height: none; overflow: visible; }
 .pl-next-row { width: 100%; display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 77px 67px 53px 41px 65px; gap: 0 2px; align-items: baseline; padding: 3px 6px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; }
 .pl-next-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-next-row > :nth-child(n + 4) { text-align: right; }

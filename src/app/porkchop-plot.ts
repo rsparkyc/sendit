@@ -1,10 +1,12 @@
 /**
  * A porkchop plot: the canvas with its axes and picture, the dot on it, what a click would do where the pointer is,
- * and every gesture. The planner's Transfer tab has one, the Flyby chain tab one per leg, and they all work alike:
+ * and the drag of the dot. The planner's Transfer tab has one, the Flyby chain tab one per leg, and they all work alike:
  *  - click: put the dot there; drag the dot, or use the arrow keys on it: move it;
  *  - drag anywhere else: zoom to a box (Escape gives it up, as it does any drag);
  *  - wheel with ⌘ (Ctrl elsewhere) or a pinch: zoom about the pointer. Alone it scrolls the window (planner-ui.ts onWheel);
- *  - drag with ⌘ (Ctrl), Shift or the middle button: move along.
+ *  - drag with ⌘ (Ctrl), Shift or the middle button: move along;
+ *  - "Zoom out" takes back a step, "Reset zoom" all of them. They are there only while there is something to take back.
+ * All but the first are `PlotAxes`, which the map of orbits (pass-map.ts) has too.
  *
  * What the axes mean, what is drawn and what the dot can be on is the host's (PlotHost). The axes shown (`view`, on
  * their way to `goal`) and the picture are separate: a zoom moves the axes at once, over the picture there is, and the
@@ -13,7 +15,7 @@
  */
 import { el, setText } from './dom';
 import { button } from './planner-widgets';
-import { boxView, glide, inView, labelSpot, panSpan, revealView, sameView, wheelFactor, ZoomHistory, zoomSpan, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
+import { boxView, glide, inView, labelSpot, panSpan, fitView, revealView, sameView, wheelFactor, ZoomHistory, zoomSpan, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
 import { dateTicks, dayStep, ticksThatFit, viridis, type PlotLine, type PlotPicture } from './porkchop-view';
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
@@ -87,25 +89,9 @@ const GREEN = '#7dffb0';
 const FONT = '11px system-ui, sans-serif';
 /** A press this close to the dot takes hold of it, px. */
 const GRAB = 11;
-/** The pointer has to move this far for a press to become a drag, px. */
-const DRAG = 5;
 /** A press on the dot moves it only past this, px: a click leaves it, also where no cell of the plot is at its place. */
 const LIFT = 2;
-const HINT_MS = 1100;
 const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
-
-interface Gesture {
-  kind: 'press' | 'box' | 'pan' | 'dot';
-  id: number;
-  /** Where it began and where the pointer is, px on the canvas. */
-  from: PlotPoint;
-  to: PlotPoint;
-  /** The axes and the dot when it began. */
-  view: PlotView;
-  dot: PlotPoint | null;
-  /** It has changed something. */
-  live: boolean;
-}
 
 let hatchTile: HTMLCanvasElement | null = null;
 /** Diagonal hatching over a dark veil. */
@@ -138,6 +124,42 @@ function sized(cv: HTMLCanvasElement, w: number, h: number, dpr: number): Canvas
   return c;
 }
 
+/** The pointer has to move this far for a press to become a drag, px. */
+const DRAG = 5;
+const HINT_MS = 1100;
+
+/** A rectangle, px from the top left of what the pointer is on. */
+export interface PlotRect { x: number; y: number; w: number; h: number }
+
+export interface Gesture {
+  kind: 'press' | 'box' | 'pan' | 'held';
+  id: number;
+  /** Where it began and where the pointer is, px. */
+  from: PlotPoint;
+  to: PlotPoint;
+  /** The axes when it began. */
+  view: PlotView;
+  /** It has changed something. */
+  live: boolean;
+}
+
+export interface AxesHost {
+  /** Where the plotting area is. */
+  area(): PlotRect;
+  /** How far the axes may go. */
+  limits(): PlotLimits;
+  /** A press here takes hold of something of the plot's own, which then gets the drag. */
+  grabs?(p: PlotPoint): boolean;
+  /** It was dragged on, and let go (`canceled`: given up). */
+  dragged?(g: Gesture): void;
+  dropped?(g: Gesture, canceled: boolean): void;
+  /** A press that did not become a drag was let go here. */
+  click?(p: PlotPoint): void;
+  /** `goal` or the steps back changed; `rest`: the axes have come to rest. */
+  moved?(rest: boolean): void;
+  draw(): void;
+}
+
 let watchingKey = false;
 /** Have the plots' pointer say that a drag would move them while the key for it is held. */
 function watchKey(): void {
@@ -150,75 +172,42 @@ function watchKey(): void {
   window.addEventListener('blur', () => set(false));
 }
 
-export class PorkchopPlot {
-  readonly root: HTMLElement;
-  readonly canvas: HTMLCanvasElement;
-  /** Takes the keyboard focus for the dot the canvas draws. */
-  private readonly knob: HTMLElement;
-  private readonly tip = el('div', { className: 'pl-tip', hidden: true });
-  private readonly noteBox = el('div', { className: 'pl-loading', role: 'status' });
-  private readonly hintBox = el('div', { className: 'pl-hint', textContent: `${PLOT_KEY} + scroll to zoom` });
-  private readonly outBtn = button('Zoom out', () => this.back(false), 'small');
-  private readonly resetBtn = button('Reset zoom', () => this.back(true), 'small');
-  private readonly pad: { l: number; r: number; t: number; b: number };
-  private readonly history = new ZoomHistory();
+/** The axes of a plot and every gesture that changes them. What they mean, what a click does and what else can be taken hold of is the plot's own. */
+export class PlotAxes {
   /** The axes now, on their way to `goal`; null before there are any. */
   view: PlotView | null = null;
   goal: PlotView | null = null;
   /** The axes stay as they are for now (a new plot is being computed). */
   frozen = false;
-  private state: PlotState = { picture: null, dot: null, mark: null };
+  /** Where the mouse is over the plot. */
+  pointer: PlotPoint | null = null;
+  gesture: Gesture | null = null;
+  /** For the plot to put over its picture: the buttons, and how to zoom, said for a moment. */
+  readonly buttons: HTMLElement;
+  readonly hintBox = el('div', { className: 'pl-hint', textContent: `${PLOT_KEY} + scroll to zoom` });
+  private readonly outBtn = button('Zoom out', () => this.back(false), 'small');
+  private readonly resetBtn = button('Reset zoom', () => this.back(true), 'small');
+  private readonly history = new ZoomHistory();
   private frame = 0;
   private frameAt = 0;
   private hintTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Where the mouse is over the plot, px on the canvas. */
-  private pointer: PlotPoint | null = null;
-  private gesture: Gesture | null = null;
-  /** Where a click would put the dot. */
-  private landing: Landing | null = null;
-  /** The landing the label was written for; null: write it again. */
-  private told: Landing | null = null;
-  /** Axes, picture and labels, painted again only when they or the size change. */
-  private readonly base = el('canvas');
-  private baseKey: unknown[] = [];
-  private readonly heat = el('canvas');
-  private readonly mask = el('canvas');
-  private readonly veil = el('canvas');
-  private painted: PlotPicture | null = null;
 
-  constructor(private readonly host: PlotHost) {
-    this.pad = { l: host.y.kind === 'date' ? 82 : 60, r: 10, t: 8, b: 36 };
-    this.canvas = el('canvas', { className: 'pl-canvas', title: '', ariaLabel: host.label });
-    this.canvas.setAttribute('role', 'img');
-    this.knob = el('div', { className: 'pl-dot', tabIndex: 0, role: 'slider', ariaLabel: host.dotLabel, hidden: true });
-    this.root = el('div', { className: `pl-plot${host.square ? ' square' : ''}`, dataset: { plot: host.name } },
-      this.canvas, this.knob, this.noteBox, el('div', { className: 'pl-plot-zoom' }, this.outBtn, this.resetBtn), this.hintBox, this.tip);
-    const { l, r, t, b } = this.pad;
-    if (host.square) this.root.style.padding = `${t}px ${r}px ${b}px ${l}px`;
-    for (const [k, v] of Object.entries(this.pad)) this.root.style.setProperty(`--pad-${k}`, `${v}px`);
+  /** `root`: the plot, over which the wheel zooms; `on`: what takes the pointer. */
+  constructor(readonly root: HTMLElement, private readonly on: HTMLElement, private readonly host: AxesHost) {
+    this.buttons = el('div', { className: 'pl-plot-zoom' }, this.outBtn, this.resetBtn);
     this.syncButtons();
     watchKey();
-    new ResizeObserver(() => this.draw()).observe(this.root);
-    this.knob.addEventListener('keydown', (e) => {
-      const a = ARROWS[e.key];
-      if (!a || e.ctrlKey || e.metaKey || e.altKey) return;
-      e.preventDefault();
-      if (!this.gesture) host.key(a[0], a[1], e.shiftKey, e.repeat);
-    });
-    const cv = this.canvas;
-    cv.addEventListener('pointerdown', (e) => this.down(e));
-    // (A pressed wheel would start the browser's own scrolling, and a press on the dot would take its focus away again.)
-    cv.addEventListener('mousedown', (e) => { if (e.button === 1 || this.gesture?.kind === 'dot') e.preventDefault(); });
-    cv.addEventListener('pointermove', (e) => this.move(e));
-    cv.addEventListener('pointerup', (e) => { if (e.pointerId === this.gesture?.id) this.release(e); });
-    cv.addEventListener('pointercancel', (e) => {
+    on.addEventListener('pointerdown', (e) => this.down(e));
+    // (A pressed wheel would start the browser's own scrolling, and a press on what is taken hold of would take its focus away again.)
+    on.addEventListener('mousedown', (e) => { if (e.button === 1 || this.gesture?.kind === 'held') e.preventDefault(); });
+    on.addEventListener('pointermove', (e) => this.move(e));
+    on.addEventListener('pointerup', (e) => { if (e.pointerId === this.gesture?.id) this.release(e); });
+    on.addEventListener('pointercancel', (e) => {
       if (e.pointerId === this.gesture?.id) this.cancel();
       this.point(null);
     });
-    cv.addEventListener('pointerleave', () => { if (!this.gesture) this.point(null); });
+    on.addEventListener('pointerleave', () => { if (!this.gesture) this.point(null); });
   }
-
-  // -- For the host -----------------------------------------------------------------
 
   /** Zoomed or moved from its own axes. */
   get zoomed(): boolean {
@@ -234,6 +223,11 @@ export class PorkchopPlot {
     return this.view !== this.goal;
   }
 
+  /** A box is being drawn, or the axes are being moved: nothing is pointed at. */
+  get busy(): boolean {
+    return this.gesture?.kind === 'box' || this.gesture?.kind === 'pan';
+  }
+
   /** The plot's own axes are these, and it shows them (null: none yet). */
   setHome(v: PlotView | null): void {
     this.history.clear();
@@ -245,13 +239,6 @@ export class PorkchopPlot {
     this.schedule();
   }
 
-  /** What to draw from now on; drawn at once. */
-  update(s: Partial<PlotState>): void {
-    Object.assign(this.state, s);
-    this.told = null;
-    this.draw();
-  }
-
   /** Move the axes, if they have to, so that a place is well inside them. It is no step of its own to go back. */
   reveal(p: PlotPoint, direct = false): void {
     if (!this.goal || this.frozen) return;
@@ -259,9 +246,15 @@ export class PorkchopPlot {
     if (to !== this.goal) this.show(to, direct);
   }
 
-  /** Quiet progress over the plot, which stays as it is meanwhile ('' for none). */
-  note(text: string): void {
-    setText(this.noteBox, text);
+  /** Move the axes, or show more, if they have to, so that all these places are inside them. Nor is this a step to go back. */
+  fit(points: readonly PlotPoint[]): void {
+    if (!this.goal || this.frozen) return;
+    const to = fitView(this.goal, points, this.host.limits());
+    if (to === this.goal) return;
+    const { home } = this.history;
+    // (All there is: it is not zoomed any more.)
+    if (home && sameView(to, home)) this.back(true);
+    else this.show(to);
   }
 
   /** The wheel scrolled on over the plot: say for a moment how to zoom it. */
@@ -276,12 +269,12 @@ export class PorkchopPlot {
     const g = this.gesture;
     if (!g) return false;
     this.stop();
-    if (g.kind === 'dot' && g.live) this.host.end(true);
+    if (g.kind === 'held') this.host.dropped?.(g, true);
     if (g.kind === 'pan' && g.live) {
       this.history.forget();
       this.show(g.view, true);
     }
-    this.draw();
+    this.host.draw();
     return true;
   }
 
@@ -289,11 +282,11 @@ export class PorkchopPlot {
   wheel(e: WheelEvent): void {
     const k = wheelFactor(e);
     if (!this.view || !this.goal || this.frozen || this.gesture || k === 1) return;
-    this.pointer = this.at(e);
+    this.pointer = this.place(e);
     // What is under the pointer on screen stays there (from the axes' ends, when it is beside the plot).
-    const g = this.geom();
-    const u = Math.max(0, Math.min(1, (this.pointer.x - this.pad.l) / g.w));
-    const v = Math.max(0, Math.min(1, (this.pad.t + g.h - this.pointer.y) / g.h));
+    const g = this.host.area();
+    const u = Math.max(0, Math.min(1, (this.pointer.x - g.x) / g.w));
+    const v = Math.max(0, Math.min(1, (g.y + g.h - this.pointer.y) / g.h));
     const L = this.host.limits();
     const [a, b] = [this.view, this.goal];
     const to = {
@@ -305,12 +298,39 @@ export class PorkchopPlot {
     this.show(to);
   }
 
-  // -- Gestures -----------------------------------------------------------------------
+  /** The box being drawn, within the plotting area; null: none is. */
+  get box(): PlotRect | null {
+    const g = this.gesture;
+    if (g?.kind !== 'box') return null;
+    return this.boxOf(g);
+  }
 
-  private at(e: MouseEvent): PlotPoint {
-    const r = this.canvas.getBoundingClientRect();
+  /** Where an event is, px from the top left of what takes the pointer. */
+  place(e: MouseEvent): PlotPoint {
+    const r = this.on.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
+
+  /** Draw on the next frame. */
+  schedule(): void {
+    this.frame ||= requestAnimationFrame((now) => {
+      this.frame = 0;
+      const [a, b] = [this.view, this.goal];
+      const gliding = a !== b && !!a && !!b;
+      if (gliding) {
+        // (At least half a frame, so that the first one after a turn of the wheel already moves.)
+        const dt = Math.max(8, Math.min(50, now - this.frameAt));
+        this.frameAt = now;
+        const x = glide(a.x, b.x, dt), y = glide(a.y, b.y, dt);
+        this.view = x === b.x && y === b.y ? b : { x, y };
+      }
+      this.host.draw();
+      if (this.gliding) this.schedule();
+      else if (gliding) this.host.moved?.(true);
+    });
+  }
+
+  // -- Gestures -----------------------------------------------------------------------
 
   private down(e: PointerEvent): void {
     if (this.gesture || !this.view) return;
@@ -318,19 +338,17 @@ export class PorkchopPlot {
     const pan = e.button === 1 || (main && (e.shiftKey || (MAC ? e.metaKey : e.ctrlKey)));
     // (Ctrl and a click is the context menu on a Mac.)
     if ((!main && !pan) || (pan && this.frozen) || (MAC && main && !pan && e.ctrlKey)) return;
-    const p = this.at(e);
-    const onDot = !pan && this.onDot(p);
-    this.gesture = { kind: pan ? 'pan' : onDot ? 'dot' : 'press', id: e.pointerId, from: p, to: p, view: this.view, dot: onDot ? this.state.dot : null, live: false };
-    this.canvas.setPointerCapture(e.pointerId);
-    this.root.classList.toggle('grabbing', pan || onDot);
+    const p = this.place(e);
+    const held = !pan && !!this.host.grabs?.(p);
+    this.gesture = { kind: pan ? 'pan' : held ? 'held' : 'press', id: e.pointerId, from: p, to: p, view: this.view, live: false };
+    this.on.setPointerCapture(e.pointerId);
+    this.root.classList.toggle('grabbing', pan || held);
     if (e.pointerType !== 'touch') this.pointer = p;
-    // The arrow keys carry on from where the pointer leaves the dot.
-    if (onDot) this.knob.focus({ preventScroll: true });
-    this.draw();
+    this.host.draw();
   }
 
   private move(e: PointerEvent): void {
-    const p = this.at(e);
+    const p = this.place(e);
     const g = this.gesture;
     if (!g) {
       if (e.pointerType !== 'touch') this.point(p);
@@ -341,12 +359,12 @@ export class PorkchopPlot {
     g.to = p;
     if (g.kind === 'press' && Math.hypot(p.x - g.from.x, p.y - g.from.y) > DRAG) g.kind = 'box';
     if (g.kind === 'pan') this.pan(g);
-    else if (g.kind === 'dot') this.dragDot(g);
+    else if (g.kind === 'held') this.host.dragged?.(g);
     this.schedule();
   }
 
   private pan(g: Gesture): void {
-    const { w, h } = this.geom();
+    const { w, h } = this.host.area();
     const L = this.host.limits();
     const { x, y } = g.view;
     const to = { x: panSpan(x, ((g.from.x - g.to.x) / w) * (x[1] - x[0]), L.x), y: panSpan(y, ((g.to.y - g.from.y) / h) * (y[1] - y[0]), L.y) };
@@ -356,60 +374,38 @@ export class PorkchopPlot {
     this.show(to, true);
   }
 
-  private dragDot(g: Gesture): void {
-    if (!g.live && Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y) <= LIFT) return;
-    // From where the dot was taken, not from the pointer: a straight drag leaves the other axis exactly as it was.
-    const { vx, vy } = this.geom();
-    const { x, y } = this.view!;
-    const from = g.dot!;
-    const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.max(lo, Math.min(hi, v));
-    const p = this.host.snap({ x: clamp(from.x + vx(g.to.x) - vx(g.from.x), x), y: clamp(from.y + vy(g.to.y) - vy(g.from.y), y) }, from);
-    const dot = this.state.dot;
-    if (!p?.ok || (dot && p.x === dot.x && p.y === dot.y)) return;
-    if (!g.live) this.host.begin();
-    g.live = true;
-    this.host.place(p);
-  }
-
   private release(e: PointerEvent): void {
     const g = this.gesture!;
-    g.to = this.at(e);
-    if (g.kind === 'dot') this.dragDot(g);
+    g.to = this.place(e);
+    if (g.kind === 'held') this.host.dragged?.(g);
     this.stop();
-    if (g.kind === 'dot' && g.live) this.host.end(false);
+    if (g.kind === 'held') this.host.dropped?.(g, false);
     if (g.kind === 'box') this.zoomBox(g);
-    if (g.kind === 'press') {
-      const p = this.landAt(g.to);
-      if (p?.ok) {
-        this.host.begin();
-        this.host.place(p);
-        this.host.end(false);
-        this.knob.focus({ preventScroll: true });
-      }
-    }
-    this.draw();
+    if (g.kind === 'press') this.host.click?.(g.to);
+    this.host.draw();
   }
 
   private stop(): void {
     const g = this.gesture;
     this.gesture = null;
     this.root.classList.remove('grabbing');
-    if (g && this.canvas.hasPointerCapture(g.id)) this.canvas.releasePointerCapture(g.id);
+    if (g && this.on.hasPointerCapture(g.id)) this.on.releasePointerCapture(g.id);
   }
 
-  /** The box being drawn, px, within the plotting area. */
-  private box(g: Gesture): { x: number; y: number; w: number; h: number } {
-    const { w, h } = this.geom();
-    const { l, t } = this.pad;
+  private boxOf(g: Gesture): PlotRect {
+    const { x: l, y: t, w, h } = this.host.area();
     const X = [g.from.x, g.to.x].map((v) => Math.max(l, Math.min(l + w, v))).sort((a, b) => a - b);
     const Y = [g.from.y, g.to.y].map((v) => Math.max(t, Math.min(t + h, v))).sort((a, b) => a - b);
     return { x: X[0], y: Y[0], w: X[1] - X[0], h: Y[1] - Y[0] };
   }
 
   private zoomBox(g: Gesture): void {
-    const b = this.box(g);
-    if (b.w <= DRAG || b.h <= DRAG || !this.goal || this.frozen) return;
-    const { vx, vy } = this.geom();
+    const b = this.boxOf(g);
+    if (b.w <= DRAG || b.h <= DRAG || !this.goal || !this.view || this.frozen) return;
+    const { x: l, y: t, w, h } = this.host.area();
+    const { x: [x0, x1], y: [y0, y1] } = this.view;
+    const vx = (x: number) => x0 + ((x - l) / w) * (x1 - x0);
+    const vy = (y: number) => y0 + ((t + h - y) / h) * (y1 - y0);
     const to = boxView({ x: [vx(b.x), vx(b.x + b.w)], y: [vy(b.y + b.h), vy(b.y)] }, this.goal, this.host.limits());
     if (!to || sameView(to, this.goal)) return;
     this.history.leave(this.goal, 'box');
@@ -432,8 +428,172 @@ export class PorkchopPlot {
     this.goal = v;
     if (direct) this.view = v;
     this.syncButtons();
-    this.host.moved(direct);
+    this.host.moved?.(direct);
     this.schedule();
+  }
+
+  private point(p: PlotPoint | null): void {
+    this.pointer = p;
+    this.schedule();
+  }
+}
+
+export class PorkchopPlot {
+  readonly root: HTMLElement;
+  readonly canvas: HTMLCanvasElement;
+  /** Takes the keyboard focus for the dot the canvas draws. */
+  private readonly knob: HTMLElement;
+  private readonly tip = el('div', { className: 'pl-tip', hidden: true });
+  private readonly noteBox = el('div', { className: 'pl-loading', role: 'status' });
+  private readonly pad: { l: number; r: number; t: number; b: number };
+  private readonly axes: PlotAxes;
+  private state: PlotState = { picture: null, dot: null, mark: null };
+  /** Where the dot was when it was taken hold of. */
+  private from: PlotPoint | null = null;
+  /** Where a click would put the dot. */
+  private landing: Landing | null = null;
+  /** The landing the label was written for; null: write it again. */
+  private told: Landing | null = null;
+  /** Axes, picture and labels, painted again only when they or the size change. */
+  private readonly base = el('canvas');
+  private baseKey: unknown[] = [];
+  private readonly heat = el('canvas');
+  private readonly mask = el('canvas');
+  private readonly veil = el('canvas');
+  private painted: PlotPicture | null = null;
+
+  constructor(private readonly host: PlotHost) {
+    this.pad = { l: host.y.kind === 'date' ? 82 : 60, r: 10, t: 8, b: 36 };
+    this.canvas = el('canvas', { className: 'pl-canvas', title: '', ariaLabel: host.label });
+    this.canvas.setAttribute('role', 'img');
+    this.knob = el('div', { className: 'pl-dot', tabIndex: 0, role: 'slider', ariaLabel: host.dotLabel, hidden: true });
+    this.root = el('div', { className: `pl-plot${host.square ? ' square' : ''}`, dataset: { plot: host.name } },
+      this.canvas, this.knob, this.noteBox);
+    const { l, r, t, b } = this.pad;
+    if (host.square) this.root.style.padding = `${t}px ${r}px ${b}px ${l}px`;
+    for (const [k, v] of Object.entries(this.pad)) this.root.style.setProperty(`--pad-${k}`, `${v}px`);
+    this.axes = new PlotAxes(this.root, this.canvas, {
+      area: () => {
+        const { w, h } = this.geom();
+        return { x: l, y: t, w, h };
+      },
+      limits: () => host.limits(),
+      grabs: (p) => this.grab(p),
+      dragged: (g) => this.dragDot(g),
+      dropped: (g, canceled) => { if (g.live) host.end(canceled); },
+      click: (p) => this.click(p),
+      moved: (rest) => host.moved(rest),
+      draw: () => this.draw(),
+    });
+    this.root.append(this.axes.buttons, this.axes.hintBox, this.tip);
+    new ResizeObserver(() => this.draw()).observe(this.root);
+    this.knob.addEventListener('keydown', (e) => {
+      const a = ARROWS[e.key];
+      if (!a || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      if (!this.axes.gesture) host.key(a[0], a[1], e.shiftKey, e.repeat);
+    });
+  }
+
+  // -- For the host -----------------------------------------------------------------
+
+  /** The axes now, on their way to `goal`; null before there are any (PlotAxes). */
+  get view(): PlotView | null {
+    return this.axes.view;
+  }
+
+  get goal(): PlotView | null {
+    return this.axes.goal;
+  }
+
+  get zoomed(): boolean {
+    return this.axes.zoomed;
+  }
+
+  get home(): PlotView | null {
+    return this.axes.home;
+  }
+
+  get gliding(): boolean {
+    return this.axes.gliding;
+  }
+
+  /** The axes stay as they are for now (a new plot is being computed). */
+  get frozen(): boolean {
+    return this.axes.frozen;
+  }
+
+  set frozen(on: boolean) {
+    this.axes.frozen = on;
+  }
+
+  /** The plot's own axes are these, and it shows them (null: none yet). */
+  setHome(v: PlotView | null): void {
+    this.axes.setHome(v);
+  }
+
+  /** What to draw from now on; drawn at once. */
+  update(s: Partial<PlotState>): void {
+    Object.assign(this.state, s);
+    this.told = null;
+    this.draw();
+  }
+
+  /** Move the axes, if they have to, so that a place is well inside them. */
+  reveal(p: PlotPoint, direct = false): void {
+    this.axes.reveal(p, direct);
+  }
+
+  /** Quiet progress over the plot, which stays as it is meanwhile ('' for none). */
+  note(text: string): void {
+    setText(this.noteBox, text);
+  }
+
+  hint(): void {
+    this.axes.hint();
+  }
+
+  /** Give up the drag under way, putting back what it changed. False when there is none. */
+  cancel(): boolean {
+    return this.axes.cancel();
+  }
+
+  wheel(e: WheelEvent): void {
+    this.axes.wheel(e);
+  }
+
+  // -- The dot -------------------------------------------------------------------------
+
+  private grab(p: PlotPoint): boolean {
+    if (!this.onDot(p)) return false;
+    this.from = this.state.dot;
+    // The arrow keys carry on from where the pointer leaves the dot.
+    this.knob.focus({ preventScroll: true });
+    return true;
+  }
+
+  private dragDot(g: Gesture): void {
+    if (!g.live && Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y) <= LIFT) return;
+    // From where the dot was taken, not from the pointer: a straight drag leaves the other axis exactly as it was.
+    const { vx, vy } = this.geom();
+    const { x, y } = this.view!;
+    const from = this.from!;
+    const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.max(lo, Math.min(hi, v));
+    const p = this.host.snap({ x: clamp(from.x + vx(g.to.x) - vx(g.from.x), x), y: clamp(from.y + vy(g.to.y) - vy(g.from.y), y) }, from);
+    const dot = this.state.dot;
+    if (!p?.ok || (dot && p.x === dot.x && p.y === dot.y)) return;
+    if (!g.live) this.host.begin();
+    g.live = true;
+    this.host.place(p);
+  }
+
+  private click(at: PlotPoint): void {
+    const p = this.landAt(at);
+    if (!p?.ok) return;
+    this.host.begin();
+    this.host.place(p);
+    this.host.end(false);
+    this.knob.focus({ preventScroll: true });
   }
 
   // -- What a click would do ----------------------------------------------------------
@@ -443,11 +603,6 @@ export class PorkchopPlot {
     if (!d || !this.view || !inView(this.view, d)) return false;
     const { px, py } = this.geom();
     return Math.hypot(p.x - px(d.x), p.y - py(d.y)) <= GRAB;
-  }
-
-  private point(p: PlotPoint | null): void {
-    this.pointer = p;
-    this.schedule();
   }
 
   /** What a click at a place on the canvas would put the dot on: the dot itself where it would take hold of it. */
@@ -461,8 +616,8 @@ export class PorkchopPlot {
 
   /** The label by the pointer. */
   private syncTip(): void {
-    const kind = this.gesture?.kind;
-    const p = kind && kind !== 'press' ? null : this.pointer;
+    const kind = this.axes.gesture?.kind;
+    const p = kind && kind !== 'press' ? null : this.axes.pointer;
     const to = (this.landing = p && this.landAt(p));
     this.root.classList.toggle('on-dot', !kind && !!p && this.onDot(p));
     this.tip.hidden = !to;
@@ -510,25 +665,6 @@ export class PorkchopPlot {
     };
   }
 
-  /** Draw on the next frame. */
-  private schedule(): void {
-    this.frame ||= requestAnimationFrame((now) => {
-      this.frame = 0;
-      const [a, b] = [this.view, this.goal];
-      const gliding = a !== b && !!a && !!b;
-      if (gliding) {
-        // (At least half a frame, so that the first one after a turn of the wheel already moves.)
-        const dt = Math.max(8, Math.min(50, now - this.frameAt));
-        this.frameAt = now;
-        const x = glide(a.x, b.x, dt), y = glide(a.y, b.y, dt);
-        this.view = x === b.x && y === b.y ? b : { x, y };
-      }
-      this.draw();
-      if (this.gliding) this.schedule();
-      else if (gliding) this.host.moved(true);
-    });
-  }
-
   draw(): void {
     const W = this.canvas.clientWidth;
     const H = this.canvas.clientHeight;
@@ -562,8 +698,8 @@ export class PorkchopPlot {
     const to = this.landing;
     if (to?.ok) this.ghost(c, g.px(to.x), g.py(to.y));
     this.placeDot(c, dot);
-    if (this.gesture?.kind === 'box') {
-      const b = this.box(this.gesture);
+    const b = this.axes.box;
+    if (b) {
       c.fillStyle = 'rgba(255,255,255,0.14)';
       c.fillRect(b.x, b.y, b.w, b.h);
       c.lineWidth = 3;

@@ -9,7 +9,7 @@
 import { passText } from '../src/app/chain-views';
 import type { FlybyReport } from '../src/app/planning-layer';
 import { expect, test, type Locator, type Page } from './test';
-import { noteTrouble } from './orbit-map';
+import { atRest, mapView, noteTrouble, scrollersIn, wheelOver, zoomAt } from './orbit-map';
 import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -1328,19 +1328,7 @@ test('flyby chain: the Tisserand Graph enlarged scrolls away to the stops, the p
   const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   /** Everything's place, in the usual layout. */
   const places = async () => { await frames(); return [await box(strip), await box(pic), await box(stops), await box(results), await box(foot), await body.evaluate((e) => e.scrollTop)]; };
-  /** The wheel, with the pointer over the middle of what is in view. */
-  const wheel = async (dy: number) => {
-    const b = await box(main), was = await main.evaluate((e) => e.scrollTop);
-    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-    await page.mouse.wheel(0, dy);
-    await expect.poll(() => main.evaluate((e) => e.scrollTop)).not.toBe(was);
-    // (It glides to where it goes.)
-    await main.evaluate((e) => new Promise<void>((done) => {
-      let [last, still] = [e.scrollTop, 0];
-      const look = () => { still = e.scrollTop === last ? still + 1 : 0; last = e.scrollTop; if (still > 5) done(); else requestAnimationFrame(look); };
-      requestAnimationFrame(look);
-    }));
-  };
+  const wheel = (dy: number) => wheelOver(main, dy);
   // Beside the results, one column, and a very low window.
   for (const [width, height] of [[1310, 865], [460, 740], [460, 420]]) {
     const at = `${width} × ${height}`;
@@ -1362,7 +1350,7 @@ test('flyby chain: the Tisserand Graph enlarged scrolls away to the stops, the p
     expect(await box(foot), at).toEqual(usual[4]);
     await page.screenshot({ path: `${SHOTS}/4q-large-top-${width}x${height}.png` });
     // One thing scrolls: nothing in it does by itself.
-    expect(await main.evaluate((e) => [...e.querySelectorAll('*')].filter((c) => !c.closest('select, svg') && /auto|scroll/.test(getComputedStyle(c).overflowY) && c.scrollHeight > c.clientHeight + 1).map((c) => c.className)), at).toEqual([]);
+    expect(await scrollersIn(main), at).toEqual([]);
     // What is pointed at is right after a scroll, too.
     if (width === 1310) {
       await wheel(80);
@@ -1899,6 +1887,157 @@ test('flyby chain: the Tisserand Graph points at nothing once the pointer has le
     if (await pl.locator('.pl-here').count() || !/^Thick line/.test((await text.textContent())!)) stuck.push(`${Math.round(x)}, ${Math.round(y)}: ${await text.textContent()}`);
   }
   expect(stuck).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: the Tisserand Graph zooms and moves as the plots do, with more lines the closer it is, and a click takes what is under it', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
+  await viewTab(pl, 'Tisserand Graph').click();
+  await pl.getByRole('button', { name: 'Enlarge', exact: true }).click();
+  await plotsReady(pl);
+  const MAP = ['chainUi', 'where', 'map'];
+  const main = pl.locator('.pl-chain-main'), where = pl.locator('.pl-where'), pic = where.locator('.pl-where-pic'), text = where.locator('.pl-where-text .pl-room > :last-child');
+  const [out, reset] = ['Zoom out', 'Reset zoom'].map((name) => where.getByRole('button', { name }));
+  const view = () => mapView(page, MAP);
+  const middle = async (l: Locator): Promise<[number, number]> => { const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const lines = () => where.locator('.pl-planet-line').evaluateAll((all) => all.map((e) => `${(e as SVGElement).dataset.body} ${(e as SVGElement).dataset.level}`));
+  const home = await view(), few = await lines();
+  await expect(out).toBeHidden();
+  await expect(reset).toBeHidden();
+
+  // The wheel alone scrolls the tab, and says how to zoom.
+  await wheelOver(main, 60);
+  await expect(where.locator('.pl-hint')).toHaveClass(/on/);
+  await expect(where.locator('.pl-hint')).toHaveText(/^(⌘|Ctrl) \+ scroll to zoom$/);
+  expect(await view()).toEqual(home);
+  await wheelOver(main, -200);
+
+  // With Ctrl it zooms about the pointer: what is there stays there, and the tab does not scroll. Among the returns:
+  const mark = where.locator('.pl-mark[data-ratio="3:4"]');
+  // (In whole pixels: a turn of the wheel says where it was no closer.)
+  const at = (await middle(mark)).map(Math.round) as [number, number];
+  const under = async () => {
+    const { x, y, area: { l, t, r, b } } = await view(), p = (await pic.boundingBox())!;
+    return [x[0] + ((at[0] - p.x - l) / (r - l)) * (x[1] - x[0]), y[0] + ((p.y + b - at[1]) / (b - t)) * (y[1] - y[0])];
+  };
+  const there = await under();
+  await zoomAt(page, MAP, at, 14);
+  const near = await view();
+  expect(near.zoom[0]).toBeGreaterThan(5);
+  expect(near.zoom[1]).toBeCloseTo(near.zoom[0], 6);
+  // To a pixel of the picture as it is now.
+  (await under()).forEach((v, i) => expect(Math.abs(v - there[i])).toBeLessThan((near[i ? 'y' : 'x'][1] - near[i ? 'y' : 'x'][0]) / 500));
+  await expect(text).toContainText('3:4, back at Venus after 674 days');
+  expect(await main.evaluate((e) => e.scrollTop)).toBe(0);
+  // Lines there were none of on the whole map.
+  expect((await lines()).filter((l) => !few.includes(l)).length).toBeGreaterThan(8);
+  await expect(where.locator('.pl-planet-name').first()).toBeAttached();
+  // Each axis has its marks and numbers.
+  const numbers = await where.locator('svg.pl-graph > text.dim').evaluateAll((all) => all.map((t) => t.getAttribute('text-anchor')));
+  for (const axis of ['middle', 'end']) expect(numbers.filter((t) => t === axis).length).toBeGreaterThan(2);
+  await page.screenshot({ path: `${SHOTS}/4z-returns.png` });
+
+  // The dates change: it stays where it is. So it does small, and large again.
+  await pl.locator('.pl-dot').first().press('ArrowUp');
+  await plotsReady(pl);
+  expect(await view()).toEqual(near);
+  await pl.getByRole('button', { name: /^Undo/ }).click();
+  await plotsReady(pl);
+  await pl.getByRole('button', { name: 'Smaller', exact: true }).click();
+  await plotsReady(pl);
+  expect(await view()).toMatchObject({ x: near.x, y: near.y });
+  await page.screenshot({ path: `${SHOTS}/4z-returns-small.png` });
+  await pl.getByRole('button', { name: 'Enlarge', exact: true }).click();
+  await plotsReady(pl);
+
+  // Moved along with Shift, or the wheel pressed, by as much as the pointer goes; nothing is chosen by that.
+  const b = (await pic.boundingBox())!;
+  const mid = [b.x + b.width / 2, b.y + b.height / 2] as const;
+  for (const how of ['Shift', 'middle'] as const) {
+    const was = await view(), dot = await middle(mark);
+    if (how === 'Shift') await page.keyboard.down('Shift');
+    await page.mouse.move(...mid);
+    await page.mouse.down({ button: how === 'Shift' ? 'left' : 'middle' });
+    await page.mouse.move(mid[0] + 60, mid[1] + 30, { steps: 5 });
+    await page.mouse.up({ button: how === 'Shift' ? 'left' : 'middle' });
+    if (how === 'Shift') await page.keyboard.up('Shift');
+    await atRest(page, MAP);
+    const to = await middle(mark);
+    expect([to[0] - dot[0], to[1] - dot[1]].map(Math.round), how).toEqual([60, 30]);
+    expect((await view()).zoom[0], how).toBeCloseTo(was.zoom[0], 9);
+  }
+  await expect(where.locator('.pl-chosen')).toHaveCount(0);
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  // Back a step, and all of them.
+  await out.click();
+  await out.click();
+  await atRest(page, MAP);
+  expect((await view()).x[0]).toBeCloseTo(near.x[0], 12);
+  await out.click();
+  await atRest(page, MAP);
+  expect(await view()).toEqual(home);
+  expect(await lines()).toEqual(few);
+  await expect(out).toBeHidden();
+
+  // A box, far out by Jupiter and Saturn. Escape gives one up; the click that ends one takes nothing.
+  /** Where an orbit is on the page, AU. */
+  const spot = (rp: number, ra: number) => pic.evaluate((e, [rp, ra]) => {
+    const f = (window as any).sendit.planner.chainUi.where.map.frame(), b = e.getBoundingClientRect(), s = (v: number) => -1 / Math.sqrt(v * 149597870700);
+    return [b.left + f.l + ((s(rp) - f.view.x[0]) / (f.view.x[1] - f.view.x[0])) * (f.r - f.l), b.top + f.b - ((s(ra) - f.view.y[0]) / (f.view.y[1] - f.view.y[0])) * (f.b - f.t)] as [number, number];
+  }, [rp, ra]);
+  const [from, to] = [await spot(3, 14), await spot(8, 6)];
+  const box = async () => {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(...to, { steps: 6 });
+    await expect(where.locator('.pl-zoom-box')).toBeVisible();
+    await expect(where.locator('.pl-here')).toHaveCount(0);
+  };
+  await box();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(where.locator('.pl-zoom-box')).toBeHidden();
+  await expect(pl).toBeVisible();
+  expect(await view()).toEqual(home);
+  await box();
+  await page.mouse.up();
+  await atRest(page, MAP);
+  await expect(where.locator('.pl-chosen')).toHaveCount(0);
+  const far = await view();
+  const AU = 149597870700;
+  expect(1 / far.x[0] ** 2 / AU).toBeCloseTo(3, 1);
+  expect(1 / far.x[1] ** 2 / AU).toBeCloseTo(8, 0);
+  for (const name of ['Jupiter', 'Saturn']) await expect(where.locator('.pl-planet-name', { hasText: name })).toHaveCount(1);
+  await page.mouse.move(5, 5);
+  await page.screenshot({ path: `${SHOTS}/4z-far-out.png` });
+  // The keys go to a leg that is out of view, and bring it there.
+  await pic.focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await atRest(page, MAP);
+  await expect(where.locator('.pl-here')).toBeInViewport({ ratio: 1 });
+  expect(await view()).not.toEqual(far);
+  await reset.click();
+  await atRest(page, MAP);
+  expect(await view()).toEqual(home);
+
+  // A click after a zoom takes the orbit that is under it, and a return there is a stop more.
+  const place = await spot(0.5, 1.2);
+  await zoomAt(page, MAP, place, 10);
+  await page.mouse.move(place[0] + 40, place[1] - 25);
+  const said = /[\d.]+ × [\d.]+ AU/;
+  await expect(text).toContainText(said);
+  const orbit = said.exec((await text.textContent())!)![0];
+  await page.mouse.click(place[0] + 40, place[1] - 25);
+  const ring = await middle(where.locator('.pl-chosen'));
+  expect(Math.hypot(ring[0] - place[0] - 40, ring[1] - place[1] + 25)).toBeLessThan(8);
+  await page.mouse.move(5, 5);
+  await expect(where).toContainText(orbit);
+  await reset.click();
+  await atRest(page, MAP);
+  await zoomAt(page, MAP, (await middle(mark)).map(Math.round) as [number, number], 6);
+  await page.mouse.click(...(await middle(mark)));
+  await expect(pl.locator('.pl-stop')).toHaveCount(4);
   expect(errors).toEqual([]);
 });
 

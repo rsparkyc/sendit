@@ -1,5 +1,5 @@
 /** The map of orbits (pass-map.ts OrbitMap, `.pl-where`: the Tisserand Graph and the tour of moons) as the specs measure it. */
-import type { Locator } from './test';
+import { expect, type Locator, type Page } from './test';
 
 export interface Spot {
   /** Its box, px of the page. */
@@ -68,3 +68,40 @@ export async function noteTrouble(where: Locator, get: string[], texts: string[]
     return out;
   }, { get, texts });
 }
+
+/** A real wheel, with the pointer over the middle of `main`, which scrolls. Until it stays where it glides to. */
+export async function wheelOver(main: Locator, dy: number): Promise<void> {
+  const b = (await main.boundingBox())!, was = await main.evaluate((e) => e.scrollTop);
+  await main.page().mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await main.page().mouse.wheel(0, dy);
+  await expect.poll(() => main.evaluate((e) => e.scrollTop)).not.toBe(was);
+  await main.evaluate((e) => new Promise<void>((done) => {
+    let [last, still] = [e.scrollTop, 0];
+    const look = () => { still = e.scrollTop === last ? still + 1 : 0; last = e.scrollTop; if (still > 5) done(); else requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+  }));
+}
+
+/** What scrolls by itself within `main`. */
+export const scrollersIn = (main: Locator): Promise<string[]> => main.evaluate((e) => [...e.querySelectorAll('*')].filter((c) => !c.closest('select, svg') && /auto|scroll/.test(getComputedStyle(c).overflowY) && c.scrollHeight > c.clientHeight + 1).map((c) => String(c.className)));
+
+/** The wheel with Ctrl held, at a place of the page, until the map has come to rest (`path`: from the planner to the OrbitMap). */
+export async function zoomAt(page: Page, path: string[], at: readonly [number, number], turns: number): Promise<void> {
+  await page.mouse.move(...at);
+  await page.keyboard.down('Control');
+  for (let i = 0; i < Math.abs(turns); i++) await page.mouse.wheel(0, turns > 0 ? -100 : 100);
+  await page.keyboard.up('Control');
+  await atRest(page, path);
+}
+
+export const atRest = (page: Page, path: string[]) => page.waitForFunction((path) => {
+  const m = path.reduce((o: any, k) => o[k], (window as any).sendit.planner);
+  return !m.axes.gliding && !m.axes.gesture && m.zoomedTo === m.axes.view;
+}, path);
+
+/** What the map shows, as orbits: closest and farthest at its corners; and how many times it is zoomed across and up. */
+export const mapView = (page: Page, path: string[]) => page.evaluate((path) => {
+  const m = path.reduce((o: any, k) => o[k], (window as any).sendit.planner), f = m.frame();
+  const { x: X, y: Y } = f.look.axes, s = (v: number) => -1 / Math.sqrt(v), { x, y } = f.view;
+  return { x: [...x] as number[], y: [...y] as number[], zoom: [(s(X[1]) - s(X[0])) / (x[1] - x[0]), (s(Y[1]) - s(Y[0])) / (y[1] - y[0])], area: { l: f.l, t: f.t, r: f.r, b: f.b } };
+}, path);
