@@ -22,7 +22,7 @@
  * first, then closes the window.
  */
 import type { ChunkPool } from './chunk-pool';
-import { el, esc, fillBodySelect, formatMet } from './dom';
+import { el, esc, fact, fillBodySelect, formatMet, note, noteHtml, setLevel, tabStrip, type TabStrip } from './dom';
 import { followBurn, setStages } from './nodes';
 import type { FeatureWindow, Layout } from './layout';
 import { DAY_SLACK, dayAt, dayStart, fmtDay, fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -87,11 +87,13 @@ function stageTable(stages: StageReport[]): string {
 
 // ---------------------------------------------------------------------------
 
+type Tab = 'transfer' | 'chain' | 'course';
+
 export class PlannerWindow {
   private readonly win: FeatureWindow;
-  private shown = 'transfer';
+  private shown: Tab = 'transfer';
   private readonly client: PlannerClient;
-  private readonly tabs = new Map<string, { btn: HTMLButtonElement; pane: HTMLElement }>();
+  private readonly tabs: TabStrip<Tab>;
   private readonly progress: Progress;
   // Transfer tab.
   private readonly depSel = el('select', { className: 'ui-input', title: 'Departure body' });
@@ -103,7 +105,7 @@ export class PlannerWindow {
   private readonly arrTo = dayField('to', 'Latest arrival', dayAt(2027, 11, 1), () => this.syncDates());
   private readonly qSel = el('select', { className: 'ui-input', title: 'Quantity shown' });
   private readonly chart: PorkchopPlot;
-  private readonly usage = el('div', { className: 'hint pl-usage' });
+  private readonly usage = note('hint', '', 'pl-usage');
   /** The transfers computed. The plot may be showing other dates already, until those are. */
   private grid: Grid | null = null;
   /** The transfer chosen: it stays chosen, with its own dates and values, however the plot is zoomed. */
@@ -111,10 +113,10 @@ export class PlannerWindow {
   /** The one chosen before the drag under way. */
   private before: Transfer | null = null;
   private readonly readout = el('div', { className: 'pl-readout' });
-  private readonly status = el('div', { className: 'pl-status' });
+  private readonly status = note('hint', '', 'pl-status');
   private readonly insertBtn = button('Insert departure burn', () => void this.insertDeparture(), 'primary');
   /** What inserting does to the launch, or why it cannot. */
-  private readonly launchNote = el('div', { className: 'hint pl-launchnote' });
+  private readonly launchNote = note('hint', '', 'pl-launchnote');
   private readonly launchFold = fold('Launch');
   private readonly datesFold = fold('Dates');
   private readonly refineBox = el('div', { className: 'pl-refine' });
@@ -172,7 +174,7 @@ export class PlannerWindow {
       correctCourse: (a) => {
         if (!this.isOpen) this.open('course');
         this.course.aimAt(a);
-        this.tab('course');
+        this.tabs.show('course');
       },
     });
     this.aim = new AimTool(store, this.corrector, this.client);
@@ -224,22 +226,14 @@ export class PlannerWindow {
     // Other bodies, other timescales: new dates for the pair.
     for (const sel of [this.depSel, this.arrSel]) sel.addEventListener('change', () => { this.resetChart(); this.suggestDates(false); });
 
-    const tabs = el('div', { className: 'pl-tabs', role: 'tablist' });
-    const body = el('div', { className: 'pl-body' });
-    const root = el('div', { className: 'pl-root' }, tabs, this.progress.root, body);
-    const addTab = (id: string, label: string, pane: HTMLElement) => {
-      const btn = el('button', { className: 'pl-tab', type: 'button', textContent: label });
-      btn.onclick = () => this.tab(id);
-      btn.setAttribute('role', 'tab');
-      tabs.append(btn);
-      pane.classList.add('pl-pane');
-      body.append(pane);
-      this.tabs.set(id, { btn, pane });
-    };
-    addTab('transfer', 'Transfer', this.transferPane());
-    addTab('chain', 'Flyby chain', this.chainPane());
-    addTab('course', 'Correct course', this.course.root);
-    this.moonUi.root.classList.add('pl-pane');
+    const [transfer, chain, course] = [this.transferPane(), el('div', { className: 'pl-chain-tab' }, this.chainUi.root), this.course.root];
+    for (const pane of [transfer, this.chainUi.root, this.moonUi.root, course]) pane.classList.add('pl-pane');
+    this.tabs = tabStrip<Tab>('Planner', {
+      transfer: { text: 'Transfer', panel: transfer },
+      chain: { text: 'Flyby chain', panel: chain },
+      course: { text: 'Correct course', panel: course },
+    }, (id) => this.switched(id), '', { main: true });
+    const root = el('div', { className: 'pl-root' }, this.tabs.root, this.progress.root, el('div', { className: 'pl-body' }, transfer, chain, course));
     // A button pressed with the mouse gives the focus back to the window, so Space still means play; one reached with
     // the keyboard keeps its own Space and Enter.
     root.addEventListener('click', (e) => {
@@ -261,7 +255,7 @@ export class PlannerWindow {
     this.computeBtn.ariaLabel = 'Compute porkchop';
     this.showReadout();
     this.syncUse();
-    this.tab('transfer');
+    this.tabs.show('transfer');
   }
 
   /** The wheel anywhere in the window: scrolls it, or with Ctrl or ⌘ (or a pinch) zooms the plot under the pointer. */
@@ -293,13 +287,13 @@ export class PlannerWindow {
     this.moonClient?.setExact(on);
   }
 
-  open(tab = 'transfer', node: number | null = null): void {
+  open(tab: Tab = 'transfer', node: number | null = null): void {
     const was = this.isOpen;
     this.win.open();
     if (this.datesKey() !== this.suggestedFor) this.suggestDates(true);
     if (!was) this.proposeLaunch(); // (Asked for again while open, e.g. on another tab: the launch chosen stays.)
     if (tab === 'course') this.course.reset(node);
-    this.tab(tab);
+    this.tabs.show(tab);
     this.chart.draw();
   }
 
@@ -356,7 +350,8 @@ export class PlannerWindow {
     if (site(s) !== site(p)) this.proposeLaunch();
   }
 
-  private tab(id: string): void {
+  /** Another tab shows. */
+  private switched(id: Tab): void {
     this.shown = id;
     const moons = id === 'chain' && this.atMoons;
     // (In the page only while it shows: its parts go by the names the chain's have.)
@@ -364,10 +359,7 @@ export class PlannerWindow {
       if (moons) this.chainUi.root.after(this.moonUi.root);
       else this.moonUi.root.remove();
     }
-    for (const [k, t] of this.tabs) {
-      t.pane.style.display = k === id && !moons ? '' : 'none';
-      t.btn.setAttribute('aria-selected', String(k === id));
-    }
+    this.chainUi.root.hidden = moons;
     if (id === 'transfer') this.chart.draw();
     if (id === 'course') this.course.show();
     if (id === 'chain' && this.isOpen && !moons) {
@@ -409,7 +401,7 @@ export class PlannerWindow {
       el('div', { className: 'pl-days' }, ...[this.depFrom, this.depTo, this.arrFrom, this.arrTo].map((f) => f.root)),
       el('div', { className: 'pl-row' }, button('Suggest dates', () => this.suggestDates(true))));
     this.launchFold.append(el('div', { className: 'pl-days' }, this.incIn.root), this.opsBox);
-    const legend = fold('Reading the plot', el('div', { className: 'hint' }, 'Each point is a transfer: leave on the date across, arrive on the date up. Dark is low (better); white lines join equal values of the quantity shown; faded cells are above the color range. The white dot is the transfer chosen. The orange dashed line is a 180° transfer: Type I below it, Type II above. '), el('div', { className: 'hint' }, `${PLOT_HELP} New dates are computed as you go; the transfer you chose stays chosen.`));
+    const legend = fold('Reading the plot', note('hint', 'Each point is a transfer: leave on the date across, arrive on the date up. Dark is low (better); white lines join equal values of the quantity shown; faded cells are above the color range. The white dot is the transfer chosen. The orange dashed line is a 180° transfer: Type I below it, Type II above. '), note('hint', `${PLOT_HELP} New dates are computed as you go; the transfer you chose stays chosen.`));
     this.refineBox.append(
       this.altIn.root, field2('Pass', this.side.select), this.side.angleField, this.altIn.low, this.refineBtn);
     return pane('pl-transfer', [main, el('div', { className: 'pl-side' }, this.datesFold, this.launchFold, legend)],
@@ -438,7 +430,7 @@ export class PlannerWindow {
     this.launchFold.hidden = !sel;
     this.launchNote.hidden = !sel || inPlan;
     this.insertBtn.hidden = inPlan;
-    this.insertBtn.disabled = !sel || this.launchNote.classList.contains('pl-fail');
+    this.insertBtn.disabled = !sel || this.launchNote.classList.contains('error');
     this.refineBox.hidden = !inPlan;
     if (inPlan) this.altIn.bodyChanged();
   }
@@ -706,16 +698,21 @@ export class PlannerWindow {
   private showReadout(): void {
     const t = this.chosen;
     if (!t) {
-      this.readout.innerHTML = '<div class="hint">No transfer chosen yet.</div>';
+      this.readout.replaceChildren(note('hint', 'No transfer chosen yet.'));
       return;
     }
-    const stat = (name: string, v: string, unit: string, tip = '') => `<div class="pl-stat"${tip ? ` title="${tip}"` : ''}><span>${name}</span><b>${v}</b> <small>${unit}</small></div>`;
-    this.readout.innerHTML =
-      `<div class="pl-chosen"><span class="sr-only">Selected transfer </span><b>${fmtDay(t.dep)} → ${fmtDay(t.arr)}</b> <span>${flightDays(t)}, Type ${transferType(t.theta)}</span></div><div class="pl-stats">` +
-      stat('C3', (t.c3 / 1e6).toFixed(2), 'km²/s²', 'Departure energy') +
-      stat('Total Δv', (t.dvTotal / 1e3).toFixed(2), 'km/s', 'From a parking orbit at 200 km altitude') +
-      stat('Arrival v∞', (t.vInfArr / 1e3).toFixed(2), 'km/s') +
-      stat('DLA / RLA', `${(t.dla * DEG).toFixed(1)} / ${(t.rla * DEG).toFixed(1)}`, '°', 'Declination and right ascension of the departure asymptote') + '</div>';
+    const stat = (name: string, v: string, tip?: string) => {
+      const f = fact(name);
+      f.set(v, tip);
+      return f.root;
+    };
+    this.readout.replaceChildren(
+      el('div', { className: 'pl-chosen' }, el('span', { className: 'sr-only', textContent: 'Selected transfer ' }), el('b', { textContent: `${fmtDay(t.dep)} → ${fmtDay(t.arr)}` }), ' ', el('span', { textContent: `${flightDays(t)}, Type ${transferType(t.theta)}` })),
+      el('div', { className: 'ui-facts pl-stats' },
+        stat('C3', `${(t.c3 / 1e6).toFixed(2)} km²/s²`, 'Departure energy'),
+        stat('Total Δv', `${(t.dvTotal / 1e3).toFixed(2)} km/s`, 'From a parking orbit at 200 km altitude'),
+        stat('Arrival v∞', `${(t.vInfArr / 1e3).toFixed(2)} km/s`),
+        stat('DLA / RLA', `${(t.dla * DEG).toFixed(1)} / ${(t.rla * DEG).toFixed(1)}°`, 'Declination and right ascension of the departure asymptote')));
   }
 
   /** A transfer was chosen: what follows from it. */
@@ -755,12 +752,12 @@ export class PlannerWindow {
   private launchChoices(sel: { tDep: number; vInf: [number, number, number]; dep: string }): void {
     const s = this.store.get();
     const l = launchOf(s.plan);
-    /** `note`: what goes with the insert button; `why`: the longer story, folded away. */
-    const say = (note: string, why: string, bad = false) => {
-      this.launchNote.textContent = note;
-      this.launchNote.className = bad ? 'pl-fail pl-launchnote' : 'hint pl-launchnote';
+    /** `text`: what goes with the insert button; `why`: the longer story, folded away. */
+    const say = (text: string, why: string, bad = false) => {
+      this.launchNote.textContent = text;
+      setLevel(this.launchNote, bad ? 'error' : 'hint');
       foldNote(this.launchFold, bad ? 'none fits' : this.chosenOp ? fmtDate(this.chosenOp.t) : 'stays as it is');
-      if (why) this.opsBox.append(el('div', { className: 'hint', textContent: why }));
+      if (why) this.opsBox.append(note('hint', why));
     };
     this.incIn.root.style.display = l ? '' : 'none';
     if (!l) return say(`The burn goes on the plan's orbit near ${fmtDate(sel.tDep)}.`, `The plan starts from a free orbit at ${fmtDate(s.plan.epoch)}. For a parking orbit that contains the departure asymptote, switch the start to a launch.`);
@@ -777,7 +774,7 @@ export class PlannerWindow {
     }
     const inTime = (o: LaunchOpportunity) => o.t < sel.tDep - 3 * 3600;
     this.chosenOp = ops.filter((o) => o.allowed && inTime(o)).at(-1) ?? null;
-    const note = () => {
+    const sayChosen = () => {
       if (this.chosenOp) say(`Moves liftoff to ${fmtDate(this.chosenOp.t)}.`, '');
       else say('No launch fits before this departure: choose one under Launch.', '', true);
     };
@@ -797,13 +794,13 @@ export class PlannerWindow {
         for (const x of list.children) {
           x.setAttribute('aria-checked', String(x === b));
         }
-        note();
+        sayChosen();
         this.syncUse();
       };
       list.append(b);
     }
-    this.opsBox.append(el('div', { className: 'hint', textContent: `Liftoffs from ${launchSite(l.site).name} into a ${inc.toFixed(1)}° parking orbit whose plane contains the departure asymptote (two planes, each crossed once a day). Proposed: the last allowed one before departure.` }), list);
-    note();
+    this.opsBox.append(note('hint', `Liftoffs from ${launchSite(l.site).name} into a ${inc.toFixed(1)}° parking orbit whose plane contains the departure asymptote (two planes, each crossed once a day). Proposed: the last allowed one before departure.`), list);
+    sayChosen();
   }
 
   private async insertDeparture(): Promise<void> {
@@ -812,23 +809,23 @@ export class PlannerWindow {
     const l = launchOf(this.store.get().plan);
     if (l && sel.dep === 'earth' && this.store.get().now === null) {
       if (!this.chosenOp) {
-        this.stale.show('<div class="pl-fail">Choose a launch opportunity first.</div>');
+        this.stale.show(noteHtml('error', 'Choose a launch opportunity first.'));
         return;
       }
       this.editor.setLaunch({ ...l, time: this.chosenOp.t, azimuthDeg: this.chosenOp.azimuthDeg });
     }
     const plan = this.store.get().plan;
     const r = await this.job(() => this.client.run({ type: 'departure', plan, departure: sel.dep, vInf: sel.vInf, tDep: sel.tDep, tArr: sel.tArr }, plan.epoch, sel.tArr + 30 * DAY, this.onProgress)).catch((e: Error) => {
-      this.result.innerHTML = `<div class="pl-fail">${esc(e.message)}</div>`;
+      this.result.innerHTML = noteHtml('error', `${esc(e.message)}`);
       return null;
     });
     if (!r) return;
     // (The map is live while this runs.)
-    if (this.store.get().plan !== plan) return this.stale.show('<div class="pl-fail">Not inserted: the plan changed while the burn was being worked out. Insert it again.</div>');
+    if (this.store.get().plan !== plan) return this.stale.show(noteHtml('error', 'Not inserted: the plan changed while the burn was being worked out. Insert it again.'));
     const planned = this.corrector.within(r.plan);
     const refused = this.corrector.refusal(planned);
     if (refused) {
-      this.result.innerHTML = `<div class="pl-fail">The departure burn was not inserted: the plan would not be valid (${esc(refused)}).</div>`;
+      this.result.innerHTML = noteHtml('error', `The departure burn was not inserted: the plan would not be valid (${esc(refused)}).`);
       return;
     }
     this.editor.replacePlan(planned, r.index);
@@ -836,7 +833,7 @@ export class PlannerWindow {
     this.suggestedFor = this.datesKey(); // moving the liftoff is this transfer's own doing: keep its dates
     this.syncUse();
     this.showBurn(r.index);
-    this.result.innerHTML = `<div class="pl-ok">Inserted burn #${r.index + 1}: ${r.dv.toFixed(0)} m/s at ${esc(fmtDate(planned.epoch + planned.burns[r.index].start))}${l ? `, after liftoff ${esc(fmtDate(this.store.get().plan.epoch))}` : ''}. Flown as it is, it misses by millions of km: Refine aims it.</div>` + (r.warning ? `<div class="pl-fail">${esc(r.warning)}</div>` : '');
+    this.result.innerHTML = noteHtml('note', `Inserted burn #${r.index + 1}: ${r.dv.toFixed(0)} m/s at ${esc(fmtDate(planned.epoch + planned.burns[r.index].start))}${l ? `, after liftoff ${esc(fmtDate(this.store.get().plan.epoch))}` : ''}. Flown as it is, it misses by millions of km: Refine aims it.`) + (r.warning ? noteHtml('error', `${esc(r.warning)}`) : '');
     if (r.split) this.corrector.offerSplit(this.stale, this.corrector.within(r.split.plan), () => { this.departure = { index: r.split!.first, tArr: sel.tArr, body: sel.arr }; this.syncUse(); });
     this.stale.of(this.store.get().plan);
   }
@@ -844,7 +841,7 @@ export class PlannerWindow {
   private async refine(): Promise<void> {
     const d = this.departure;
     if (!d) {
-      this.stale.show('<div class="pl-fail">Insert the departure burn first.</div>');
+      this.stale.show(noteHtml('error', 'Insert the departure burn first.'));
       return;
     }
     await this.corrector.correct(d.index, { body: d.body, altitude: this.altIn.metersAlt(), theta: this.side.theta(), tArr: d.tArr }, this.stale, (job, ta, tb) => this.job(() => this.client.run(job, ta, tb, this.onProgress)));
@@ -852,23 +849,19 @@ export class PlannerWindow {
 
   // -- Chain ----------------------------------------------------------------
 
-  private chainPane(): HTMLElement {
-    return this.chainUi.root;
-  }
-
   // -- Moons ----------------------------------------------------------------
 
   /** For ChainEditor: go on with the moons of the planet that a chain, or the plan, comes to. */
   openMoons(body: string, chain: ChainThere | null): void {
     this.atMoons = true;
     this.moonUi.open(body, chain);
-    this.tab('chain');
+    this.tabs.show('chain');
   }
 
   /** For MoonEditor: back to the chain. */
   back(): void {
     this.atMoons = false;
-    this.tab('chain');
+    this.tabs.show('chain');
   }
 
   /** For both: where the plan's flight comes to a body with moons worth a flyby, as last flown. */
@@ -997,7 +990,7 @@ export class PlannerWindow {
     };
     const tDep = chain.times[0];
     const late = start.burns.findIndex((b) => start.epoch + b.start + b.duration >= tDep - 2 * 3600);
-    if (late >= 0) return show('failed', `<div class="pl-fail">The plan already has burn #${late + 1} at or after the departure (${esc(fmtDate(tDep))}); remove it (and any later burns) first.</div>`);
+    if (late >= 0) return show('failed', noteHtml('error', `The plan already has burn #${late + 1} at or after the departure (${esc(fmtDate(tDep))}); remove it (and any later burns) first.`));
     const run = <T>(f: () => Promise<T>) => this.job(f);
     const f = await flyChain(chain, start, {
       missionId: this.store.get().missionId,
@@ -1010,8 +1003,8 @@ export class PlannerWindow {
       split: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
       leg: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
       capture: (job, ta, tb) => run(() => this.client.run(job, ta, tb, this.onProgress)),
-    }, (q) => { show('running', `<div class="hint">Flying the chain: ${esc(q.doing)}…</div>`, chainTable(q)); }).catch((e: Error) => e);
-    if (f instanceof Error) return show('failed', `<div class="pl-fail">${esc(f.message)}</div>`);
+    }, (q) => { show('running', noteHtml('hint', `Flying the chain: ${esc(q.doing)}…`), chainTable(q)); }).catch((e: Error) => e);
+    if (f instanceof Error) return show('failed', noteHtml('error', `${esc(f.message)}`));
     // Apply what succeeded, unless canceled or the plan changed meanwhile.
     const changed = f.state !== 'canceled' && f.applied > 0 && this.store.get().plan !== given;
     let tail = chainNote(f);
@@ -1019,7 +1012,7 @@ export class PlannerWindow {
       // The whole flight is in the plan: that is what was planned, whatever its burns then do (profile.ts).
       this.editor.replacePlan(f.plan, f.first, f.aims, f.applied === f.legs ? commanded(f.plan) : undefined);
       if (f.first !== null) this.showBurn(f.first);
-      tail += `<div class="hint">Applied ${f.applied === f.legs ? 'every leg' : `legs 1 to ${f.applied}`} as ordinary nodes. Play to the departure burn and fire it. When tracking has found out how it went, use Correct course: it remembers the passes of this chain.</div>`;
+      tail += noteHtml('hint', `Applied ${f.applied === f.legs ? 'every leg' : `legs 1 to ${f.applied}`} as ordinary nodes. Play to the departure burn and fire it. When tracking has found out how it went, use Correct course: it remembers the passes of this chain.`);
     }
     // (A ship under way is what it is.)
     const choose = !missionById(this.store.get().missionId)?.def && this.store.get().now === null && chain.offer !== false;

@@ -30,6 +30,9 @@
   --text: #e4e6ea;
   --text-2: #a2a6ad;
   --radius: 4px;
+  /* What is to be looked at, and what is wrong or refused: the bar and the tint of a note, and a word in a text. */
+  --warn: #ffcf6b;
+  --bad: #ff8a8a;
   --ctl-h: 28px;
 }
 
@@ -116,19 +119,16 @@ input.ui-range.fw-opacity { width: 36px; margin-inline: 2px; }
 
 /* My readouts (readouts-ui.ts). */
 .mr-list, .mr-group { display: grid; gap: 2px; }
-.mr-row { display: flex; align-items: baseline; gap: var(--sp-2); min-height: 22px; font-size: 13px; color: var(--text-2); }
-.mr-row > span { flex: 1 1 auto; min-width: 0; }
-.mr-row > b { flex: 0 1 auto; text-align: right; font: 500 13px var(--mono); color: var(--text); overflow-wrap: anywhere; }
-.mr-row > b.bad { color: var(--bad); }
-.mr-row > b.none { color: var(--text-2); }
 .mr-chooser { display: grid; gap: var(--sp-2); }
 .mr-search { position: sticky; top: 0; z-index: 1; background: #101216; }
 .mr-choices { display: grid; gap: var(--sp-3); }
 .mr-group { margin: 0; padding: 0; border: 0; min-width: 0; }
 .mr-group > legend { padding: 0 0 2px; font: 600 var(--fs-small) system-ui, sans-serif; color: var(--text-2); }
-.mr-choices .mr-row { align-items: center; font-size: var(--fs-text); color: var(--text); cursor: pointer; border-radius: var(--radius); }
-.mr-choices .mr-row:hover { background: var(--surface-1); }
-.mr-choices .mr-row > b { font-size: var(--fs-small); color: var(--text-2); }
+/* (A value row with its checkbox before it.) */
+.mr-pick.ui-kv { align-items: center; min-height: 22px; gap: var(--sp-2); color: var(--text); cursor: pointer; border-radius: var(--radius); }
+.mr-pick:hover { background: var(--surface-1); }
+.mr-pick > span { flex: 1 1 auto; min-width: 0; }
+.mr-pick.ui-kv > b { font-size: var(--fs-small); color: var(--text-2); }
 /* A field that reads as text until the pointer or the focus is on it. */
 .ui-input.quiet { padding-left: 2px; background-color: transparent; border-color: transparent; text-overflow: ellipsis; }
 .ui-input.quiet:is(:hover, :focus, [aria-expanded="true"]) { background-color: var(--field); border-color: var(--edge); }
@@ -150,15 +150,23 @@ select[aria-expanded="true"] { outline: 2px solid var(--edge-strong); outline-of
 .ui-list-row[aria-disabled="true"] { opacity: 0.45; }
 .ui-list-head { padding: 6px 7px 2px; font-size: var(--fs-small); color: var(--text-2); }
 .ui-list-group + *, .ui-list-row + .ui-list-group { margin-top: 4px; }
-/* The one tab strip (dom.ts `tabStrip`), along the top of what its tabs show: they share its width, and the one shown is light. */
-.ui-tabs { flex: none; display: flex; font: var(--fs-text)/1 system-ui, sans-serif; background: var(--panel-solid); border-bottom: 1px solid var(--edge); }
-.ui-tabs > button { flex: 1 1 auto; min-height: 26px; padding: 0 4px; font: inherit; color: var(--text-2); background: none; border: 0; cursor: pointer; }
-.ui-tabs > button + button { border-left: 1px solid var(--edge); }
-.ui-tabs > button:hover { color: var(--text); background: var(--surface-1); }
-.ui-tabs > button[aria-selected="true"] { color: var(--on-text); background: var(--on); }
-.ui-tabs > button[aria-selected="true"]:hover { background: var(--on-hover); }
+/* The one tab strip (dom.ts `tabStrip`), along the top of what its tabs show. */
+.ui-tabs { flex: none; display: flex; font: var(--fs-text)/1 system-ui, sans-serif; border-bottom: 1px solid var(--edge); }
+.ui-tabs > button { padding: 0 4px; font: inherit; color: var(--text-2); background: none; border: 0; cursor: pointer; }
+.ui-tabs > button:hover { color: var(--text); }
 .ui-tabs > button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-.ui-tabs > button[aria-selected="true"]:focus-visible { outline-color: var(--on-text); }
+/* The tabs of a window: words, and a line under the one shown. */
+.ui-tabs.main { padding: 0 var(--sp-1); }
+.ui-tabs.main > button { min-height: 30px; padding: 0 var(--sp-2); white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.ui-tabs.main > button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+/* The views inside one of those: they share the strip's width, and the one shown is light. */
+.ui-tabs:not(.main) { background: var(--panel-solid); }
+.ui-tabs:not(.main) > button { flex: 1 1 auto; min-height: 26px; }
+.ui-tabs:not(.main) > button + button { border-left: 1px solid var(--edge); }
+.ui-tabs:not(.main) > button:hover { background: var(--surface-1); }
+.ui-tabs:not(.main) > button[aria-selected="true"] { color: var(--on-text); background: var(--on); }
+.ui-tabs:not(.main) > button[aria-selected="true"]:hover { background: var(--on-hover); }
+.ui-tabs:not(.main) > button[aria-selected="true"]:focus-visible { outline-color: var(--on-text); }
 /* A few choices side by side, one of them on. */
 .ui-seg { flex: none; display: inline-flex; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; }
 .ui-seg > button { min-height: 20px; padding: 0 8px; font: var(--fs-small)/1 system-ui, sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer; }
@@ -282,9 +290,7 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 /* These stand at the bottom of their window. */
 .pl-refine .ui-number-said { top: auto; bottom: calc(100% + 2px); }
 .flight-length .ui-time-said { top: auto; bottom: calc(100% + 2px); }
-.flight-length-note { margin-top: var(--sp-2); font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
-.flight-length-note.early { color: var(--text); border-left: 2px solid #ff4d4d; padding-left: 6px; }
-.flight-length-note:empty { display: none; }
+.flight-length-note { margin-top: var(--sp-2); }
 /* The calendar (calendar-popover.ts), in the page's top layer. */
 .ui-cal { position: fixed; inset: auto; margin: 0; padding: var(--sp-2); width: 252px; box-sizing: border-box; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); font: var(--fs-text) system-ui, sans-serif; }
 .ui-cal-head { display: flex; align-items: center; gap: 2px; margin-bottom: var(--sp-1); }
@@ -299,7 +305,25 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 .ui-cal-day:hover { background: var(--surface-2); }
 [aria-selected="true"] > .ui-cal-day { font-weight: 600; color: var(--on-text); background: var(--on); }
 .ui-cal-day:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-.ui-cal-note { font-size: var(--fs-small); color: var(--text-2); text-align: center; }
+.ui-cal-note { text-align: center; }
+/* A list of names and values (dom.ts `valueRow`): the name on the left, the value on the right. State on the row: `warn`, `bad`, `na` (there is none). */
+.ui-kv { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); font: var(--fs-text)/1.4 system-ui, sans-serif; color: var(--text-2); }
+.ui-kv > b { font-weight: 500; user-select: text; -webkit-user-select: text; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: break-word; color: var(--text); }
+.ui-kv[hidden] { display: none; }
+.ui-kv.warn > b { color: var(--warn); }
+.ui-kv.bad > b { color: var(--bad); }
+.ui-kv.na > b { font-weight: 400; color: var(--text-2); }
+/* Notes (dom.ts `note`): a hint is a line of gray text; a note, a warning and an error are boxes, told apart by the color of the bar and the tint. */
+.hint { font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
+.ui-note, .pl-ok, .pl-note, .pl-warn, .pl-fail, .pl-stale { --tone: var(--edge-strong); padding: 3px var(--sp-2); font-size: var(--fs-text); line-height: 1.4; white-space: pre-line; overflow-wrap: break-word; color: var(--text); background: var(--surface-1); border-left: 2px solid var(--tone); border-radius: var(--radius); }
+.ui-note.warn, .pl-warn, .pl-stale { --tone: var(--warn); }
+.ui-note.error, .pl-fail { --tone: var(--bad); }
+:is(.ui-note.warn, .ui-note.error, .pl-warn, .pl-fail, .pl-stale) { background: color-mix(in srgb, var(--tone) 12%, transparent); }
+.ui-note:empty { display: none; }
+/* (.pl-ok to .pl-stale: the same under their old names, for moon-editor.ts. New ones are made with `note`.) */
+/* The one tag (dom.ts `tag`): a stage in its color, or a word in gray. Not for something to press. */
+.ui-tag { display: inline-block; padding: 0 4px; font: 700 var(--fs-small)/1.4 var(--mono); white-space: nowrap; color: #0b0b12; background: var(--tag); border-radius: 3px; }
+.ui-tag:not([style]) { color: var(--text-2); background: var(--surface-2); }
 /* The numbers that always show: a small label over each. */
 .ui-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
 .ui-fact { min-width: 0; }

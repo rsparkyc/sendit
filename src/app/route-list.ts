@@ -5,7 +5,7 @@
  * list goes by what those take. It takes the top-down map's place while it is wanted, as "Where next?" does. A click on a
  * route makes it the chain, on the dates found (chain-editor.ts).
  */
-import { el, setText } from './dom';
+import { el, note, setText } from './dom';
 import type { Ratio, Route, RouteQuery } from './planning-layer';
 import type { FoundDates } from './route-dates';
 import { ranked, RouteFinder, type FinderHost, type RouteRow } from './route-finder';
@@ -59,7 +59,7 @@ export class RouteList {
     this.root = el('div', { className: 'pl-routes', hidden: true },
       el('div', { className: 'pl-routes-head' }, el('label', {}, this.title, this.to)),
       el('div', { className: 'pl-routes-head' }, el('label', {}, 'Leave at v∞ up to ', this.speed, ' km/s'), this.c3, el('label', {}, 'Flybys up to ', this.flybys)),
-      el('div', { className: 'pl-routes-caveat', textContent: `The v∞ limit only picks which routes to try, as if the ${noun}s moved on circles in one plane. On real dates a route can leave faster than that. Click one to make it the chain.` }),
+      note('hint', `The v∞ limit only picks which routes to try, as if the ${noun}s moved on circles in one plane. On real dates a route can leave faster than that. Click one to make it the chain.`, 'pl-routes-caveat'),
       this.said, this.list);
     this.to.onchange = () => {
       this.picked = this.to.value;

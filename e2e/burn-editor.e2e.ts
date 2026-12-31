@@ -337,13 +337,13 @@ test('one burn is a small panel at every width, with its warnings in view', asyn
   await expect(left).toHaveAttribute('title', /after this burn.* kg of propellant left, .* kg used$/);
   const kg = (await left.getAttribute('title'))!.match(/([\d,.]+ kg) of propellant left/)![1];
   await page.locator('.node-detail summary', { hasText: 'Details' }).click();
-  await expect(page.locator('.node-readout .kv', { hasText: 'Propellant left after burn' })).toContainText(kg);
+  await expect(page.locator('.node-readout .ui-kv', { hasText: 'Propellant left after burn' })).toContainText(kg);
   await page.locator('.node-detail summary', { hasText: 'Details' }).click();
   // More than the tanks hold: said with the values, Details closed.
   const field = row(page, 'Prograde').locator('input');
   await field.fill('90000');
   await field.press('Enter');
-  await expect(page.locator('.node-detail .error')).toContainText('Not enough propellant');
+  await expect(page.locator('.node-detail .ui-note.error')).toContainText('Not enough propellant');
   await expect(page.locator('.node-detail .ui-fact.warn')).toHaveText(/^Δv left\s*0 m\/s$/);
   await expect(page.locator('.node-readout').first()).toBeHidden();
 });

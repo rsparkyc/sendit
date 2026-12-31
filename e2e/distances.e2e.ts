@@ -112,7 +112,7 @@ async function collect(page: Page): Promise<string[]> {
       if (p?.closest('table')?.querySelector('th')?.parentElement?.textContent?.includes('B-plane miss')) continue;
       // The step of a number field ("1 km") is an amount, not a distance to a body.
       if (p?.closest('.ui-step-amount')) continue;
-      if (p && !['SCRIPT', 'STYLE'].includes(p.tagName)) rows.add(p.closest('.kv, tr, li, .event-row, .obj, label, .label, .row, .hint') ?? p);
+      if (p && !['SCRIPT', 'STYLE'].includes(p.tagName)) rows.add(p.closest('.ui-kv, tr, li, .event-row, .obj, label, .label, .row, .hint, .ui-note') ?? p);
     }
     const join = (e: Element) => {
       const parts: string[] = [];
@@ -168,7 +168,7 @@ async function audit(page: Page, name: string, tm: number | null): Promise<strin
     // Planner tabs (the overlay is built at start; open it so its live text is current).
     await page.evaluate(() => (window as any).sendit.planner.open?.());
     for (const tab of ['Transfer', 'Flyby chain']) {
-      const b = page.locator('.pl-tab', { hasText: tab });
+      const b = page.locator('.planner').getByRole('tab', { name: tab, exact: true });
       if (!(await b.isVisible())) continue;
       await b.click();
       all.push(...(await collect(page)));

@@ -47,7 +47,7 @@
  *  Selection    a white ring (dots) or a white outline (timeline spans).
  */
 
-import { el } from './dom';
+import { tag as makeTag } from './dom';
 
 /** Per-stage colors, by stage index from the bottom (S1 = 0). The spacecraft has its own. */
 const STAGE_COLORS = ['#a8967f', '#ffe14d', '#8fa2ff', '#f4f7fb'];
@@ -93,11 +93,9 @@ export function stageStyle(index: number, isSpacecraft: boolean, tag?: string): 
   return { color, hex: parseInt(color.slice(1), 16), tag: tag ?? (isSpacecraft ? 'SC' : `S${index + 1}`) };
 }
 
-/** A stage tag chip in the stage's color (palette.ts); the tag is the text cue, the color the second one. */
+/** A stage's tag (dom.ts `tag`) in its color; the text is the text cue, the color the second one. */
 export function stageChip(index: number, isSpacecraft: boolean, tag: string, title = ''): HTMLElement {
-  const c = el('span', { className: `nstage${isSpacecraft ? ' sc' : ''}`, textContent: tag, title });
-  c.style.setProperty('--stage', stageStyle(index, isSpacecraft, tag).color);
-  return c;
+  return makeTag(tag, stageStyle(index, isSpacecraft, tag).color, title);
 }
 
 // --- Maneuver gizmo (issue #5) ---------------------------------------------

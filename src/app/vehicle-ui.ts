@@ -21,7 +21,7 @@ import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
 import { bestEstimate } from './ahead';
 import { flightOver, progressKey } from './flight';
-import { button, el, esc, section, setText } from './dom';
+import { button, el, esc, note, noteHtml, section, setText, tag, valueRowHtml } from './dom';
 import { aboveZero, NumberField } from './number-field';
 import type { UiContext } from './editor-ui';
 import { stageChip } from './palette';
@@ -63,12 +63,12 @@ const DEFAULT_STAGE: Spacecraft = { wetMass: 30000, dryMass: 3000, engines: [{ t
 
 export class VehiclePanel {
   readonly root: HTMLElement;
-  private readonly note = el('div', { className: 'hint vehicle-note' });
+  private readonly note = note('hint', '', 'vehicle-note');
   private readonly preset = el('select', { title: 'Start from a catalog vehicle, or a spacecraft alone', className: 'vehicle-preset' });
   private readonly editBar = el('div', { className: 'row wrap vehicle-edit' });
   private readonly stack = el('div', { className: 'stack' });
   private readonly totals = el('div', { className: 'stack-totals' });
-  private readonly errs = el('div', { className: 'error' });
+  private readonly errs = note('error');
   /** The cards as they were built for `key`, by stage; the numbers in them are updated in place. */
   private key = '';
   private cards: { root: HTMLElement; update(): void }[] = [];
@@ -130,9 +130,9 @@ export class VehiclePanel {
     const budget = rows.reduce((x, y) => x + y.deltaV, 0);
     const ok = a && a.ok ? a : null;
     this.totals.innerHTML =
-      `<div class="kv"><span>Total budget (ideal, from the pad)</span><b class="budget-total">${fmtDv(budget)}</b></div>` +
-      (ok ? `<div class="kv"><span>Ascent needs</span><b>${fmtDv(ok.deltaV)} · reaches orbit on ${esc(rows[ok.upperStage]?.tag ?? '')}</b></div>` : a && !a.ok ? `<div class="kv bad"><span>Ascent</span><b>cannot reach orbit</b></div>` : '') +
-      (r ? `<div class="kv"><span>${projected ? 'Projected' : 'Flown (replay)'}</span><b>ascent ${fmtDv(r.ascent?.deltaV ?? 0)} + flight ${fmtDv(r.deltaV)} = ${fmtDv(r.totalDeltaV)}</b></div>` : '');
+      valueRowHtml('Total budget (ideal, from the pad)', `<span class="budget-total">${fmtDv(budget)}</span>`) +
+      (ok ? valueRowHtml('Ascent needs', `${fmtDv(ok.deltaV)} · reaches orbit on ${esc(rows[ok.upperStage]?.tag ?? '')}`) : a && !a.ok ? valueRowHtml('Ascent', 'cannot reach orbit', 'bad') : '') +
+      (r ? valueRowHtml(projected ? 'Projected' : 'Flown (replay)', `ascent ${fmtDv(r.ascent?.deltaV ?? 0)} + flight ${fmtDv(r.deltaV)} = ${fmtDv(r.totalDeltaV)}`) : '');
     // Stack, top (spacecraft) first in the DOM, so it reads as a rocket: stage 1 at the bottom.
     const k = JSON.stringify([locked, rows.map((row) => [row.tag, row.name, row.isSpacecraft, vehicleStages(plan)[row.index].engines.length])]);
     if (k !== this.key) {
@@ -148,8 +148,8 @@ export class VehiclePanel {
       const p = sp[row.index];
       const rep = r?.stages[row.index];
       const lines: string[] = [];
-      if (p.ascent === 'dropped') lines.push(`<span class="tag drop">burns out in the ascent</span>`);
-      if (p.ascent === 'reached-orbit') lines.push(`<span class="tag orbit">reaches orbit</span> with ${fmtKg(p.atStart)} left`);
+      if (p.ascent === 'dropped') lines.push(tag('burns out in the ascent').outerHTML);
+      if (p.ascent === 'reached-orbit') lines.push(`${tag('reaches orbit', 'var(--accent)').outerHTML} with ${fmtKg(p.atStart)} left`);
       if (p.requested > 0) lines.push(`nodes use ${fmtKg(p.requested)} · plan leaves ${fmtKg(p.left)} (${fmtDv(p.dvLeft)})`);
       else if (p.ascent !== 'dropped') lines.push(`plan leaves ${fmtKg(p.left)} (${fmtDv(p.dvLeft)})`);
       if (rep) lines.push(`<b>replay</b>: Δv ${fmtDv(rep.deltaV)}${rep.ascentDeltaV > 0 ? ` (ascent ${fmtDv(rep.ascentDeltaV)})` : ''} · used ${fmtKg(rep.propellantUsed)} · left ${fmtKg(rep.propellantLeft)}${rep.droppedInAscent ? ' · dropped in the ascent' : rep.separatedAt !== null ? ' · separated' : ''}`);
@@ -176,7 +176,7 @@ export class VehiclePanel {
     };
     const card = el('div', { className: `stage-card${row.isSpacecraft ? ' sc' : ''}`, dataset: { stage: String(k) } }, head, figs, el('div', { className: 'stage-live' }));
     if (locked || row.isSpacecraft) {
-      if (row.isSpacecraft && !locked) card.append(el('div', { className: 'hint', textContent: 'Edit the spacecraft under Spacecraft, below.' }));
+      if (row.isSpacecraft && !locked) card.append(note('hint', 'Edit the spacecraft under Spacecraft, below.'));
       return { root: card, update: showFigs };
     }
     // Sandbox editor for a lower stage.
@@ -356,8 +356,8 @@ export class LaunchFeedback {
     const rows = stageRows(plan);
     if (!a) { this.summary.innerHTML = ''; this.breakdown.innerHTML = ''; return; }
     if (!a.ok) {
-      this.summary.className = 'ascent-summary fail';
-      this.summary.innerHTML = `<div class="ascent-fail"><b>⚠ This vehicle cannot reach the chosen orbit.</b><div>${esc(a.reason)}</div><div class="hint">Liftoff thrust-to-weight ${a.liftoffTW.toFixed(2)}. Try a lower parking orbit, an azimuth with more rotation credit, a lighter spacecraft or more stage propellant.</div></div>`;
+      this.summary.className = 'ascent-summary';
+      this.summary.innerHTML = noteHtml('error', `<b>⚠ This vehicle cannot reach the chosen orbit.</b><div>${esc(a.reason)}</div>${noteHtml('hint', `Liftoff thrust-to-weight ${a.liftoffTW.toFixed(2)}. Try a lower parking orbit, an azimuth with more rotation credit, a lighter spacecraft or more stage propellant.`)}`, 'ascent-fail');
       this.breakdown.innerHTML = '';
       return;
     }
@@ -368,12 +368,12 @@ export class LaunchFeedback {
     const req = L.orbitalSpeed + L.rotation + L.gravity + L.drag + L.backPressure + L.steering + L.circularization;
     this.summary.className = 'ascent-summary';
     this.summary.innerHTML = this.costLine(plan, a) +
-      (scFinishes ? `<div class="hint sc-finishes">The lower stages fall short: the spacecraft finishes the ascent, spending ${fmtKg(a.stages[a.upperStage]?.propellantUsed ?? 0)} (${fmtDv(a.stages[a.upperStage]?.deltaV ?? 0)}).</div>` : '') +
-      `<div class="kv big"><span>${scFinishes ? 'Spacecraft' : 'Upper stage'} left at insertion</span><b class="upper-reserve">${fmtDv(stagePlanDv(plan, a))} · ${fmtKg(a.upperPropellant)}</b></div>` +
-      `<div class="kv"><span>Reaches orbit on</span><b>${esc(up?.tag ?? '')} ${esc(up?.name ?? '')}</b></div>` +
-      `<div class="kv"><span>Ascent Δv required</span><b class="ascent-required">${fmtDv(req)}</b></div>` +
-      (left.requested > 0 ? `<div class="kv"><span>After your nodes on ${esc(up?.tag ?? '')}</span><b>${fmtKg(left.left)} · ${fmtDv(left.dvLeft)}</b></div>` : '');
-    const line = (k: string, v: number, cls = '') => `<div class="kv${cls ? ` ${cls}` : ''}"><span>${k}</span><b>${v >= 0 ? '' : '−'}${fmtDv(Math.abs(v))}</b></div>`;
+      (scFinishes ? noteHtml('hint', `The lower stages fall short: the spacecraft finishes the ascent, spending ${fmtKg(a.stages[a.upperStage]?.propellantUsed ?? 0)} (${fmtDv(a.stages[a.upperStage]?.deltaV ?? 0)}).`, 'sc-finishes') : '') +
+      valueRowHtml(`${scFinishes ? 'Spacecraft' : 'Upper stage'} left at insertion`, `<span class="upper-reserve">${fmtDv(stagePlanDv(plan, a))} · ${fmtKg(a.upperPropellant)}</span>`, 'big') +
+      valueRowHtml('Reaches orbit on', `${esc(up?.tag ?? '')} ${esc(up?.name ?? '')}`) +
+      valueRowHtml('Ascent Δv required', `<span class="ascent-required">${fmtDv(req)}</span>`) +
+      (left.requested > 0 ? valueRowHtml(`After your nodes on ${esc(up?.tag ?? '')}`, `${fmtKg(left.left)} · ${fmtDv(left.dvLeft)}`) : '');
+    const line = (k: string, v: number, cls = '') => valueRowHtml(k, `${v >= 0 ? '' : '−'}${fmtDv(Math.abs(v))}`, cls);
     this.breakdown.innerHTML = `<details class="ascent-detail"><summary>Ascent breakdown</summary>` +
       line('Orbital speed at insertion', L.orbitalSpeed) +
       line('Climb (part of gravity)', L.climb, 'sub') +
@@ -416,7 +416,7 @@ export class LaunchFeedback {
       } else ref = `The reference launch (${refName}) cannot be computed for this vehicle.`;
     } else ref = 'Sandbox: no reference launch.';
     const detail = `${parts.length > 1 ? `Before your burns: ${parts.join(' + ')}. ` : ''}${ref}`;
-    return `<div class="launch-cost" role="status" title="${esc(detail)}"><div class="lc-main">Leaves <b class="lc-flight">${fmtDv(mine)}</b> for the flight${short ? ` · ${short}` : ''}</div><div class="lc-ref">${esc(detail)}</div></div>`;
+    return noteHtml('note', `<div class="lc-main">Leaves <b class="lc-flight">${fmtDv(mine)}</b> for the flight${short ? ` · ${short}` : ''}</div><div class="lc-ref">${esc(detail)}</div>`, 'launch-cost', `role="status" title="${esc(detail)}"`);
   }
 
   // ----- charts -----

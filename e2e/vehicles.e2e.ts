@@ -187,7 +187,7 @@ test.describe('desktop flows', () => {
     await enter(page, 'input[aria-label="S2 engine E1 vacuum thrust, kN"]', '980');
     await enter(page, 'input[aria-label="S2 engine E1 vacuum Isp, s"]', '348');
     await expect(page.locator('.upper-reserve')).toBeVisible();
-    await expect(page.locator('.stage-card[data-stage="1"] .tag.orbit')).toBeVisible();
+    await expect(page.locator('.stage-card[data-stage="1"] .ui-tag', { hasText: 'reaches orbit' })).toBeVisible();
     await page.locator('.vehicle').screenshot({ path: `${SHOTS}/4-sandbox-two-stage.png` });
     // Fly: a node on the upper stage.
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 3000 }); });
@@ -199,7 +199,7 @@ test.describe('desktop flows', () => {
     expect(r.stages).toBe(3);
     expect(r.stage).toBe(1);
     expect(r.total).toBeGreaterThan(r.asc + 490);
-    await expect(page.locator('.node-row .nstage').first()).toHaveText('S2');
+    await expect(page.locator('.node-row .ui-tag').first()).toHaveText('S2');
     await openWindow(page, 'results');
     await expect(page.locator('.dv-total')).toContainText('Δv total');
     await page.screenshot({ path: `${SHOTS}/5-sandbox-flown.png` });
@@ -266,7 +266,7 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     await fresh(page, 'geo-from-leo');
     await solveGeo(page);
     // Transfer by the upper stage; circularisation and two trims by the satellite.
-    await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
+    await expect(page.locator('.node-row .ui-tag')).toHaveText(['S3', 'SC', 'SC', 'SC']);
     await allWindows(page, false); // (no marker is drawn under one)
     await expect(page.locator('.label.marker.sep')).toHaveCount(1);
     await expect(page.locator('.tick.sep')).toHaveCount(1);
@@ -282,9 +282,9 @@ test.describe('geostationary on the vehicle, to the leaderboard', () => {
     // Delete the separation: the satellite's burn goes back to the upper stage. Undo restores it.
     await openWindow(page, 'burn');
     await page.locator('.sep-row').getByRole('button', { name: /Delete separation/ }).click();
-    await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'S3', 'S3', 'S3']);
+    await expect(page.locator('.node-row .ui-tag')).toHaveText(['S3', 'S3', 'S3', 'S3']);
     await page.locator('.topbar').getByRole('button', { name: /Undo the last plan edit/ }).click();
-    await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
+    await expect(page.locator('.node-row .ui-tag')).toHaveText(['S3', 'SC', 'SC', 'SC']);
     await settled(page);
     expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(planned.digest);
     // Drag the separation on the timeline: it moves (one undo step), then undo.

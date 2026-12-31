@@ -15,7 +15,7 @@ describe('a pass that is too low', () => {
     expect(lowPassText('titan', 1000e3)).toBe('Too low: 1,000 km alt is inside the atmosphere of Titan, where the flight ends. The lowest safe pass at Titan is 1,525 km alt.');
     expect(lowPassText('mercury', 20e3)).toBe('Too low: the lowest safe pass at Mercury is 50 km alt, and this is 20 km alt.');
     expect(lowPassText('mercury', 0)).toMatch(/^Too low: 0 km alt is at or below the surface of Mercury\. The lowest/);
-    expect(lowPassHtml('titan', 1000e3)).toContain('pl-warn');
+    expect(lowPassHtml('titan', 1000e3)).toContain('ui-note warn');
     setDistanceMode('radius');
     expect(lowPassText('mercury', 20e3)).toBe('Too low: the lowest safe pass at Mercury is 2,489 km radius, and this is 2,459 km radius.');
   });

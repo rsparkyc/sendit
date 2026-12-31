@@ -5,7 +5,7 @@
  */
 import { bestEstimate } from './ahead';
 import { ask } from './ask-dialog';
-import { el } from './dom';
+import { el, note } from './dom';
 import type { Editor } from './editor';
 import { keptFold } from './folds';
 import { burnsIgnited, nowT } from './flight';
@@ -97,9 +97,9 @@ export class PlannedPasses {
     const flown = rows.filter((r) => r.classList.contains('past')), toCome = rows.filter((r) => !r.classList.contains('past'));
     if (flown.length) kids.push(keptFold('course-flown', `${flown.length} flown`, false, el('div', { className: 'pl-planlist' }, table(flown))));
     if (toCome.length) kids.push(el('div', { className: 'pl-planlist' }, table(toCome)));
-    if (!rows.length) kids.push(el('div', { className: 'hint', textContent: s.planned ? 'The flight as planned passes no body.' : whyNone(s) }));
+    if (!rows.length) kids.push(note('hint', s.planned ? 'The flight as planned passes no body.' : whyNone(s)));
     const rest = restText(pairs, now);
-    if (rest) kids.push(el('div', { className: 'hint pl-rest', textContent: rest }));
+    if (rest) kids.push(note('hint', rest, 'pl-rest'));
     const keep = button('Keep this plan as the one to compare with', () => void this.keep(), 'small pl-keep');
     keep.title = 'From here on the flight is held against the plan as it stands now, its burns ahead exactly as commanded';
     keep.disabled = isHistorical(s.missionId) || !s.plan.burns.length;
