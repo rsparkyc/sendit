@@ -3,6 +3,7 @@
  * to be orbited, which the Virtual orbit window says. Screenshots go to test-results/mars-moons/.
  */
 import { expect, test, type Page } from './test';
+import { openWindow, windowOf } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = process.env.MARS_MOONS_SHOTS ?? 'test-results/mars-moons';
@@ -58,3 +59,23 @@ for (const [id, dist] of [['phobos', 6.6e4], ['deimos', 3.8e4]] as const) {
     }
   });
 }
+
+test('a virtual orbit does not go to a moon that holds none, and says why', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, 't=2027-01-01T12:00:00&frame=in:mars&focus=mars&dist=8e7');
+  await openWindow(page, 'target');
+  const win = windowOf(page, 'target'), about = win.locator('.vo-fields select'), none = win.locator('.vo-none');
+  const orbit = () => page.evaluate(() => { const o = (window as any).sendit.virtual.orbit; return { body: o.body, rp: o.rp }; });
+  await win.locator('.vo-new').click();
+  if (!(await about.isVisible())) await win.getByText('Exact values').click();
+  await about.selectOption('mars');
+  const mars = await orbit();
+  expect(mars.body).toBe('mars');
+  await about.selectOption('phobos');
+  await expect(none).toHaveText(/^Nothing stays in orbit around Phobos: .* even at its surface\.$/);
+  await expect(about).toHaveValue('mars');
+  expect(await orbit()).toEqual(mars);
+  await page.screenshot({ path: `${SHOTS}/no-orbit.png` });
+  await about.selectOption('earth');
+  await expect(none).toBeHidden();
+});

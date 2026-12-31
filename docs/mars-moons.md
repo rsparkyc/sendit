@@ -67,6 +67,7 @@ Mars's pull takes over 7 km from the center of Phobos, inside it, and 8 km from 
 that, not by name:
 
 - **Aiming a flyby** works. Where other bodies are aimed at from the edge of their sphere, these are aimed at 1/50 and 1/500 of their own turn before the pass (`transfer.ts` `stagingOffsets`).
+- **On the map** they are named like other moons, but where they would be within 12 pixels of their planet they make way for it (unless in focus or targeted).
 - **Passes, targets and impacts** are found and shown as for other bodies.
 - **Virtual orbits, and starts in orbit** say why nothing stays in orbit there (`no-orbits.ts`). A virtual orbit stays around the planet.
 - **Capture, moon tours and flyby chains** leave them out: they bend no path that a craft would notice.

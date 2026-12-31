@@ -173,11 +173,13 @@ fn no_flight_leaps_over_a_moon() {
         let tc = 8.6e8 + 3e8 * rnd.unit();
         let mut s = [0.0; 6];
         Ephemeris::body_state(&mut w.eph, moon, tc, &mut s);
-        let v = 100.0 * 80f64.powf(rnd.unit());
+        let u = rnd.unit();
+        let v = 100.0 + 7900.0 * u * u * u;
         let along = rnd.direction();
         let out = rnd.across(along);
         // A third of them below the surface, most of the others within some radii.
-        let b = if i % 3 == 0 { radius * 0.95 * rnd.unit() } else { radius * 1.02 + 3e5 * rnd.unit().powi(4) };
+        let u = rnd.unit() * if i % 3 == 0 { 1.0 } else { rnd.unit() };
+        let b = if i % 3 == 0 { radius * 0.95 * u } else { radius * 1.02 + 3e5 * u * u };
         let mut y = [0.0; 7];
         for k in 0..3 {
             y[k] = s[k] + b * out[k];
