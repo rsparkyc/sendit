@@ -1,5 +1,5 @@
 /**
- * An orbit picked on "Where next?" as a leg of the chain: which of the planets it meets to fly between, and where in the chain
+ * An orbit picked on the Tisserand Graph as a leg of the chain: which of the planets it meets to fly between, and where in the chain
  * that leg goes. Pure; pass-map.ts offers the choices and chain-editor.ts makes the one taken.
  */
 

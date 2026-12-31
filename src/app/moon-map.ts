@@ -1,6 +1,6 @@
 /**
  * The map of a tour of moons (moon-editor.ts): every orbit about the planet is a point, its closest across and its farthest up, with
- * each moon's lines of equal v∞. The map itself is the one of "Where next?" in the Flyby chain tab (OrbitMap in pass-map.ts): here is what a tour has on it, and what is said of that.
+ * each moon's lines of equal v∞. The map itself is the one of the Tisserand Graph in the Flyby chain tab (OrbitMap in pass-map.ts): here is what a tour has on it, and what is said of that.
  * On it the orbits the tour goes through, joined in order and in the color of the moon that turned the ship; what the pass
  * looked at could have done; and the goal. Pointing says what an orbit is, a click on one of the tour's looks at that pass, and one on a pass that can come next takes it.
  */

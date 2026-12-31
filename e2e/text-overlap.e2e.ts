@@ -162,7 +162,7 @@ test('Burns: a burn that was flown has no note, the times are whole at 388 px, a
   expect.soft(plain(await prop.getAttribute('title'))).toBe(plain(await prop.textContent()));
 });
 
-test('Dates break at no hyphen in the narrowest Orbit and in Suggest routes; Where next? enlarged says which planet it leaves, and a flyby its two numbers', async ({ page }) => {
+test('Dates break at no hyphen in the narrowest Orbit and in the Routes tab; the Tisserand Graph enlarged says which planet it leaves, and a flyby its two numbers', async ({ page }) => {
   test.setTimeout(240_000);
   await fly(page, 150, 2900);
   await clock(page, 'utc');
@@ -198,7 +198,7 @@ test('Dates break at no hyphen in the narrowest Orbit and in Suggest routes; Whe
     expect.soft(await notes.evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight).length), `${width} px`).toBe(0);
   }
   await pl.evaluate((e) => { (e as HTMLElement).style.width = '340px'; });
-  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await pl.getByRole('tab', { name: 'Tisserand Graph', exact: true }).click();
   await pl.getByRole('button', { name: /^Enlarge/ }).click();
   const leaving = pl.locator('.pl-where-head select');
   await expect.soft(leaving.locator('option:checked')).toHaveText(/^\d\. [A-Z]/);
