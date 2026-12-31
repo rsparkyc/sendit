@@ -448,7 +448,7 @@ export class PassMap {
       const info = passInfo(s.pass!, at.pump, d.muSun);
       if (info) return [...this.about(info), ...(leg && info.mark ? [`Leg ${leg}, as flown`] : [])];
     }
-    if (at?.key && leg) return [`Leg ${leg}, as flown`, this.sizes(at.orbit, orbitPeriod(at.orbit, d.muSun)), this.speeds(at.orbit), 'Click to choose this orbit'];
+    if (at?.key && leg) return [`Leg ${leg}, as flown`, this.sizes(at.orbit, orbitPeriod(at.orbit, d.muSun)), this.speeds(at.orbit), ...(meets(at.orbit, d.bodies, d.muSun).length > 1 ? ['Click to choose this orbit'] : [])];
     const orbit = at?.orbit ?? this.chosen?.orbit;
     return orbit ? this.anywhere(orbit, !!at) : this.overview();
   }

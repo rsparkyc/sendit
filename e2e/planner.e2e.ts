@@ -1749,12 +1749,13 @@ test('flyby chain: a leg on Where next? says which it is and what it meets, and 
   const at = [b.x + b.width / 2, b.y + b.height / 2] as const;
   await page.mouse.move(...at);
   await expect(text).toContainText('Leg 2, as flown');
+  // (Its closest is outside the circle Mercury has on this map: only Venus has a line there, and no leg is offered.)
   await expect(text).toContainText(/[\d.]+ × [\d.]+ AU, period \d+ days/);
-  await expect(text).toContainText(/v∞ .*Mercury [\d.]+/);
+  await expect(text).toContainText(/v∞ Venus [\d.]+ km\/s$/);
   await expect(pl.locator('.pl-where-pic')).toHaveCSS('cursor', 'pointer');
   await page.mouse.click(...at);
   await expect(pl.locator('.pl-chosen')).toHaveCount(1);
-  await expect(pl.locator('select[title="Leg on the orbit chosen"] option').first()).toHaveText('Venus to Mercury: leg 2');
+  await expect(pl.locator('select[title="Leg on the orbit chosen"] option').first()).toHaveText('This orbit goes between no two planets');
   await expect(pl.locator('.pl-stop')).toHaveCount(3);
   // From an orbit off the line, Shift and an arrow go back to the nearest point.
   await pl.locator('.pl-where-pic').press('PageDown');
