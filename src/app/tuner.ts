@@ -185,6 +185,16 @@ export abstract class Stepper {
     if (this.input.value !== this.shown) this.input.value = this.shown;
     this.input.removeAttribute('aria-invalid');
     this.typed = false;
+    if (this.cut) this.sayCut();
+  }
+
+  /** What the tooltip begins with while the box is too narrow for its text: all of it. */
+  private cut = '';
+  private sayCut(): void {
+    const i = this.input;
+    const rest = i.title.startsWith(this.cut) ? i.title.slice(this.cut.length) : i.title;
+    this.cut = i.scrollWidth > i.clientWidth ? `${i.value} · ` : '';
+    if (i.title !== this.cut + rest) i.title = this.cut + rest;
   }
 
   /** Take what was typed, if anything was; false when it is not a value. */
@@ -214,6 +224,7 @@ export abstract class Stepper {
   private wireInput(): void {
     const i = this.input;
     i.addEventListener('input', () => { this.typed = true; });
+    i.addEventListener('pointerenter', () => this.sayCut()); // (after PartField's tooltip, which its root's makes)
     i.addEventListener('change', () => this.commit());
     i.addEventListener('blur', () => this.flush());
     i.addEventListener('keydown', (e) => {

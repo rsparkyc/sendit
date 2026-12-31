@@ -96,7 +96,7 @@ input.ui-range.fw-opacity { width: 36px; margin-inline: 2px; }
 .ui-fold > summary::-webkit-details-marker { display: none; }
 .ui-fold > summary::before { content: '▸'; color: var(--text-2); width: 8px; }
 .ui-fold[open] > summary::before { content: '▾'; }
-.ui-fold-note { flex: 1; min-width: 0; text-align: right; font-size: var(--fs-small); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-fold-note { flex: 1; min-width: 0; text-align: right; font-size: var(--fs-small); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; line-height: 13px; white-space: pre; } /* (Two short lines fit the title's line: a line break in the text.) */
 .ui-fold[open] > summary > .ui-fold-note { visibility: hidden; }
 .ui-fold > :not(summary) { margin-bottom: var(--sp-2); }
 .ui-fold .ui-fold { margin-left: var(--sp-3); margin-bottom: 0; }

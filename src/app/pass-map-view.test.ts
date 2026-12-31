@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { passLayers } from './pass-map';
-import { bodyLine, graph, graphSvg, mapFrame, mapScale, meets, onMap, orbitSize, overlaySvg, passInfo, passScene, pointed, reachOf, speedsText, spotOf, type MapBody, type MapPoint, type PassMapData, type Spot } from './pass-map-view';
+import { badgesOver, bodyLine, graph, graphSvg, mapFrame, mapScale, meets, onMap, orbitSize, overlaySvg, passInfo, passScene, pointed, reachOf, speedsText, spotOf, type MapBody, type MapPoint, type PassMapData, type Spot } from './pass-map-view';
 import { arrivalLeast, vInfAt, type ChainResult, type Orbit } from './planning-layer';
 import { tourLook } from './moon-view';
 import { systemView } from './system-view';
@@ -92,6 +92,27 @@ describe('Tisserand Graph', () => {
       const { x } = mapScale(q);
       expect((x(MARS.orbit.ra) - x(MERCURY.orbit.rp)) / (q.r - q.l)).toBeGreaterThan(0.45);
     }
+  });
+
+  it('the numbers on the lines make way for the circled numbers of the legs, and only for those', () => {
+    let over = 0;
+    for (const [w, h] of [[290, 240], [430, 380], [900, 300]]) for (const pump of [0.8, 1.1, 1.4, 1.7, 2]) {
+      const q = mapFrame(w, h), lines = graph(ALL, MU, q), strong = new Set(['earth', 'venus', 'mercury']);
+      const { points } = layers(chain(8e3, pump));
+      const { x, y } = mapScale(q);
+      const legs = points.filter((p) => p.key.startsWith('leg:') && onMap(p.orbit)).map(({ orbit: o }) => [x(o.rp), y(o.ra)]);
+      /** Px from the middle of a circle (r 7.5 and its edge) to the nearest text. */
+      const gap = (all: { x: number; y: number; w: number; h: number }[]) => Math.min(...all.flatMap((b) => legs.map(([px, py]) => Math.hypot(Math.max(b.x - px, 0, px - b.x - b.w), Math.max(b.y - py, 0, py - b.y - b.h)))));
+      const plain = graphSvg(lines, q, strong).taken;
+      const keep = badgesOver(points, q, plain);
+      if (gap(plain) < 8.25) expect(keep).toHaveLength(legs.length);
+      if (!keep.length) continue;
+      over++;
+      const { svg, taken } = graphSvg(lines, q, strong, 'pl-map', keep);
+      expect(gap(taken)).toBeGreaterThan(11);
+      for (const b of ALL) expect(svg.includes(`>${b.name}</text>`)).toBe(true);
+    }
+    expect(over).toBeGreaterThan(2);
   });
 
   it('of points that lie on each other the one seen is meant, not a dead end hidden under it', () => {
