@@ -1,7 +1,7 @@
 // Capture at a planet by flybys of its moons (moon-editor.ts, #310): picked by hand from the map and the list, taken back, kept over
 // a reload, flown into the plan as one line of burns, undone. The flight that arrives is a saved one (Earth, Venus, Earth, Earth, Jupiter).
 import { readFileSync } from 'node:fs';
-import { mapView, measure, noteTrouble, scrollersIn, wheelOver, zoomAt } from './orbit-map';
+import { atRest, mapView, measure, noteTrouble, scrollersIn, wheelOver, zoomAt, zoomButtons } from './orbit-map';
 import { expect, test, type Page } from './test';
 import { openWindow } from './windows';
 
@@ -354,13 +354,21 @@ test('a tour of moons: the map enlarged scrolls away to the goal, the list and t
     await measure(where, []);
     expect(Math.abs(await top(column) - left)).toBeLessThanOrEqual(1);
     await wheelOver(column, -1e5);
+    // The zoom buttons come beside its name, not over it, and nothing moves.
+    const MAP = ['moonUi', 'map', 'map'], plain = await zoomButtons(where), p = (await where.locator('.pl-where-pic').boundingBox())!;
+    expect(plain).toMatchObject({ shown: 0, wrong: [] });
+    await zoomAt(page, MAP, [Math.round(p.x + p.width * 0.6), Math.round(p.y + p.height / 2)], 4);
+    expect(await zoomButtons(where)).toEqual({ ...plain, shown: 2 });
+    await page.screenshot({ path: `${SHOTS}/moon-map-${width}-buttons.png` });
+    await tour.getByRole('button', { name: 'Reset zoom' }).click();
+    await atRest(page, MAP);
     await wheelOver(column, 60);
     const [dot] = await measure(where, ['circle.pl-next-dot:not(.dead)'], true);
     await page.mouse.move(...dot.at);
     await expect(text).toContainText('click to go there');
     expect(await top(column)).toBe(60);
     // It zooms about the pointer, with more lines and the same dot there; Reset zoom has the whole of it again.
-    const MAP = ['moonUi', 'map', 'map'], home = await mapView(page, MAP), few = await tour.locator('.pl-planet-line').count();
+    const home = await mapView(page, MAP), few = await tour.locator('.pl-planet-line').count();
     const said = await text.textContent();
     await zoomAt(page, MAP, dot.at, 8);
     expect((await mapView(page, MAP)).zoom[0]).toBeGreaterThan(3);

@@ -84,9 +84,10 @@ export class OrbitMap {
   private dragged = false;
 
   constructor(private readonly host: OrbitMapHost, { head = null, foot = null }: { head?: HTMLElement | null; foot?: HTMLElement | null } = {}) {
-    // (The button is over the picture, not in a corner of it: a small map has no room there beside nine planets' names.)
+    // (The buttons are over the picture, not in a corner of it: a small map has no room there beside nine planets' names, and they would cover a mark.)
     const plot = el('div', { className: 'pl-where-plot' });
     this.axes = new PlotAxes(plot, this.pic, {
+      signs: true,
       area: () => {
         const { l, t, r, b } = this.frame();
         return { x: l, y: t, w: r - l, h: b - t };
@@ -94,8 +95,8 @@ export class OrbitMap {
       limits: () => mapLimits(this.v!.look),
       draw: () => this.redraw(),
     });
-    plot.append(this.pic, this.boxed, this.axes.buttons, this.axes.hintBox);
-    this.root = el('div', { className: 'pl-where' }, el('div', { className: 'pl-where-head' }, head, this.big.btn), plot, el('div', { className: 'pl-where-said' }, this.text, this.note), foot);
+    plot.append(this.pic, this.boxed, this.axes.hintBox);
+    this.root = el('div', { className: 'pl-where' }, el('div', { className: 'pl-where-head' }, head, this.axes.buttons, this.big.btn), plot, el('div', { className: 'pl-where-said' }, this.text, this.note), foot);
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
       this.draw();

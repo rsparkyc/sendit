@@ -9,7 +9,7 @@
 import { passText } from '../src/app/chain-views';
 import type { FlybyReport } from '../src/app/planning-layer';
 import { expect, test, type Locator, type Page } from './test';
-import { atRest, mapView, noteTrouble, scrollersIn, wheelOver, zoomAt } from './orbit-map';
+import { atRest, mapView, noteTrouble, scrollersIn, wheelOver, zoomAt, zoomButtons } from './orbit-map';
 import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -1891,6 +1891,37 @@ test('flyby chain: the Tisserand Graph points at nothing once the pointer has le
   }
   expect(stuck).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test('flyby chain: the zoom buttons of the Tisserand Graph are never over it, and nothing moves as they come, at any size and in wider fonts', async ({ page }) => {
+  const pl = await whereNext(page);
+  await viewTab(pl, 'Tisserand Graph').click();
+  const MAP = ['chainUi', 'where', 'map'], where = pl.locator('.pl-where'), pic = where.locator('.pl-where-pic');
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  for (const big of [false, true]) {
+    if (big) await pl.getByRole('button', { name: 'Enlarge', exact: true }).click();
+    for (const [width, height] of [[1310, 865], [984, 620], [460, 740], [340, 740]]) {
+      await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+      for (const css of ['letter-spacing: 0', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
+        const style = await page.addStyleTag({ content: `.pl-views :not(svg, svg *) { ${css} !important; }` });
+        const at = `${big ? 'large' : 'small'}, ${width} × ${height}, ${css}`;
+        await frames();
+        // The word before the choice is there, but where there is no room for it.
+        const word = await where.locator('.pl-where-head > label').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e.firstChild!); return r.getBoundingClientRect().bottom > e.getBoundingClientRect().top + 5; });
+        if (big || width !== 984) expect(word, at).toBe(true);
+        const was = await zoomButtons(where);
+        expect(was, at).toMatchObject({ shown: 0, wrong: [] });
+        const b = (await pic.boundingBox())!;
+        await zoomAt(page, MAP, [Math.round(b.x + b.width * 0.6), Math.round(b.y + b.height / 2)], 4);
+        expect(await zoomButtons(where), at).toEqual({ ...was, shown: 2 });
+        if (css === 'letter-spacing: 0') await page.screenshot({ path: `${SHOTS}/4y-zoom-buttons-${big ? 'large' : 'small'}-${width}.png` });
+        await where.getByRole('button', { name: 'Reset zoom' }).click();
+        await atRest(page, MAP);
+        expect(await zoomButtons(where), at).toEqual(was);
+        await style.evaluate((e) => (e as HTMLElement).remove());
+      }
+    }
+  }
 });
 
 test('flyby chain: the Tisserand Graph zooms and moves as the plots do, with more lines the closer it is, and a click takes what is under it', async ({ page }) => {
