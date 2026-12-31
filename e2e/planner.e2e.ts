@@ -846,8 +846,43 @@ test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels;
     await page.mouse.down();
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 6 });
   };
+  /** The line where the stop would land (a pseudo-element, of the card or of its row), and what is around it, in px down the page. */
+  const landing = (to: number) => pl.locator('.pl-stop').nth(to).evaluate((card) => {
+    const lines = [card, ...card.children].flatMap((e) => {
+      const s = getComputedStyle(e, '::after');
+      if (s.content !== '""' || s.position !== 'absolute') return [];
+      const top = e.getBoundingClientRect().top + e.clientTop + parseFloat(s.top);
+      return [{ top, bottom: top + parseFloat(s.height) }];
+    });
+    const { top, bottom } = card.querySelector('.pl-stop-row')!.getBoundingClientRect();
+    return { lines, row: { top, bottom }, arrival: card.querySelector('.pl-capture-row select')?.getBoundingClientRect().top ?? null };
+  });
+  /** With a stop held over the last one, the line is under that stop's row and over the choice of arrival. */
+  const landsLast = async (shot: string) => {
+    await carry(1, 3);
+    await expect(pl.locator('.pl-stop').nth(3)).toHaveAttribute('data-drop', 'below');
+    const { lines, row, arrival } = await landing(3);
+    await page.screenshot({ path: `${SHOTS}/${shot}.png` });
+    expect(lines).toHaveLength(1);
+    expect(lines[0].bottom - lines[0].top).toBeCloseTo(3, 1);
+    expect(lines[0].top).toBeGreaterThanOrEqual(row.bottom - 0.5);
+    expect(lines[0].bottom).toBeLessThanOrEqual(arrival! + 0.5);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+  };
   const first = await state();
   expect(first.map((x) => x.slice(0, -11))).toEqual(['1. Depart earth', '2. Flyby venus', '3. Flyby earth', '4. Arrive jupiter']);
+  await landsLast('4g-chain-reorder-last');
+  // Between two rows it is in the gap before the one it is dropped on, or after it, by the way it goes.
+  for (const [from, to, edge] of [[3, 1, 'above'], [0, 1, 'below']] as const) {
+    await carry(from, to);
+    await expect(pl.locator('.pl-stop').nth(to)).toHaveAttribute('data-drop', edge);
+    const { lines: [line], row } = await landing(to);
+    expect(edge === 'above' ? line.top - row.top : line.bottom - row.bottom).toBeCloseTo(edge === 'above' ? -3 : 3, 1);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+  }
+  expect(await state()).toEqual(first);
   // Escape in mid-drag puts it back, and does not close the planner.
   await carry(3, 1);
   await expect(pl.locator('.pl-stop').nth(1)).toHaveAttribute('data-drop', 'above');
@@ -884,7 +919,22 @@ test('flyby chain: drag a stop or use the arrow keys to reorder; Escape cancels;
   expect((await state()).map((x) => x.slice(0, -11))).toEqual(['1. Depart venus', '2. Flyby earth', '3. Flyby earth', '4. Arrive jupiter']);
   for (let i = 0; i < 2; i++) if (JSON.stringify(await state()) !== JSON.stringify(first)) await undo.click();
   expect(await state()).toEqual(first);
-  await undo.click();
+  // With a capture's fields under the last row as well.
+  await pl.locator('select[title="At the last stop"]').selectOption('ellipse');
+  await expect(pl.locator('.pl-capture-fields')).toBeVisible();
+  await landsLast('4g-chain-reorder-last-capture');
+  // The last stop itself, carried up and held where it is.
+  await carry(3, 1);
+  await page.screenshot({ path: `${SHOTS}/4g-chain-reorder-last-up.png` });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await carry(3, 3);
+  await expect(pl.locator('.pl-stop.dragging')).toHaveCount(1);
+  await expect(pl.locator('.pl-stop[data-drop]')).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/4g-chain-reorder-stays.png` });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  for (let i = 0; i < 2; i++) await undo.click();
   await expect(undo).toBeDisabled();
   await expect(pl.locator('.pl-stop')).toHaveCount(3);
   expect(errors).toEqual([]);

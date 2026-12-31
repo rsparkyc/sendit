@@ -140,9 +140,11 @@
 }
 .pl-stop.dragging { z-index: 2; background: rgb(var(--win-rgb)); box-shadow: 0 0 0 1px var(--edge-strong); opacity: 0.85; }
 .pl-stop.dragging .pl-grip { cursor: grabbing; }
-.pl-stop[data-drop]::after { content: ''; position: absolute; z-index: 3; background: var(--text); border-radius: 2px; inset: auto 0; height: 3px; }
-.pl-stop[data-drop="above"]::after { top: -3px; }
-.pl-stop[data-drop="below"]::after { bottom: -3px; }
+/* (It goes by the stop's row: the last card has the arrival under that.) */
+.pl-stop[data-drop] > .pl-stop-row { position: relative; }
+.pl-stop[data-drop] > .pl-stop-row::after { content: ''; position: absolute; z-index: 3; background: var(--text); border-radius: 2px; inset: auto 0; height: 3px; }
+.pl-stop[data-drop="above"] > .pl-stop-row::after { top: -3px; }
+.pl-stop[data-drop="below"] > .pl-stop-row::after { bottom: -3px; }
 .pl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; font-size: var(--fs-small); color: var(--text-2); }
 .pl-chip { min-height: 22px; padding: 1px 7px; font-size: var(--fs-small); border-radius: 11px; }
 .pl-choice { flex: 1 1 auto; }
