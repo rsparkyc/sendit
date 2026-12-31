@@ -16,7 +16,7 @@ import { isHistorical, missionById } from './missions';
 import { byChance } from './kept-tour';
 import { samePass } from './pass-scale';
 import { BODIES } from './physics';
-import { button, field2, fold, FlybyDistance, pane, PassSidePicker, Stale } from './planner-widgets';
+import { busyLine, button, field2, fold, FlybyDistance, pane, PassSidePicker, Stale } from './planner-widgets';
 import { PlannedPasses, passTable, whyNone } from './profile-ui';
 import { passFor } from './profile';
 import { passPairs } from './profile-view';
@@ -113,7 +113,7 @@ export class CoursePane {
       this.out,
       this.passes.root,
       fold('How this works', note('hint', 'No burn goes exactly as planned, and how it went is only found out by tracking the craft as time passes. Here you plan one correction at a time, from what is known now. Early is cheap but inaccurate; late is accurate but dear.')),
-    ], [this.go]);
+    ], [busyLine(this.go)]);
     this.aimSel.onchange = () => { this.aimTouched = true; this.syncAim(); this.store.set({ selectedPass: this.passAimed(this.store.get()) }); };
     this.burnSel.onchange = () => { this.burnSel.dataset.touched = '1'; };
     this.when.onchange = () => { if (this.when.value !== 'picked') this.picked = null; };
