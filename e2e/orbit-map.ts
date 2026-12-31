@@ -1,5 +1,5 @@
 /** The map of orbits (pass-map.ts OrbitMap, `.pl-where`: the Tisserand Graph and the tour of moons) as the specs measure it. */
-import type { Locator } from './test';
+import { expect, type Locator } from './test';
 
 export interface Spot {
   /** Its box, px of the page. */
@@ -68,3 +68,19 @@ export async function noteTrouble(where: Locator, get: string[], texts: string[]
     return out;
   }, { get, texts });
 }
+
+/** A real wheel, with the pointer over the middle of `main`, which scrolls. Until it stays where it glides to. */
+export async function wheelOver(main: Locator, dy: number): Promise<void> {
+  const b = (await main.boundingBox())!, was = await main.evaluate((e) => e.scrollTop);
+  await main.page().mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await main.page().mouse.wheel(0, dy);
+  await expect.poll(() => main.evaluate((e) => e.scrollTop)).not.toBe(was);
+  await main.evaluate((e) => new Promise<void>((done) => {
+    let [last, still] = [e.scrollTop, 0];
+    const look = () => { still = e.scrollTop === last ? still + 1 : 0; last = e.scrollTop; if (still > 5) done(); else requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+  }));
+}
+
+/** What scrolls by itself within `main`. */
+export const scrollersIn = (main: Locator): Promise<string[]> => main.evaluate((e) => [...e.querySelectorAll('*')].filter((c) => !c.closest('select, svg') && /auto|scroll/.test(getComputedStyle(c).overflowY) && c.scrollHeight > c.clientHeight + 1).map((c) => String(c.className)));

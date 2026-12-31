@@ -22,7 +22,7 @@ export interface TourOnMap {
   /** The passes that can come next, the best first, and the one looked at. */
   next?: readonly MoonNext[];
   aimed?: number | null;
-  /** Why there is nothing to click, or no tour: said under the map, as the list is hidden while that is enlarged. */
+  /** Why there is nothing to click, or no tour: said under the map too, as the list is out of view while that is enlarged. */
   say?: string;
   /** What comes next is still being worked out: this is said of it. */
   wait?: string;

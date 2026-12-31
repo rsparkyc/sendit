@@ -356,7 +356,10 @@ export class PlannerWindow {
     const moons = id === 'chain' && this.atMoons;
     // (In the page only while it shows: its parts go by the names the chain's have.)
     if (moons !== this.moonUi.root.isConnected) {
-      if (moons) this.chainUi.root.after(this.moonUi.root);
+      if (moons) {
+        this.chainUi.root.after(this.moonUi.root);
+        this.moonUi.shown();
+      }
       else this.moonUi.root.remove();
     }
     this.chainUi.root.hidden = moons;

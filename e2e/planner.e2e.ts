@@ -9,7 +9,7 @@
 import { passText } from '../src/app/chain-views';
 import type { FlybyReport } from '../src/app/planning-layer';
 import { expect, test, type Locator, type Page } from './test';
-import { noteTrouble } from './orbit-map';
+import { noteTrouble, scrollersIn, wheelOver } from './orbit-map';
 import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -1328,19 +1328,7 @@ test('flyby chain: the Tisserand Graph enlarged scrolls away to the stops, the p
   const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   /** Everything's place, in the usual layout. */
   const places = async () => { await frames(); return [await box(strip), await box(pic), await box(stops), await box(results), await box(foot), await body.evaluate((e) => e.scrollTop)]; };
-  /** The wheel, with the pointer over the middle of what is in view. */
-  const wheel = async (dy: number) => {
-    const b = await box(main), was = await main.evaluate((e) => e.scrollTop);
-    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-    await page.mouse.wheel(0, dy);
-    await expect.poll(() => main.evaluate((e) => e.scrollTop)).not.toBe(was);
-    // (It glides to where it goes.)
-    await main.evaluate((e) => new Promise<void>((done) => {
-      let [last, still] = [e.scrollTop, 0];
-      const look = () => { still = e.scrollTop === last ? still + 1 : 0; last = e.scrollTop; if (still > 5) done(); else requestAnimationFrame(look); };
-      requestAnimationFrame(look);
-    }));
-  };
+  const wheel = (dy: number) => wheelOver(main, dy);
   // Beside the results, one column, and a very low window.
   for (const [width, height] of [[1310, 865], [460, 740], [460, 420]]) {
     const at = `${width} × ${height}`;
@@ -1362,7 +1350,7 @@ test('flyby chain: the Tisserand Graph enlarged scrolls away to the stops, the p
     expect(await box(foot), at).toEqual(usual[4]);
     await page.screenshot({ path: `${SHOTS}/4q-large-top-${width}x${height}.png` });
     // One thing scrolls: nothing in it does by itself.
-    expect(await main.evaluate((e) => [...e.querySelectorAll('*')].filter((c) => !c.closest('select, svg') && /auto|scroll/.test(getComputedStyle(c).overflowY) && c.scrollHeight > c.clientHeight + 1).map((c) => c.className)), at).toEqual([]);
+    expect(await scrollersIn(main), at).toEqual([]);
     // What is pointed at is right after a scroll, too.
     if (width === 1310) {
       await wheel(80);
