@@ -1144,7 +1144,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three color pairs (palette.ts `GIZMO`;
   filled = plus, ring = minus, each labeled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
   handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);
-  dragging the dashed center grip moves the node along the trajectory (burn time). Each drag is one undo step. The
+  dragging the dashed center grip moves the burn in time, along the flight without it (`burn-way.ts`): the flight up to its
+  ignition, then the coast it leaves (purple, drawn for the drag), since a burn that is moved does not happen where it was.
+  The way stays the same during the drag, for any burn, and ends where the burns before and after it do not let it on. The
+  next burn's coast comes with every replay; a later one's is asked for when that burn is selected, and until it is there
+  the grip goes back but not on. A coast is sent some 130 low orbits far, and grows from the burn's new time as the grip
+  gets on. Whether the way is seen does not matter: behind a body the grip goes on, dimmed (`path-drag.ts`). Where the two halves of
+  an orbit are drawn together, at the limb or edge-on, it goes on the way it was going, so a pointer that turns back there takes
+  it around. The text under the grip says when the burn ignites and where the ship is then. Each drag is one undo step. The
   handles are DOM elements over the canvas: a touch that starts on one edits, any other touch moves the camera.
   Each handle pair lies along its burn axis as the camera sees it (the node's frame at the node: prograde, normal,
   radial out from the spacecraft state relative to the reference body, built as the physics builds the thrust
