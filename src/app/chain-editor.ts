@@ -35,7 +35,7 @@ import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Pre
 import { freeLine, snapToFree } from './free-flyby';
 import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
 import type { PlotPicture } from './porkchop-view';
-import { button, el, esc, slider, sliderRow, tabStrip, type TabStrip } from './dom';
+import { button, el, esc, noteHtml, slider, sliderRow, tabStrip, type TabStrip } from './dom';
 import { ChainMap, PassView } from './chain-views';
 import { leftForCapture, remedyButton, type Remedy } from './chain-remedy';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
@@ -1911,7 +1911,7 @@ export class ChainEditor {
       return ok;
     } catch (e) {
       out.dataset.state = 'failed';
-      out.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
+      out.innerHTML = noteHtml('error', esc((e as Error).message));
       return null;
     } finally {
       this.using = false;

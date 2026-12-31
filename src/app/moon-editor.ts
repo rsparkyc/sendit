@@ -9,7 +9,7 @@
  * Nothing here is about a planet in particular: which have such moons, the units and the axes follow from the body data.
  */
 import { captureFault } from './capture-orbit';
-import { el, esc } from './dom';
+import { el, esc, noteHtml } from './dom';
 import { DurationField } from './duration-field';
 import { drawer } from './chain-views';
 import { flybySvg } from './flyby-view';
@@ -463,7 +463,7 @@ export class MoonEditor {
       await f();
     } catch (e) {
       this.out.dataset.state = 'failed';
-      this.out.innerHTML = `<div class="pl-fail">${esc(this.sentence((e as Error).message))}</div>`;
+      this.out.innerHTML = noteHtml('error', esc(this.sentence((e as Error).message)));
     } finally {
       this.progress.hide();
       this.working = null;
@@ -600,14 +600,14 @@ export class MoonEditor {
         const { chain } = this;
         if (!(await chain!.fly(this.out))) return;
         this.from = { body: this.view.central, t: chain!.t, vInf: size(chain!.vInf) };
-        say('running', '<div class="hint">The chain is in the plan. Looking for tours from its arrival as flown…</div>');
+        say('running', noteHtml('hint', 'The chain is in the plan. Looking for tours from its arrival as flown…'));
       }
       const given = this.host.plan();
       if (this.host.begun() && finer(given) !== given) {
-        return say('failed', '<div class="pl-fail">This flight has begun, and passes of moons need it worked out more finely from the launch on. Rewind it to its start, then fly the tour.</div>');
+        return say('failed', noteHtml('error', 'This flight has begun, and passes of moons need it worked out more finely from the launch on. Rewind it to its start, then fly the tour.'));
       }
       if (!picked && !this.current() && !(await this.look(this.answer?.effort ?? 1))) {
-        return say('failed', this.answer?.r.message ? `<div class="pl-fail">${esc(this.sentence(this.answer.r.message))}</div>` : '');
+        return say('failed', this.answer?.r.message ? noteHtml('error', esc(this.sentence(this.answer.r.message))) : '');
       }
       const base = picked && await this.arrival();
       if (picked && !base) return;
@@ -615,23 +615,23 @@ export class MoonEditor {
       const start = this.host.plan();
       if (this.from && finer(start) !== start) {
         const moved = this.movedText(r.ask);
-        if (!(await question({ title: 'Work the whole flight out more finely?', action: 'Work it out finely and fly', text: `Passes of moons need this flight worked out more finely than it is, from the launch on. ${moved} Burns before it stay as they are, passes on the way may move. Undo takes it back.` }))) return say('canceled', '<div class="hint">Not flown: the plan is as it was.</div>');
-        if (this.host.plan() !== start) return say('failed', '<div class="pl-fail">The plan changed meanwhile: look at the tour again, then fly it.</div>');
+        if (!(await question({ title: 'Work the whole flight out more finely?', action: 'Work it out finely and fly', text: `Passes of moons need this flight worked out more finely than it is, from the launch on. ${moved} Burns before it stay as they are, passes on the way may move. Undo takes it back.` }))) return say('canceled', noteHtml('hint', 'Not flown: the plan is as it was.'));
+        if (this.host.plan() !== start) return say('failed', noteHtml('error', 'The plan changed meanwhile: look at the tour again, then fly it.'));
       }
       // (Found just now, from the arrival as flown: not what the player saw when they asked. One the ship cannot do is not begun.)
       const takes = likelyOf(r.tours[this.pick])[0];
       const aboard = budget(upTo(start, r.ask.t).plan).remaining;
       if (!before && takes > aboard) {
-        return say('partial', `<div class="pl-fail">The chain is in the plan, the tour is not: from its arrival as flown the best tour found takes ${fmtDv(takes)} at the least, and the ship arrives with ${fmtDv(aboard)}. Look wider, allow more time, or ask for a larger orbit.</div>`);
+        return say('partial', noteHtml('error', `The chain is in the plan, the tour is not: from its arrival as flown the best tour found takes ${fmtDv(takes)} at the least, and the ship arrives with ${fmtDv(aboard)}. Look wider, allow more time, or ask for a larger orbit.`));
       }
       if (before && !picked && takes > aboard && !(await question({ title: 'Fly a tour this ship cannot finish?', action: 'Fly it anyway', text: `It should take ${fmtDv(takes)} at the least, and the ship arrives with ${fmtDv(aboard)}. Flying it takes some minutes and will most likely end in an orbit short of the goal. More time, a larger orbit or more propellant can help.` }))) {
-        return say('canceled', '<div class="hint">Not flown: the plan is as it was.</div>');
+        return say('canceled', noteHtml('hint', 'Not flown: the plan is as it was.'));
       }
       const { plan: rest, removed } = upTo(start, r.ask.t);
       const plan = finer(rest);
       // (The one chosen, and those to go on to when it cannot be flown.)
       const tours = [r.tours[this.pick], ...r.tours.filter((_, i) => i !== this.pick)];
-      say('running', '<div class="hint">Flying the tour, pass by pass: mostly one to six minutes, at times ten. The map and the clock can be used meanwhile; the plan gets it all at the end.</div>');
+      say('running', noteHtml('hint', 'Flying the tour, pass by pass: mostly one to six minutes, at times ten. The map and the clock can be used meanwhile; the plan gets it all at the end.'));
       /** One that got there, but took so much that another is flown to compare: kept if the player stops here. */
       let there: MoonFlyAnswer | null = null;
       const f = await this.host.moonJob({ type: 'moon-fly', plan, missionId: this.host.missionId(), ask: r.ask, capture: tours[0].capture, others: tours.slice(1).map((t) => t.capture) }, ...this.span(plan, r.ask.t), (label, done, total, moons) => {
@@ -639,12 +639,12 @@ export class MoonEditor {
         if (!moons) return;
         if (moons.finished) {
           there = moons.finished;
-          say('running', `<div class="pl-note">A tour got there for ${fmtDv(there.totals.all)} in ${days(there.days)}, much more than it should take, so it is being flown again, begun a little differently. The cheapest goes in the plan; Cancel takes this one.</div>`);
+          say('running', noteHtml('note', `A tour got there for ${fmtDv(there.totals.all)} in ${days(there.days)}, much more than it should take, so it is being flown again, begun a little differently. The cheapest goes in the plan; Cancel takes this one.`));
         }
         this.live = moons;
         this.render();
       }) ?? there as MoonFlyAnswer | null;
-      if (!f) return say('canceled', '<div class="hint">Canceled: the plan is as it was.</div>');
+      if (!f) return say('canceled', noteHtml('hint', 'Canceled: the plan is as it was.'));
       this.flown = f;
       this.asFound = tours[f.tour] ?? tours[0];
       if (picked) {
@@ -655,7 +655,7 @@ export class MoonEditor {
       this.selected = null;
       const put = (anyway = false) => {
         if (!anyway && this.host.plan() !== start) {
-          say('failed', '<div class="pl-fail">The tour is flown, but the plan changed meanwhile. Putting the tour in it takes the plan back to how it was, with the tour added.</div>');
+          say('failed', noteHtml('error', 'The tour is flown, but the plan changed meanwhile. Putting the tour in it takes the plan back to how it was, with the tour added.'));
           return this.out.append(button('Put the tour in', () => put(true)));
         }
         const { plan: _p, ...rest } = f;
@@ -663,17 +663,17 @@ export class MoonEditor {
         const kept: KeptTour = { body: this.view.central, goal: this.goal, longest: this.longest, ask: r.ask, alone: r.alone, found: this.asFound!, flown: rest };
         this.kept = kept;
         const why = this.host.applyTour(f.plan, burnNames(f.stops, this.host.nodeNames().slice(0, plan.burns.length), f.plan.burns.length), kept);
-        if (why) return say('failed', `<div class="pl-fail">Not put in the plan: it would not be valid (${esc(why)}).</div>`);
+        if (why) return say('failed', noteHtml('error', `Not put in the plan: it would not be valid (${esc(why)}).`));
         // (Its numbers are for the plan as it is now.)
         this.kept = this.host.tour();
         this.saveDraft();
         this.render();
         this.stale.of(this.host.plan());
-        say(f.ok ? 'done' : 'partial', `<div class="${f.ok ? 'pl-ok' : 'pl-fail'}">In the plan: ${f.plan.burns.length - plan.burns.length} burns${removed ? `, in place of ${removed} that were there` : ''}, each named after the stop it is for.${finer(start) !== start ? ' The whole flight is worked out finely now.' : ''}${f.ok && f.message ? ` ${esc(this.sentence(f.message))}` : ''}</div>`);
+        say(f.ok ? 'done' : 'partial', noteHtml(f.ok ? 'note' : 'error', `In the plan: ${f.plan.burns.length - plan.burns.length} burns${removed ? `, in place of ${removed} that were there` : ''}, each named after the stop it is for.${finer(start) !== start ? ' The whole flight is worked out finely now.' : ''}${f.ok && f.message ? ` ${esc(this.sentence(f.message))}` : ''}`));
       };
       if (f.ok) return put();
       const tried = f.failed.length + 1;
-      say('failed', `<div class="pl-fail">${esc(this.sentence(f.message))}${tried > 1 ? ` ${tried} of the tours found were tried; this one got nearest.` : ''} The plan is as it was.</div>`);
+      say('failed', noteHtml('error', `${esc(this.sentence(f.message))}${tried > 1 ? ` ${tried} of the tours found were tried; this one got nearest.` : ''} The plan is as it was.`));
       if (f.plan.burns.length > plan.burns.length) this.out.append(button(f.reached === 'orbit' && f.hits === null ? 'Put it in the plan: it ends in orbit' : 'Put what worked in the plan', () => put()));
     });
   }
@@ -777,7 +777,7 @@ export class MoonEditor {
     const h = this.live ? null : this.hand;
     this.picker.hidden = !h;
     if (!h) return;
-    const refused = h.refused.map((q) => `<div class="pl-warn">${q.stop + 1}. ${esc(refusalText(q, q.moon))}</div>`).join('');
+    const refused = h.refused.map((q) => noteHtml('warn', `${q.stop + 1}. ${esc(refusalText(q, q.moon))}`)).join('');
     this.pickerSaid.innerHTML = `${refused}<div>${esc(this.nextText(h))}</div>`;
     this.options.root.hidden = !h.options.length;
     this.options.show(h.options, this.selected === null ? h.aimed : -1, h.loading || this.working !== null, !h.tour);
@@ -830,8 +830,8 @@ export class MoonEditor {
     const { flown, tour, hand } = this;
     const fine = !flown && plan && finer(this.host.plan()) !== this.host.plan();
     // (Said before anything is changed: what working the flight out finely does to it.)
-    const moved = !fine ? '' : r?.ok || this.read ? `<div class="pl-note">For moons this flight has to be worked out more finely, from the launch on. ${this.movedText(this.read?.ask ?? r!.ask)} That is done when a tour is flown, and asked first.</div>`
-      : `<div class="pl-note">For moons this flight has to be worked out more finely, from the launch on, which can move where it arrives.${r ? ' Worked out so, it does not get there as it is.' : ''}</div>`;
+    const moved = !fine ? '' : r?.ok || this.read ? noteHtml('note', `For moons this flight has to be worked out more finely, from the launch on. ${this.movedText(this.read?.ask ?? r!.ask)} That is done when a tour is flown, and asked first.`)
+      : noteHtml('note', `For moons this flight has to be worked out more finely, from the launch on, which can move where it arrives.${r ? ' Worked out so, it does not get there as it is.' : ''}`);
     this.refineBtn.hidden = !(fine && r && !r.ok && !this.read);
     this.showLonger(false);
     if (hand) {
@@ -847,7 +847,7 @@ export class MoonEditor {
       this.showLonger(!!r?.longer);
       const why = r?.message ?? '';
       const without = r?.alone ? ` With burns alone the same takes ${fmtDv(r.alone.dv)} ${r.alone.days < 0.5 ? 'at once' : `in ${days(r.alone.days)}`}.` : '';
-      say(moved + (why ? `<div class="pl-fail">${esc(this.sentence(why))}${without}${r?.longer ? '' : ' Allow more time, or choose another orbit.'}</div>` : `<div class="hint">Choose a goal, then Find a tour: how to get there with the least fuel by flying past ${esc(usefulMoons(this.view.system).map((m) => m.name).join(', '))}.${has === null ? '' : ` The ship arrives with ${fmtDv(has)}.`}</div>`));
+      say(moved + (why ? noteHtml('error', `${esc(this.sentence(why))}${without}${r?.longer ? '' : ' Allow more time, or choose another orbit.'}`) : noteHtml('hint', `Choose a goal, then Find a tour: how to get there with the least fuel by flying past ${esc(usefulMoons(this.view.system).map((m) => m.name).join(', '))}.${has === null ? '' : ` The ship arrives with ${fmtDv(has)}.`}`)));
       this.sum.textContent = this.working === 'find' ? 'Looking for tours: up to a minute…' : 'No tour yet';
       return;
     }
@@ -878,27 +878,27 @@ export class MoonEditor {
     html += alone ? row('Burns alone', fmtDv(alone.dv), alone.days < 0.5 ? 'at once' : days(alone.days)) : row('Burns alone', '—', 'not in that time');
     if (has !== null) html += row('The ship arrives with', fmtDv(has), '') + row(left! < 0 ? 'Short by' : short ? 'Left there' : flown ? 'Left at the end' : 'Would be left', flown || left! < 0 ? fmtDv(Math.abs(left!)) : span([has - likely[1], has - likely[0]]), '', left! < 0 ? 'main bad' : scarce ? 'main warnc' : 'main');
     html += '</table>';
-    if (has !== null && left! < 0) html += `<div class="pl-fail">The ship has ${fmtDv(has)} and this takes ${fmtDv(dv)}: ${fmtDv(-left!)} short. ${tight ? `The passes picked take ${days(picked!.days)} of the ${days(this.longest)} allowed, and ${picked === this.stretched ? 'more time did not help: open the last pass picked in the list and choose it again.' : 'the rest needs more than that leaves.'}` : 'Allow more time, ask for a larger orbit, or bring more propellant.'}</div>`;
-    else if (scarce && !flown) html += `<div class="pl-warn">It may not be enough: the ship has ${fmtDv(has!)}, and flying this has taken up to ${fmtDv(likely[1])}. Allow more time, ask for a larger orbit, or bring more propellant.</div>`;
-    else if (scarce && !short) html += `<div class="pl-warn">${left! < 1 ? 'Nothing is left' : `Only ${fmtDv(left!)} is left`} for the corrections that burns need in flight: allow more time, ask for a larger orbit, or bring more propellant.</div>`;
-    if (falls && !short) html += `<div class="pl-fail">Left as it is, the ship runs into ${esc(nameOf(falls))}${this.ends ? ` on ${fmtDay(this.ends.t)}` : ''}. ${open ? 'More passes, or a burn at the highest point, can raise its lowest point: Change this tour, then go on.' : 'Change this tour, or raise its lowest point with a burn at the highest.'}</div>`;
-    else if (open) html += '<div class="pl-note">These passes are flown; the goal is not reached yet. Change this tour to go on from the last.</div>';
-    if (has === null) html += '<div class="hint">What the ship has left is known once the chain is flown.</div>';
+    if (has !== null && left! < 0) html += noteHtml('error', `The ship has ${fmtDv(has)} and this takes ${fmtDv(dv)}: ${fmtDv(-left!)} short. ${tight ? `The passes picked take ${days(picked!.days)} of the ${days(this.longest)} allowed, and ${picked === this.stretched ? 'more time did not help: open the last pass picked in the list and choose it again.' : 'the rest needs more than that leaves.'}` : 'Allow more time, ask for a larger orbit, or bring more propellant.'}`);
+    else if (scarce && !flown) html += noteHtml('warn', `It may not be enough: the ship has ${fmtDv(has!)}, and flying this has taken up to ${fmtDv(likely[1])}. Allow more time, ask for a larger orbit, or bring more propellant.`);
+    else if (scarce && !short) html += noteHtml('warn', `${left! < 1 ? 'Nothing is left' : `Only ${fmtDv(left!)} is left`} for the corrections that burns need in flight: allow more time, ask for a larger orbit, or bring more propellant.`);
+    if (falls && !short) html += noteHtml('error', `Left as it is, the ship runs into ${esc(nameOf(falls))}${this.ends ? ` on ${fmtDay(this.ends.t)}` : ''}. ${open ? 'More passes, or a burn at the highest point, can raise its lowest point: Change this tour, then go on.' : 'Change this tour, or raise its lowest point with a burn at the highest.'}`);
+    else if (open) html += noteHtml('note', 'These passes are flown; the goal is not reached yet. Change this tour to go on from the last.');
+    if (has === null) html += noteHtml('hint', 'What the ship has left is known once the chain is flown.');
     if (flown) {
       const { orbit, lasts, instead } = flown;
       const about = this.about;
       const alt = (o: { periapsis: number; apoapsis: number }) => `${fromSurface(o.periapsis, about).replace(/ km.*$/, '')} × ${fromSurface(o.apoapsis, about)}`;
       if (orbit) html += `<div>${short ? 'It is then in' : 'Ends in'} ${alt(orbit)} about ${esc(nameOf(about))}.${instead ? ` You asked for ${alt(instead)}: an orbit that size would not last there, so the largest that does was taken.` : ''}</div>`;
-      if (flown.crosses.length) html += `<div class="pl-note">It comes near the orbit${flown.crosses.length > 1 ? 's' : ''} of ${esc(flown.crosses.map(nameOf).join(' and '))}: over years a close pass there can change it.</div>`;
+      if (flown.crosses.length) html += noteHtml('note', `It comes near the orbit${flown.crosses.length > 1 ? 's' : ''} of ${esc(flown.crosses.map(nameOf).join(' and '))}: over years a close pass there can change it.`);
       const other = (this.asFound ?? tour).stops.filter((z) => z.kind === 'pass').some((z, k) => flown.stops[k + 1]?.body !== z.body);
-      if (flown.tour && !short) html += '<div class="pl-note">The tour chosen could not be flown to its end: this is another of those found.</div>';
-      if (other && !short) html += `<div class="pl-note">${flown.tour ? 'It too' : 'The tour found'} could not be flown quite as it was: some passes are others.</div>`;
+      if (flown.tour && !short) html += noteHtml('note', 'The tour chosen could not be flown to its end: this is another of those found.');
+      if (other && !short) html += noteHtml('note', `${flown.tour ? 'It too' : 'The tour found'} could not be flown quite as it was: some passes are others.`);
       if (lasts && !falls) html += `<div class="${lasts.ok ? '' : 'bad'}">${lasts.ok ? `It lasts: flown on for ${days(lasts.days)}, it stays between ${fromSurface(lasts.lowest, about)} and ${fromSurface(lasts.highest, about)}.` : `It does not last: ${days(lasts.days)}${flown.hits ? `, then the ship runs into ${esc(nameOf(flown.hits))}` : ''}.`}</div>`;
     }
-    if (!flown && alone && alone.dv <= dv) html += '<div class="pl-warn">This saves nothing: burns alone get there with less. Look wider, or allow more time.</div>';
-    if (!current && !flown) html += '<div class="pl-stale">For the goal or the time as they were: find a tour again.</div>';
-    if (!flown) html += `<div class="hint">Flying takes more than the search says: every pass is aimed in the full simulation. The range is what other flights took, and one can cost more.</div>${moved}`;
-    if (!flown && r.message) html += `<div class="pl-note">${esc(this.sentence(r.message))}</div>`;
+    if (!flown && alone && alone.dv <= dv) html += noteHtml('warn', 'This saves nothing: burns alone get there with less. Look wider, or allow more time.');
+    if (!current && !flown) html += noteHtml('warn', 'For the goal or the time as they were: find a tour again.', 'pl-stale');
+    if (!flown) html += noteHtml('hint', 'Flying takes more than the search says: every pass is aimed in the full simulation. The range is what other flights took, and one can cost more.') + moved;
+    if (!flown && r.message) html += noteHtml('note', esc(this.sentence(r.message)));
     say(html);
     const saves = alone ? alone.dv - (flown ? dv : likely[1]) : 0;
     if (short) {
@@ -975,6 +975,6 @@ export class MoonEditor {
       this.wishLow.show(Number.isFinite(z.altitude) ? z.altitude : captureFault(z.body, { periapsis: -Infinity, apoapsis: 0 }, Infinity)!.limit);
     }
     return el('div', { className: 'pl-tour-detail' }, acts.length ? el('div', { className: 'pl-row' }, ...acts) : null, wishes,
-      el('div', { innerHTML: (burns.length ? `<table class="pl-table"><tr><th>Burn</th><th>When</th><th>Δv</th></tr>${burns.map((b) => `<tr><td>${b.index === null ? '' : `#${b.index + 1} `}${BURN[b.kind]}</td><td class="nowrap">${fmtDay(b.t)}</td><td class="nowrap">${fmtDvFine(b.dv)}</td></tr>`).join('')}</table>` : '<div class="hint">No burn for this stop.</div>') }));
+      el('div', { innerHTML: (burns.length ? `<table class="pl-table"><tr><th>Burn</th><th>When</th><th>Δv</th></tr>${burns.map((b) => `<tr><td>${b.index === null ? '' : `#${b.index + 1} `}${BURN[b.kind]}</td><td class="nowrap">${fmtDay(b.t)}</td><td class="nowrap">${fmtDvFine(b.dv)}</td></tr>`).join('')}</table>` : noteHtml('hint', 'No burn for this stop.')) }));
   }
 }

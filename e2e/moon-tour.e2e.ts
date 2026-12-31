@@ -1,6 +1,7 @@
 // Capture at a planet by flybys of its moons (moon-editor.ts, #310): picked by hand from the map and the list, taken back, kept over
 // a reload, flown into the plan as one line of burns, undone. The flight that arrives is a saved one (Earth, Venus, Earth, Earth, Jupiter).
 import { readFileSync } from 'node:fs';
+import { noteTrouble } from './map-note';
 import { expect, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
@@ -241,12 +242,15 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
     await page.locator('.planner').evaluate((e, w) => { e.style.width = `${w}px`; }, width);
     await expect(tour).toHaveClass(width > 760 ? /beside/ : /^(?!.*beside)/);
     await drawn();
+    const waits = () => noteTrouble(tour.locator('.pl-where'), ['moonUi', 'map', 'map'], ['Looking for the passes that can come next…']);
+    expect(await waits()).toEqual([]);
     const was = await size();
     await page.screenshot({ path: `${SHOTS}/moon-map-${width}.png` });
     await enlarge.click();
     await expect.poll(async () => (await size())[1]).toBeGreaterThan(was[1] + 80);
     await drawn();
     if (width > 760) expect((await size())[0]).toBeGreaterThan(was[0] + 300);
+    expect(await waits()).toEqual([]);
     // It ends where the footer begins, and what is hidden takes no key.
     const [strip, foot] = [(await tour.locator('.pl-strip').boundingBox())!, (await tour.locator('.pl-foot').boundingBox())!];
     expect(Math.abs(strip.y + strip.height - foot.y)).toBeLessThan(2);
