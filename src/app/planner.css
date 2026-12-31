@@ -267,10 +267,10 @@
 .pl-where-said > .pl-map-note { inset: 2px 6px auto; }
 .pl-where.noted .pl-where-text { visibility: hidden; }
 .pl-where-caveat { color: var(--text-2); }
-/* Too narrow for both on one line: the tabs, and the controls under them. */
+/* Too narrow for both on one line: the tabs, and the controls close under them, no higher than they need to be: the height is the map's. */
 @container (max-width: 560px) {
   .pl-strip.big .pl-view-tabs { right: 0; width: auto; border-right: 0; }
-  .pl-strip.big > .pl-views .pl-where-head { padding: 31px 6px 4px; }
+  .pl-strip.big > .pl-views .pl-where-head { --ctl-h: 24px; padding: 28px 6px 0; }
 }
 /* The legs that the orbit chosen can be. */
 .pl-where-leg { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 0 6px 6px; font-size: var(--fs-small); }

@@ -1907,7 +1907,7 @@ test('flyby chain: the zoom buttons of the Tisserand Graph are never over it, an
         const at = `${big ? 'large' : 'small'}, ${width} × ${height}, ${css}`;
         await frames();
         // The word before the choice is there, but where there is no room for it.
-        const word = await where.locator('.pl-where-head > label').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e.firstChild!); return r.getBoundingClientRect().bottom > e.getBoundingClientRect().top + 5; });
+        const word = await where.locator('.pl-where-head > label:not([hidden])').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e.firstChild!); return r.getBoundingClientRect().bottom > e.getBoundingClientRect().top + 5; });
         if (big || width !== 984) expect(word, at).toBe(true);
         const was = await zoomButtons(where);
         expect(was, at).toMatchObject({ shown: 0, wrong: [] });

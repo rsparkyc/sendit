@@ -99,8 +99,8 @@ export class OrbitMap {
     this.root = el('div', { className: 'pl-where' }, el('div', { className: 'pl-where-head' }, ...head, this.axes.buttons, this.big.btn), plot, el('div', { className: 'pl-where-said' }, this.text, this.note), ...foot);
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
-      // (Beside the results the map can be this narrow, and the choice beside the buttons is to be readable.)
-      this.big.sign(this.size.w > 0 && this.size.w < 280);
+      // (Beside the results the map can be this narrow, and the choice beside the buttons is to be readable, with the word before it where there is room.)
+      this.big.sign(this.size.w > 0 && this.size.w < 320);
       this.draw();
     }).observe(this.pic);
     this.pic.addEventListener('pointerdown', () => { this.dragged = false; });
@@ -488,7 +488,7 @@ export class PassMap {
       enlarge: (on) => host.enlarge(on),
       caveat: CAVEAT,
     }, {
-      head: [(this.heads = el('label', {}, 'Leaving ', this.stopSel)), explore.head, this.exploreBtn],
+      head: [(this.heads = el('label', {}, 'From ', this.stopSel)), explore.head, this.exploreBtn],
       foot: [(this.feet = el('div', { className: 'pl-where-leg' }, this.legSel, this.planBtn)), explore.foot],
     });
     explore.draw = (moved = false) => {
