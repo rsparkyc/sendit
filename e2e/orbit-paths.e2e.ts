@@ -84,6 +84,12 @@ test('each body has a choice of Auto, Show and Hide: it does what it says, is ke
   await expect(choice('Mars')).toHaveValue('auto');
   await expect(state('Mars')).toHaveText('· hidden');
   await expect(state('Moon')).toHaveText('· shown');
+  // A body's name and its state are beside each other, on one line.
+  const lines = await map.locator('.path-row:visible > .path-name').evaluateAll((es) => es.map((e) => ({
+    text: e.textContent, lines: e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight),
+  })));
+  expect(lines.length).toBeGreaterThan(8);
+  expect(lines.filter((l) => !(l.lines < 1.5)), 'rows of more than one line').toEqual([]);
   await expect.poll(() => drawn('mars')).toBe(false);
   await expect.poll(() => drawn('moon')).toBe(true);
   await choice('Mars').selectOption({ label: 'Show' });

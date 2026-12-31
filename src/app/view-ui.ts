@@ -204,7 +204,7 @@ export class ViewOptions {
     const modes = this.settings.pathModes;
     const parts = new Map<number, { list: HTMLElement; rows: number[] }>();
     BODIES.forEach((bd, i) => {
-      const state = note('hint', '', 'path-state');
+      const state = el('span', { className: 'hint path-state' }); // (a word beside the name, not a note of its own)
       const select = el('select', { ariaLabel: `${bd.name}'s orbit line` }, ...PATH_MODES.map(([value, textContent]) => el('option', { value, textContent })));
       select.onchange = () => {
         const m = select.value as PathMode;

@@ -3,7 +3,7 @@
  * cursor compare with the target's orbit, and the rest in a fold. Its numbers
  * are readouts (readouts.ts, group Target). And the target's mark on the map.
  */
-import { el, fillBodySelect, note, setText, setValue, valueRow } from './dom';
+import { el, fillBodySelect, note, setText, setValue, unbroken, valueRow } from './dom';
 import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
 import { BODIES } from './physics';
@@ -82,7 +82,7 @@ export class TargetPanel {
       this.startHead.hidden = this.startRow.hidden = t.start.apart; // (nothing to line up a launch from Earth with)
       for (const r of this.rows) {
         const v = readout(r.id).value(x) ?? '—';
-        setText(r.value, v);
+        setText(r.value, unbroken(v));
         r.row.classList.toggle('na', v.startsWith('—'));
         if (['tinc', 'tperiod', 'tan', 'tdn', 'tphase'].includes(r.id)) r.row.hidden = !!why;
         if (r.id === 'tnext') r.row.hidden = isNone(t.next) || (!isNone(t.closest) && t.next.in === t.closest.in); // (the closest one, above)

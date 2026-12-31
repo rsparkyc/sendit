@@ -155,7 +155,7 @@ export class VirtualPanel {
     this.over.root.hidden = !g || !slowOverGround(g);
     this.showSet(o);
     const loop = this.orbit.moving && loopLon(this.orbit.moving, this.act.t(), spinOf(bodyIndex(o.body), this.act.t()));
-    if (g) setText(this.over.value, loop !== null ? `loops over ${lonText(loop)}` : isSlot(g) ? `stays over ${lonText(g.lonDeg)}` : `drifts ${driftText(g.dayDeg)}`);
+    if (g) this.over.set(loop !== null ? `loops over ${lonText(loop)}` : isSlot(g) ? `stays over ${lonText(g.lonDeg)}` : `drifts ${driftText(g.dayDeg)}`);
     const R = this.from(o), radius = R === 0;
     for (const [k, name, r] of [['rp', 'Periapsis', o.rp], ['ra', 'Apoapsis', o.ra]] as const) {
       this.inputs[k].setLabel(`${name} ${radius ? 'radius' : 'alt'}`);
@@ -164,9 +164,9 @@ export class VirtualPanel {
     }
     for (const k of ['incDeg', 'raanDeg', 'argPeDeg', 'nuDeg'] as const) this.inputs[k].setValue(o[k]);
     setValue(this.about, o.body);
-    setText(this.period.value, span(this.orbit.period));
+    this.period.set(span(this.orbit.period));
     const { drift } = this.orbit, day = (x: number) => `${((x * 86400 * 180) / Math.PI).toFixed(3).replace('-', '−')}°`;
-    setText(this.turning.value, `${day(drift.node)}, ${day(drift.peri)} a day`);
+    this.turning.set(`${day(drift.node)}, ${day(drift.peri)} a day`);
     const name = withThe(BODIES[bodyIndex(o.body)].name);
     setText(this.low, `Its periapsis is below ${name}'s surface.`);
     this.low.hidden = o.rp >= bodyRadius(o.body);

@@ -213,6 +213,9 @@ export function fact(label: string): { root: HTMLElement; set(value: string, tit
   };
 }
 
+/** `text` with each number kept on one line with its unit (also in HTML). */
+export const unbroken = (text: string): string => text.replace(/(\d) (?=(?:km²\/s²|km\/s|m\/s|kg\/s|km|m|kg|t|kN|AU|s|min|h|d)(?![\w²/]))/g, '$1\u00a0');
+
 export interface ValueRow {
   root: HTMLElement;
   label: HTMLElement;
@@ -222,14 +225,14 @@ export interface ValueRow {
 }
 /**
  * The one row of a list of names and values (window.css `ui-kv`): the name on the left, the value on the right. `cls`, on
- * the row: `warn`, `bad`, or `na` for a value there is none of.
+ * the row: `warn`, `bad`, or `na` for a value there is none of. A line never ends between a number and its unit.
  */
 export function valueRow(name: string, value: string | (string | Node)[] = '', cls = ''): ValueRow {
-  const label = el('span', { textContent: name }), b = el('b', {}, ...(typeof value === 'string' ? [value] : value));
+  const label = el('span', { textContent: name }), b = el('b', {}, ...(typeof value === 'string' ? [value] : value).map((x) => (typeof x === 'string' ? unbroken(x) : x)));
   return {
     root: el('div', { className: `ui-kv ${cls}`.trim() }, label, b), label, value: b,
     set(v, title = '') {
-      setText(b, v);
+      setText(b, unbroken(v));
       b.title = title;
     },
   };
@@ -237,7 +240,7 @@ export function valueRow(name: string, value: string | (string | Node)[] = '', c
 const titled = (title: string) => (title ? ` title="${esc(title)}"` : '');
 /** The same as HTML, for a panel that writes itself anew: `name` and `value` are HTML already. */
 export const valueRowHtml = (name: string, value: string, cls = '', title = ''): string =>
-  `<div class="${`ui-kv ${cls}`.trim()}"${titled(title)}><span>${name}</span><b>${value}</b></div>`;
+  `<div class="${`ui-kv ${cls}`.trim()}"${titled(title)}><span>${name}</span><b>${unbroken(value)}</b></div>`;
 
 /** How much a note matters: `hint` explains, `note` says how something went or stands, `warn` is to be looked at, `error` is wrong or refused. */
 export type NoteLevel = 'hint' | 'note' | 'warn' | 'error';

@@ -376,10 +376,10 @@ export class LaunchFeedback {
     const line = (k: string, v: number, cls = '') => valueRowHtml(k, `${v >= 0 ? '' : '−'}${fmtDv(Math.abs(v))}`, cls);
     this.breakdown.innerHTML = `<details class="ascent-detail"><summary>Ascent breakdown</summary>` +
       line('Orbital speed at insertion', L.orbitalSpeed) +
-      line('Climb (part of gravity)', L.climb, 'sub') +
+      line('Climb (part of gravity)', L.climb, 'part') +
       line('Gravity (climb + loss)', L.gravity) +
       line('Drag', L.drag) + line('Back-pressure', L.backPressure) + line('Steering', L.steering) +
-      (L.circularization > 0 ? line('Circularisation at apogee', L.circularization) : '') +
+      (L.circularization > 0 ? line('Circularization at apogee', L.circularization) : '') +
       line(L.rotation <= 0 ? 'Earth rotation credit' : 'Earth rotation (against)', L.rotation, L.rotation <= 0 ? 'credit' : 'bad') +
       line('= Required', req, 'total') + `</details>`;
   }

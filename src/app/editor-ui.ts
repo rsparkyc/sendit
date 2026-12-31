@@ -989,10 +989,7 @@ export class NodesPanel {
       box.append(r.root);
     }
     if (label !== undefined) setText(r.label, label);
-    if (value !== undefined) {
-      setText(r.value, value);
-      r.value.title = value;
-    }
+    if (value !== undefined) r.set(value, value);
     return r;
   }
 

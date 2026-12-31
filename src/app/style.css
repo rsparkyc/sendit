@@ -426,7 +426,7 @@ html.touch .tick.sep::before { left: -20px; right: -20px; top: -16px; bottom: -1
 .launch-feedback { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
 .ascent-detail summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 4px 0; }
 html.touch .ascent-detail summary { min-height: 44px; display: flex; align-items: center; }
-.ascent-detail .ui-kv.sub > span { padding-left: 1em; }
+.ascent-detail .ui-kv.part > span { padding-left: 1em; }
 .ascent-detail .ui-kv.credit b { color: var(--accent); }
 .ascent-detail .ui-kv.total { border-top: 1px solid var(--edge); }
 .chart { margin-top: 6px; user-select: none; }

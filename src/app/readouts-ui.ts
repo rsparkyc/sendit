@@ -4,7 +4,7 @@
  * by group and searchable, each with its value now, to tick or untick; new
  * ones go at the end. The choice is remembered.
  */
-import { button, checkbox, el, note, setText, valueRow } from './dom';
+import { button, checkbox, el, note, setText, unbroken, valueRow } from './dom';
 import { DEFAULT_PICKS, parsePicks, readout, searchReadouts, type ReadoutDef, type ReadoutSource } from './readouts';
 
 const KEY = 'sendit.readouts.v1';
@@ -104,7 +104,7 @@ export class ReadoutsPanel {
     const x = this.source();
     for (const { def, value } of this.rows) {
       const v = def.value(x);
-      setText(value, v ?? '—');
+      setText(value, unbroken(v ?? '—'));
       const row = value.parentElement!; // (its row, or the row of the chooser)
       row.classList.toggle('na', v === null);
       row.classList.toggle('bad', v !== null && !!def.bad?.(x));
