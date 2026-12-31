@@ -472,7 +472,7 @@ export class PassMap {
   /** Why the chain's own picture would wait now ('': it does not), and whether it is of an earlier chain. */
   private why = '';
   private old = false;
-  private readonly exploreBtn = button('Explore', () => this.explore(!this.exploring), 'small');
+  private readonly exploreBtn = button('Explore', () => this.explore(!this.exploring), 'small tight');
   private readonly heads: HTMLElement;
   private readonly feet: HTMLElement;
 

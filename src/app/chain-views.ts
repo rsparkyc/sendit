@@ -208,7 +208,7 @@ export class PassView {
 /** The button that gives a map all the room above the footer, and takes it back: `set` is told which. `sign`: where a word is too long for it, it is a sign. */
 export function enlarger(set: (on: boolean) => void): { readonly btn: HTMLButtonElement; readonly on: boolean; set(on: boolean): void; sign(on: boolean): void } {
   let big = false, sign = false;
-  const btn = button('', () => to(!big), 'small');
+  const btn = button('', () => to(!big), 'small tight');
   const show = () => {
     btn.ariaLabel = big ? 'Smaller' : 'Enlarge';
     btn.textContent = sign ? '⤢' : btn.ariaLabel;

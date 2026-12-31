@@ -266,8 +266,8 @@
 .pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
 :is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 :is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }
-/* The map's own row is one line. Its zoom buttons keep their room in it while there is nothing to take back; where it gets narrow, the word before the choice goes (up a line of its own, out of sight), then the choice gets shorter. */
-.pl-where-head { flex-wrap: nowrap; column-gap: 4px; }
+/* The map's own row is one line, close together: in a narrow window's strip there is hardly room for all of it, and fonts differ in width. Its zoom buttons keep their room in it while there is nothing to take back; where it gets narrow, the word before the choice goes (up a line of its own, out of sight), then the choice gets shorter. */
+.pl-where-head { flex-wrap: nowrap; column-gap: 3px; padding-inline: 4px; }
 .pl-where-head > :not(.ui-btn, .pl-plot-zoom) { flex: 0 1 auto; min-width: 0; }
 .pl-where-head > label { flex-wrap: wrap; align-content: flex-end; box-sizing: border-box; height: calc(var(--ctl-h) + 4px); margin: -2px; padding: 2px; overflow: hidden; }
 .pl-where-head > label > select { width: auto; min-width: 0; max-width: 100%; }
