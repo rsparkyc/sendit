@@ -5,7 +5,7 @@
  * only touched where something changed.
  */
 import { button, el, esc, note, valueRowHtml } from './dom';
-import { chainExtent, chainScene, chainSvg, flybySvg, maxTurn, passExtent, solved, verdict, VERDICT_COLOR, VERDICT_TEXT, type ChainPicture, type SceneMemo } from './flyby-view';
+import { chainExtent, chainScene, chainSvg, flybySvg, maxTurn, motionOf, passExtent, passFrame, solved, verdict, VERDICT_COLOR, VERDICT_TEXT, type ChainPicture, type SceneMemo } from './flyby-view';
 import { keptFold } from './folds';
 import { fmtFlybyChange, fmtFlybyDv } from './numfmt';
 import { foldNote } from './planner-widgets';
@@ -17,9 +17,9 @@ const DEG = 180 / Math.PI;
 /** A flyby farther out than this does not turn at all: its distance says nothing, m. */
 export const FAR = 1e11;
 
-/** How the drawings write a date, and from where a pass is called very far out, m (system-view.ts). */
-export interface PassWords { date(t: number): string; far(id: string): number }
-const WORDS: PassWords = { date: fmtDay, far: () => FAR };
+/** How the drawings write a date, from where a pass is called very far out, m, and what is flown past and around what (system-view.ts). */
+export interface PassWords { date(t: number): string; far(id: string): number; noun: string; system: { center: { name: string } } }
+const WORDS: PassWords = { date: fmtDay, far: () => FAR, noun: 'planet', system: { center: { name: 'Sun' } } };
 
 /** Sets an element's HTML when it is not that already. */
 export function writer(e: HTMLElement): (html: string) => void {
@@ -100,8 +100,8 @@ const PASS_ROOM = [
   ['v∞ 888.88 in, 888.88 km/s out'],
 ];
 
-/** What a (solved) flyby takes, in words under its picture and as the rows of its numbers fold. The table of the burns has the same names and figures (chain-results.ts). */
-export function passText(f: FlybyReport, mu: number, far = FAR): { text: string; numbers: string; note: string } {
+/** What a (solved) flyby takes, in words under its picture and as the rows of its numbers fold. `tilt`: how far the body's motion is out of the picture's plane, rad. The table of the burns has the same names and figures (chain-results.ts). */
+export function passText(f: FlybyReport, mu: number, far = FAR, tilt = NaN, noun = WORDS.noun): { text: string; numbers: string; note: string } {
   const v = verdict(f);
   const burn = fmtFlybyDv(f.periapsisDv);
   const alt = f.rpPowered >= far ? 'very far out' : Number.isFinite(f.rpPowered) ? fromSurface(f.rpPowered - f.radius, f.body) : '—';
@@ -117,6 +117,7 @@ export function passText(f: FlybyReport, mu: number, far = FAR): { text: string;
       row('Lowest safe altitude', fromSurface(f.minRadius - f.radius, f.body)) +
       row('Turn needed', turn) +
       row('Most turn a free flyby gives at the lowest safe altitude', most) +
+      row(`Angle between the picture and the ${noun}’s motion`, Number.isFinite(tilt) ? `${(tilt * DEG).toFixed(1)}°` : '—') +
       row('v∞ change (out − in)', fmtFlybyChange(f.mismatch)) +
       // (flyby.ts flybyBurn. The label is the same for every flyby: one that grew would move the rows under it.)
       row('Periapsis burn that makes it (at the lowest safe altitude if it is too low)', burn),
@@ -160,7 +161,7 @@ export class PassView {
     const day = `<span>,</span> <span>${this.words.date(t)}</span>`;
     for (const c of this.cards) c.root.classList.toggle('waiting', !f);
     if (!f) {
-      if (this.was === '') this.show('none', day, flybySvg(null, this.mu, this.body, this.name), '', '', '');
+      if (this.was === '') this.show('none', day, flybySvg(null, this.mu, this.body, this.name, null), '', '', '');
       for (const c of this.cards) {
         c.root.dataset.verdict = 'none';
         c.write[0](day);
@@ -170,18 +171,20 @@ export class PassView {
       return;
     }
     const leg = r!.legs[i + 1];
+    const state = [...r!.states[i + 1]];
     const res = leg?.resonant;
-    const was = [day, f.vInfInMag, f.vInfOutMag, f.turnAngle, f.rpPowered, res?.ratio, res?.crank, r!.legs[i].note, leg?.note, fromSurface(f.minRadius - f.radius, f.body)].join();
+    const was = [day, f.vInfIn, f.vInfOut, state, f.rpPowered, res?.ratio, res?.crank, r!.legs[i].note, leg?.note, fromSurface(f.minRadius - f.radius, f.body)].join();
     if (was === this.was) return;
     this.was = was;
-    const svg = flybySvg(f, this.mu, f.body, this.name, this.ext);
+    const motion = motionOf(state, this.words.system.center.name);
+    const svg = flybySvg(f, this.mu, f.body, this.name, motion, this.ext);
     if (!solved(f)) {
       const note = r!.legs[i].note ?? leg?.note;
       this.show('none', day, svg, roomy(PASS_ROOM, `<div class="bad">No pass: a leg next to it has no solution${note ? ` (${esc(note)})` : ''}</div>`), '', '');
       return;
     }
     this.ext = passExtent(f, this.ext).ext;
-    const { text, numbers, note } = passText(f, this.mu, this.words.far(f.body));
+    const { text, numbers, note } = passText(f, this.mu, this.words.far(f.body), passFrame(f.vInfIn, f.vInfOut, motion)?.tilt, this.words.noun);
     const orbit = res && (res.ratio === 'half' ? 'a half-period return' : `a ${res.ratio} resonant orbit`);
     const sent = (pump: string, crank: string) => `Sends the spacecraft on ${orbit}: v∞ turned to pump ${pump}°, crank ${crank}°.`;
     const sends = res ? roomy([[sent('888.8', '−888')]], esc(sent((res.pump * DEG).toFixed(1), (res.crank * DEG).toFixed(0))), 'hint pl-card-res') : '';

@@ -174,6 +174,8 @@ export interface GlowPart {
   readonly period: number;
   readonly pace: number;
   readonly tail: number;
+  /** Kept from another line (keepParts): the arrival at t0 and the tail there, whatever the parts before it take. */
+  readonly at?: { readonly arrival: number; readonly tail: number };
 }
 
 /**
@@ -224,30 +226,50 @@ export function glowParts(s: OrbitSamples, end: number): GlowPart[] {
   return out;
 }
 
-/**
- * The glow of the spacecraft's trajectory: one head through all its parts in order, each at its own pace. A part's tail
- * goes over to its own length from the part before's within the first lap, so that it has no step where two meet. `head`: the numbers of the first vertices,
- * when they are there already (they stay true: `parts` has their paces as they were).
- */
-export function trajectoryGlow(times: ArrayLike<number>, parts: readonly GlowPart[], head?: Float32Array): LineGlow | null {
-  if (!parts.length || times.length < 2) return null;
-  const n = times.length;
-  const data = new Float32Array(3 * n);
-  // Per part: arrival at its start, pace, and its tail there and once settled.
+/** Per part: arrival at its start, pace, and its tail there and once settled; `total`: the arrival at the end of the last. */
+function runsOf(parts: readonly GlowPart[]): { runs: { base: number; pace: number; from: number; own: number }[]; total: number; longest: number } {
   let total = 0, tail = 0, longest = 0;
   const runs = parts.map((p, i) => {
     const { pace, tail: own } = p;
-    const run = { base: total, pace, from: i ? tail : own, own };
+    const run = { base: p.at?.arrival ?? total, pace, from: p.at?.tail ?? (i ? tail : own), own };
     const laps = (p.t1 - p.t0) / p.period;
-    total += laps * pace;
+    total = run.base + laps * pace;
     tail = run.from + (own - run.from) * smooth(laps);
     longest = Math.max(longest, GLOW_HEAD * pace + Math.max(run.from, own));
     return run;
   });
+  return { runs, total, longest };
+}
+
+/** The parts of a line up to time t, the last one ending there. (Each starts where the one before it ends: a kept one's t0 may be earlier.) */
+export function partsUntil(parts: readonly GlowPart[], t: number): GlowPart[] {
+  return parts.filter((p, i) => (i ? parts[i - 1].t1 : p.t0) < t).map((p) => (p.t1 > t ? { ...p, t1: t } : p));
+}
+
+/**
+ * The parts of a line from time t on, for another one that is the same from there: they give its vertices the numbers they have, so that
+ * these need not be sent to the graphics card again. The glow may skip at t, where the line has a gap (seams.ts).
+ */
+export function keepParts(parts: readonly GlowPart[], t: number): GlowPart[] {
+  const { runs } = runsOf(parts);
+  return parts.map((p, i): GlowPart => ({ ...p, at: { arrival: runs[i].base, tail: runs[i].from } })).filter((p) => p.t1 > t);
+}
+
+/**
+ * The glow of the spacecraft's trajectory: one head through all its parts in order, each at its own pace. A part's tail
+ * goes over to its own length from the part before's within the first lap, so that it has no step where two meet. `head`: the numbers of the first vertices,
+ * when they are there already (they stay true: `parts` has their paces as they were); `end`: likewise of the last ones (keepParts).
+ */
+export function trajectoryGlow(times: ArrayLike<number>, parts: readonly GlowPart[], head?: Float32Array, end?: Float32Array): LineGlow | null {
+  if (!parts.length || times.length < 2) return null;
+  const n = times.length;
+  const data = new Float32Array(3 * n);
+  const { runs, total, longest } = runsOf(parts);
   if (!(total > 0)) return null;
   if (head) data.set(head);
+  if (end) data.set(end, data.length - end.length);
   let k = 0;
-  for (let i = head ? head.length / 3 : 0; i < n; i++) {
+  for (let i = head ? head.length / 3 : 0, z = n - (end ? end.length / 3 : 0); i < z; i++) {
     const t = times[i];
     while (k < parts.length - 1 && t >= parts[k].t1) k++;
     const p = parts[k], r = runs[k];

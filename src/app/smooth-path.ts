@@ -433,28 +433,61 @@ export function sameVertices(a: SmoothPath, b: SmoothPath, head: number): number
   return i;
 }
 
+/**
+ * The last vertices of the two lines that are the same, none of them among the first `head`: while a burn is dragged, what the preview has
+ * not flown yet, still of the edit before. Read off the vertices themselves, as the two lines need not have the same number of them.
+ */
+export function sameEnd(a: FramePath, b: FramePath, head: number): number {
+  const p = a.points, q = b.points, n = a.times.length, m = b.times.length, most = Math.min(n, m) - head;
+  let k = 0;
+  for (let i = n - 1, j = m - 1; k < most && a.times[i] === b.times[j]; i--, j--, k++) {
+    if (p[3 * i] !== q[3 * j] || p[3 * i + 1] !== q[3 * j + 1] || p[3 * i + 2] !== q[3 * j + 2]) break;
+  }
+  return k;
+}
+
 /** The line's segments as last drawn, by what they cover (LineSegments). */
 type Drawn = Map<string, AnchoredSegment[]>;
 
 /**
  * anchorSegments of stretches of a SmoothPath, cut at its blocks. A stretch with the same points as in the line drawn before is the
  * same object, and the scene leaves it on the GPU: years of parking orbit are not sent anew. Those are the blocks whose points are the
- * same when only the smooth part has moved (`again`), and all in the vertices two lines have in common (sameVertices).
+ * same when only the smooth part has moved (`again`), and all in the vertices two lines have in common (sameVertices, sameEnd).
+ *
+ * Blocks are counted from the start, so a line with more or fewer samples in the middle has them elsewhere at its end. There it is cut
+ * where the line before was, counted from the end.
  */
 export class LineSegments {
   private before: Drawn = new Map();
   private now: Drawn = new Map();
   private again = false;
   private same = 0;
+  private end = 0;
+  /** The line being drawn, and the vertices it is cut at: its own blocks, then at its end what it has from the line before. */
+  private cuts: { of: FramePath; at: ArrayLike<number> } | null = null;
+  /** Where the line before was cut in the vertices at the end that this one has too, counted from the end. */
+  private endCuts: number[] = [];
   /** Vertices made ready for the graphics card since the page was loaded, for tests. */
   sent = 0;
 
-  /** A line is about to be drawn; `again`: the one drawn before, smooth elsewhere; `same`: its first vertices that are also the one's before, glow included. */
-  begin(again: boolean, same = 0): void {
-    this.before = again || same > 0 ? this.now : new Map();
+  /** A line is about to be drawn; `again`: the one drawn before, smooth elsewhere; `same`: its first vertices that are also the one's before, glow included; `end`: its last ones that are (none with `again`). */
+  begin(again: boolean, same = 0, end = 0): void {
+    this.before = again || same > 0 || end > 0 ? this.now : new Map();
     this.again = again;
     this.same = same;
+    this.end = end;
+    const was = this.cuts, n = was?.of.times.length ?? 0;
+    this.endCuts = was && end > 0 ? Array.from(was.at).filter((v) => v >= n - end).map((v) => n - v) : [];
+    this.cuts = null;
     this.now = new Map();
+  }
+
+  private cutsOf(path: FramePath, blocks: Int32Array): ArrayLike<number> {
+    if (this.cuts?.of !== path) {
+      const n = path.times.length;
+      this.cuts = { of: path, at: this.end > 0 ? [...blocks.filter((v) => v < n - this.end), ...this.endCuts.map((k) => n - k)] : blocks };
+    }
+    return this.cuts.at;
   }
 
   /** The same segment with `apart`, one object for as long as the segment is. */
@@ -478,12 +511,13 @@ export class LineSegments {
     if (gap !== undefined) return [...this.of(path, a, gap, unit, glow), ...this.of(path, gap + 1, z, unit, glow).map((x, k) => (k ? x : this.past(x)))];
     if (!path.blocks) return cut(a, z);
     const out: AnchoredSegment[] = [];
+    const at = this.cutsOf(path, path.blocks), end = path.times.length - this.end;
     let b = 0;
-    while (b < path.blocks.length && path.blocks[b] <= a) b++;
+    while (b < at.length && at[b] <= a) b++;
     for (let i = a; i < z; b++) {
-      const j = b < path.blocks.length ? Math.min(z, path.blocks[b]) : z;
+      const j = b < at.length ? Math.min(z, at[b]) : z;
       const key = `${path.times[i]} ${path.times[j]} ${j - i}`;
-      const seg = (j < this.same || (this.again && path.same?.[b - 1]) ? this.before.get(key) : undefined) ?? cut(i, j);
+      const seg = (j < this.same || i >= end || (this.again && path.same?.[b - 1]) ? this.before.get(key) : undefined) ?? cut(i, j);
       this.now.set(key, seg);
       out.push(...seg);
       i = j;

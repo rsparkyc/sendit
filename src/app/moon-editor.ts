@@ -12,7 +12,7 @@ import { captureFault } from './capture-orbit';
 import { el, esc, noteHtml } from './dom';
 import { DurationField } from './duration-field';
 import { drawer } from './chain-views';
-import { flybySvg } from './flyby-view';
+import { flybySvg, motionOf, passFrame, type PassMotion } from './flyby-view';
 import { MapRoom } from './map-room';
 import { PLOT_KEY, type PlotAxes } from './porkchop-plot';
 import { MoonMap } from './moon-map';
@@ -92,6 +92,12 @@ function report(z: MoonStop, minRadius: number): FlybyReport | null {
   const out = size(z.pass.after);
   return { body: z.body, t: z.t, vInfIn: z.pass.before, vInfOut: z.pass.after, vInfInMag: size(z.pass.before), vInfOutMag: out, mismatch: 0, turnAngle: z.pass.turn, rpBallistic: rp, rpPowered: rp, periapsisDv: 0, radius, minRadius,
     ballisticBelowSurface: rp < radius, ballisticBelowMin: rp < minRadius, poweredBelowSurface: rp < radius, poweredBelowMin: rp < minRadius };
+}
+
+/** How the moon of a pass moves, for the close-up. (Which side its orbit is seen from does not depend on the date.) */
+function motion(view: SystemView, z: MoonStop): PassMotion | null {
+  const state = view.picks.find((p) => p.id === z.body)?.helio;
+  return z.pass && state ? { ...motionOf(state, view.system.center.name), v: z.pass.moon } : null;
 }
 
 /** Passes picked by hand so far, and those that can come next. */
@@ -807,7 +813,7 @@ export class MoonEditor {
     const m = shown && memberOf(view.system, shown.body);
     const f = m && report(shown, m.minRadius);
     this.closePic.hidden = !f;
-    if (f) this.closeDraw(flybySvg(f, m.gm, shown.body, nameOf(shown.body)));
+    if (f) this.closeDraw(flybySvg(f, m.gm, shown.body, nameOf(shown.body), motion(view, shown)));
     const at = (q: { periapsis: number; apoapsis: number }) => orbitSize(tourLook(view.central), { rp: q.periapsis + bodyRadius(view.central), ra: q.apoapsis + bodyRadius(view.central) });
     const lines = z ? this.about1(z, this.selected!) : optionText(o!, at);
     const html = lines.map((t, i) => `<div${i ? '' : ' class="pl-where-first"'}>${esc(t)}</div>`).join('');
@@ -963,6 +969,9 @@ export class MoonEditor {
     const lines: string[] = [`${plannerDate(z.t, false)}, ${days((z.t - stops[0].t) / DAY)} after the arrival`];
     if (z.vInf !== null) lines.push(`v∞ ${(z.vInf / 1e3).toFixed(2)} km/s${z.pass ? `, turned ${(z.pass.turn * DEG).toFixed(1)}°` : ''}`);
     if (z.pass) lines.push(z.pass.side === 'ahead' ? 'Passes ahead of the moon: takes speed off the ship' : 'Passes behind the moon: adds speed to the ship');
+    const by = z.pass && motion(view, z);
+    const frame = by && passFrame(z.pass!.before, z.pass!.after, by);
+    if (frame) lines.push(`Angle between the picture and the moon’s motion: ${(frame.tilt * DEG).toFixed(1)}°`);
     const before = orbitAfter(view.central, stops[i - 1]);
     const after = orbitAfter(view.central, z);
     if (after) lines.push(`Orbit ${before ? `${orbitSize(tourLook(view.central), before, true)} → ` : ''}${orbitSize(tourLook(view.central), after)}`);

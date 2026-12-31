@@ -408,6 +408,8 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   for (const [body, ...legs] of [['venus', 1, 2], ['mars', 2, 3]]) {
     await expect(pl.locator(`.pl-flyby-card[data-body="${body}"]`)).toHaveCount(2);
     for (const k of legs) await expect(pl.locator(`.pl-legplot-card[data-leg="${k}"] .pl-flyby-card[data-body="${body}"] svg.pl-flyby-svg polyline`)).toHaveCount(1);
+    // (Turned by the planet's motion: up, along its orbit.)
+    await expect(pl.locator(`.pl-legplot-card[data-leg="${legs[0]}"] .pl-flyby-card[data-body="${body}"] svg.pl-flyby-svg :is(.pl-pass-orbit, .pl-pass-motion)`)).toHaveCount(2);
   }
   await expect(pl.locator('.pl-flyby-card .pl-verdict').first()).not.toBeEmpty();
   // The burns: a flyby's burn at periapsis is the close-up's, beside the v∞ change it makes, and the column adds up to its total.

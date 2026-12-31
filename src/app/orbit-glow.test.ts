@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deriveMeta } from './body-meta';
-import { bodyGlow, cycleSeconds, GLOW_EDGE, GLOW_HEAD, GLOW_ORBIT, GLOW_PAUSE, GLOW_QUICK, GLOW_REPEAT, GLOW_SPAN, GLOW_TAIL, glowAt, glowParts, glowSpan, glowUniform, litSeconds, mayShine, OrbitGlow, orbitSeconds, pathCloses, sweepSeconds, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
+import { bodyGlow, cycleSeconds, GLOW_EDGE, GLOW_HEAD, GLOW_ORBIT, GLOW_PAUSE, GLOW_QUICK, GLOW_REPEAT, GLOW_SPAN, GLOW_TAIL, glowAt, glowParts, glowSpan, glowUniform, keepParts, litSeconds, mayShine, OrbitGlow, orbitSeconds, partsUntil, pathCloses, sweepSeconds, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
 import { anchorSegments, keplerPosition, type FramePath } from './paths';
 import { BODIES } from './physics';
 
@@ -253,6 +253,26 @@ describe('trajectory parts', () => {
     expect(kept.data).toEqual(fresh.data);
     expect(kept.repeat).toBe(fresh.repeat);
     expect(fresh.data.subarray(0, 3 * n)).toEqual(a.data.subarray(0, 3 * n));
+  });
+
+  it('keeps the numbers of the vertices past a new stretch too, from one drag line to the next', () => {
+    const t = Array.from({ length: 4001 }, (_, i) => i * MIN), end = t[4000];
+    let parts: GlowPart[] = [{ t0: 0, t1: 20 * LEO, period: LEO, ...LOW }, { t0: 20 * LEO, t1: end, period: 5 * HOUR, pace: 0.7, tail: 4 }];
+    let was = trajectoryGlow(t, parts)!;
+    for (const [upTo, period] of [[2500, 7 * HOUR], [2200, 8 * HOUR], [3000, 6 * HOUR], [1950, 9 * HOUR]]) {
+      const kept = keepParts(parts, t[upTo]);
+      parts = [{ ...parts[0] }, { t0: 20 * LEO, t1: t[upTo], period, pace: 0.6, tail: 5 }, ...kept];
+      const fresh = trajectoryGlow(t, parts)!;
+      expect(fresh.data.subarray(3 * upTo)).toEqual(was.data.subarray(3 * upTo));
+      expect(trajectoryGlow(t, parts, undefined, was.data.subarray(3 * upTo))).toEqual(fresh);
+      // Flown on from where the new stretch ends: with no step there, whatever the kept part's numbers are.
+      const on = trajectoryGlow(t, [...partsUntil(parts, t[upTo]), { t0: t[upTo], t1: end, period, pace: 0.6, tail: 5 }])!;
+      expect(on.data.subarray(0, 3 * upTo)).toEqual(fresh.data.subarray(0, 3 * upTo));
+      expect(on.data[3 * upTo] - on.data[3 * upTo - 3]).toBeCloseTo((0.6 * MIN) / period, 5);
+      // The pass still takes in the whole line.
+      expect(fresh.repeat).toBe(Math.min(GLOW_REPEAT * GLOW_ORBIT, was.repeat));
+      was = fresh;
+    }
   });
 
   it('joins a transfer and the flyby or approach after it into one arc between two orbits', () => {

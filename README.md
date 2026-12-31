@@ -520,7 +520,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - **Sharing** (`share.ts`): `#m=<mission>&p=<plan>` with the plan encoder; the working
   plan is also kept in local storage. Both carry the flight's clock and the seeds of the burns flown, so a reload or
   a link in mid-flight is the same flight, with no new draw (the save is written at each ignition and rewind, while
-  playing, and when the page is hidden). The replay digest is shown under the flight panel
+  playing, and when the page is hidden; the address cannot be written that late, so
+  `left-address.ts` keeps what it should be for a reload). The replay digest is shown under the flight panel
   once every burn flown is known.
 - Panels: `editor-ui.ts` (plain DOM, built once and updated in place from the store;
   helpers in `dom.ts`), events filtering in `events-view.ts`, editing actions in `editor.ts`.
@@ -757,7 +758,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - The tab opens with Earth, Venus, Earth on the first dates after the mission's start on which that can be flown
     (`opening-chain.ts`: five launch windows that come back every 8 years less 2.4 days; looked at over 1950 to 2100, every one can be flown).
   - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and Tisserand Graph.
-    "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls,
+    "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls (in a narrow window those are right under them),
     and it scrolls away with the rest of the tab, which is under it: the stops, the plots and the results.
   - The Tisserand Graph tab, over the pinned map (`PassMap` in `pass-map.ts`, math in `src/planning/tisserand.ts`)
     puts a map of orbits in its place: closest to the Sun across, farthest up. Every planet from Mercury to Pluto has its
@@ -770,7 +771,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     Diamonds are the other planets the line reaches, in the chain or not, each at the orbit that meets it slowest; pointing at one
     says the v∞ there and whether one pass is enough, and a click makes it the next stop. A leg's number says which leg it is; a click chooses its orbit. Leaving the first
     stop, the line is the launch's: every direction, no returns, and no flyby needed. Each of these looks for dates at once, and is one Undo step with them.
-  - **"Explore"** on that map is for trying things out with no destination, no dates and no search (`Explorer` in `explore-map.ts`, math in `src/planning/explore.ts`).
+  - **"Explore"**, beside the choice of the pass to look at, is for trying things out on that map with no destination, no dates and no search (`Explorer` in `explore-map.ts`, math in `src/planning/explore.ts`).
     It begins with a planet alone. A click on any orbit that meets it leaves on that orbit; diamonds are the slowest way to each other planet. From then on the map is about the planet just
     reached, at the v∞ it is met with: white dots return, diamonds go on, and so does any place on the thick line (when the orbit meets several planets, the row under the map asks which).
     - The steps stay on the map as numbered points and under it as a row of planets; a click on either goes back there, and "Step back" takes back the last change, that one too. Under the map: v∞ and time so far, and the launch's v∞ and C3.
@@ -898,6 +899,12 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the same frame as the plots, so they follow a drag. Their scales go in steps (`steadyExtent`), so a planet keeps its
     size while its pass moves; a very distant pass is off the picture and says so. While planet positions load they
     show the earlier dates dimmed.
+  - A close-up is in the pass's own plane (the one of v∞ in and out), to scale, turned so that the planet's motion about the
+    Sun (or whatever the chain goes around) is up, and seen from the side that has the Sun on the left (`passFrame`). So passes
+    can be compared: a closest approach in the upper half is ahead of the planet and takes speed off, one in the lower half is
+    behind it and adds some, which for a pass without a burn is the sign of *Speed vs Sun*. The dashed line is the planet's
+    orbit. Its motion is mostly not in that plane: the arrow is as long as the part that is, and the angle is under
+    *Numbers*. A motion straight through the picture has no arrow, and north is up. A tour of moons uses the same pictures.
   - Cost is always burns: the departure, each flyby's burn at periapsis, and the arrival (`totalDv`). The table's Total, the
     footer's *Whole chain*, the plots, the search and the budget are all that one sum.
   - A flyby has two numbers, under the same names in the burns table and the close-up: its *periapsis burn*
@@ -990,9 +997,15 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   UI): distance from the body's center minus its reference radius (`referenceRadius` in the body data,
   the equatorial radius its gravity field is referred to, e.g. 6,378.1366 km for Earth; the mean
   radius for bodies without a field). The mean radius is used only for drawing.
-- **Timeline** (`timeline.ts`): zoomable about the cursor (wheel, pinch, buttons, fit presets), adaptive
-  axis in the time display's form, clustered ticks, overview strip when zoomed, separations as teal
-  scissors marks (drag to move, tap to edit); its zoom controls only what the scrubber shows.
+- **Timeline** (`timeline.ts`; its scale and what the window follows in `timeline-scale.ts`, pure): two lanes that share no
+  hit areas. The marks above: burns, clustered ticks, and separations as teal scissors marks (drag the mark itself to move it,
+  Escape gives the drag up; click to select, double-click to edit). The ruler below, with an adaptive axis in the time
+  display's form, is where the *playhead* (white, the time cursor) is dragged; a press on the ruler brings it there, and nothing
+  on the ruler can edit the plan. "Now" (green) is another line and is not dragged. Focused, the playhead goes by the arrow keys
+  (a pixel, with Shift ten), Page Up / Down (a tenth of what is shown), Home and End.
+  It zooms about the pointer (wheel, pinch) or the playhead (buttons), with fit presets and an overview strip when
+  zoomed (drag its box by any part of it, or press beside the box to bring it there). A zoom or a pan stays where it is put: a button at the edge brings the playhead back when it is out of view, and
+  the window follows only when the time itself changes. The zoom controls only what the timeline shows.
 - **The flight length** (`flight-end.ts`, `flight-end-drag.ts`, pure): the plan's duration (replayed and scored) is set
   at the end of the flight, by the flag "Ends 10d 00h 00m" at the right of the timeline. Drag it back to shorten the
   flight: the scale stands still. Held past the edge the flight grows, faster the farther out, and the scale with it.
@@ -1355,9 +1368,10 @@ capacity; `scripts/test-lease.sh` tests the mechanism. `scripts/when-idle.sh` is
 
 | job | what | needs |
 |---|---|---|
-| `changes` | what has to run: nothing for documentation, and on `main` only the deploy when the pull request tested the same tree (below) | |
+| `changes` | what has to run: nothing for documentation, no `rust` jobs for a pull request that changes nothing they read, and on `main` only what the pull request did not test on the same tree (below) | |
 | `ui-exceptions` | the exceptions to the shared controls did not grow ("Shared controls" below) | |
 | `unit` | `pnpm typecheck`, `pnpm test` | |
+| `rust` (×8) | the Rust core on x86_64 and arm64, in 4 parts each ("The Rust jobs" below) | |
 | `build` | `pnpm build` (uploaded as the artifact `site-dist`), `pnpm build:leaderboard` | |
 | `engines` (×3) | `PW_SUITE=engines` on Chromium, Firefox and WebKit, one job per engine, against `site-dist` | `build` |
 | `plan` | which test runs in which `ui` job ("Browser shards" below) | |
@@ -1385,8 +1399,11 @@ run it relied on, or says why everything runs.
 - **Same tree or a full run.** When `main` moved after the pull request was tested, the merged tree is a new one and
   everything runs. So it does for a direct push, a pull request from a fork, a run that is missing, not green or older than 7
   days, two runs of the tree that disagree, or when GitHub does not answer.
-- **Only what ran counts.** Every job of that run must have succeeded. If the pull request skipped one, everything runs on
-  `main`. `REQUIRED_JOBS` in the script lists the jobs; a unit test holds it to `ci.yml`.
+- **Only what ran counts.** Every job of that run must have succeeded. The one exception: when it skipped the Rust jobs, all of
+  them, `main` reuses the rest and runs those (the deploy waits for them), or relies on an earlier run of `main` for them
+  ("Skipping the Rust jobs" below). If it skipped any other job, or only some of the
+  Rust jobs, everything runs on `main`. `REQUIRED_JOBS` and `RUST_JOBS` in the script list the jobs; a unit test holds
+  them to `ci.yml`.
 - **What it believes.** Only GitHub's own records, never an artifact, cache, output or log of the pull request's run. The tree
   comes from the commit GitHub recorded for the run's call of `deploy.yml`, which must be GitHub's signed merge of that pull
   request. That is why `deploy.yml` stays called by its local path, even in runs that skip it.
@@ -1404,6 +1421,38 @@ To see what past merges would have done (it only reads):
 the last commit a run of `main` deployed. The code before a documentation commit may not be live: its run was canceled or
 failed, or its deploy stood back for a newer commit. The documentation commit's own run then tests and deploys it. While
 `DEPLOY_ENABLED` is off nothing is deployed, so documentation that follows code gets a full run.
+
+### Skipping the Rust jobs
+
+A pull request that changes nothing the `rust` jobs read skips them. After the merge `main` skips them too when an earlier run of
+`main` already passed them on the same files; otherwise it runs them, before the deploy.
+
+**On `main`** an earlier run counts only where the pull request's run is reused but skipped the Rust jobs:
+
+- It is the newest run of `main` (push or scheduled) that ran them, at most 7 days old, and it passed all eight. If one failed
+  or was canceled, no older run is looked for: the Rust jobs run on `main` until they pass there again. What the other
+  jobs of that run did does not matter.
+- Nothing they read differs between its commit and the pushed one, which must descend from it.
+- A run that skipped them is passed over and never counts itself. So is one that was canceled before it had any job.
+- When GitHub does not answer or anything is odd, the Rust jobs run; the rest of the pull request's run is still reused.
+
+Every other run of `main` runs them whatever changed: when `main` had moved, the scheduled run, "Re-run all jobs", `CI_REUSE` off.
+The run's Summary page links the run relied on, or says why they run.
+
+**What they read:**
+`scripts/ci-rust-inputs.mjs` works it out from the checked-out commit each time; there is no list to maintain.
+
+- **Everything counts unless it is known not to matter.** Left out are documentation and, in `src/`, `test/`, `server/`, `e2e/`,
+  `scripts/`, `infra/`, `public/` and the HTML pages, the files that the trace does not reach. All of `core/`, `.github/`,
+  the lock file, settings files in any folder, and any new top-level folder count.
+- **The trace** starts from every file in `core/` and follows each path written in it (imports, `new URL`, `include_str!`, the
+  test files `test.sh` runs), and so on from there. It takes too much rather than too little: a path in a comment of a script
+  or Rust file counts, and a path to a folder counts for all of it. Deleted files count, and so do new ones that an import would now find.
+- **What it cannot see** is a path put together from pieces. `test/ci-rust-inputs.test.ts` therefore fails when a file that
+  opens files or starts programs joins the trace, until someone has looked at it.
+- When the diff or the trace cannot be read, and after "Re-run all jobs", the Rust jobs run.
+
+`node scripts/ci-rust-inputs.mjs` lists what is read outside `core/` and why; with paths it says for each whether changing it runs the jobs.
 
 ### Browser shards
 
@@ -1460,11 +1509,19 @@ the artifact that holds it. Each failing browser job uploads `playwright-report-
 or `playwright-report-ui-<engine>-<shard>` / `playwright-report-firefox-smoke` (HTML report, traces); the merged report of all jobs is
 `playwright-report`. Failures are also annotated on the commit by Playwright's `github` reporter.
 
-The `rust` jobs run `core/scripts/test.sh` on x86_64 and arm64: the native and WebAssembly
-parity suites against the frozen fixtures, the frozen TypeScript results in V8
-(`core/ts/*.vec.ts`), the unit tests that fly in the core (the `unit` job has no Rust
-toolchain, so they skip there) and the native Lambda verifier. The `engines` jobs run
-`check.html` in Chromium, Firefox and WebKit: every check there flies in the core and is
+### The Rust jobs
+
+They run `core/scripts/test.sh` on x86_64 and arm64, in four parts that take about the same time:
+
+| part | what |
+|---|---|
+| `native` | clippy's ban on float methods, data drift, the no-FMA check, `cargo test` (with the native parity suite), and on arm64 the Lambda package |
+| `wasm` | the WebAssembly parity suites (scalar and SIMD), the frozen TypeScript results in V8 (`core/ts/*.vec.ts`), the unit tests that fly in the core on each architecture, the native Lambda verifier, and the modules' import list |
+| `engine-full-scalar`, `engine-full-simd` | `core/ts/engine-full.vec.ts` on one module each |
+
+Long checks that use one core run beside each other (`together` in `test.sh`; the five campaigns of `lambda-parity.vec.ts`).
+
+The `engines` jobs run `check.html` in Chromium, Firefox and WebKit: every check there flies in the core and is
 compared with the golden digests recorded on V8.
 
 ## Hosting

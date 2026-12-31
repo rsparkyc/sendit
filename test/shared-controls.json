@@ -130,7 +130,7 @@
     },
     "src/app/timeline.ts": {
       "button": { "n": 1, "why": "to clean up" },
-      "role": { "n": 3, "why": "the marks on the timeline" },
+      "role": { "n": 2, "why": "the marks on the timeline, and its playhead: a line through them, dragged on the ruler" },
       "select": { "n": 1, "why": "to clean up" },
       "wheel": { "n": 1, "why": "zooms the timeline" }
     },

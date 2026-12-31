@@ -27,6 +27,8 @@
  * chunks are evicted and rebuilt): whole responses (status and body, ranks
  * included) must equal the frozen ones.
  *
+ * The five run at once: the time goes into the binaries, and each has its own two processes and its own service.
+ *
  * Skipped unless LAMBDA_BIN is set (core/scripts/test.sh sets it):
  *   LAMBDA_BIN=core/target/release/lambda pnpm vitest run --config core/ts/vitest.config.ts core/ts/lambda-parity.vec.ts
  */
@@ -80,27 +82,27 @@ interface Release {
   readonly service: Pick<EngineOptions, 'catalog' | 'physics'>;
 }
 
-it.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leaderboard', () => parity({
+it.concurrent.skipIf(!BIN)('native Lambda verifier agrees with the frozen TypeScript leaderboard', () => parity({
   file: 'lambda-parity', open: false, campaign: RELEASE3_CAMPAIGN, references: SOLUTIONS_MODEL3, model: RELEASE3_MODEL, flown: (p) => p,
   env: { MISSION_DATA: DATA3 }, service: { catalog: RELEASE3_CAMPAIGN, physics: { model: RELEASE3_MODEL, fingerprint: WORLD_FINGERPRINT } },
 }), 3_600_000);
 
-it.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign physics model 5 was released with', () => parity({
+it.concurrent.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign physics model 5 was released with', () => parity({
   file: 'lambda-parity-model5', open: false, campaign: RELEASE5_CAMPAIGN, references: SOLUTIONS_MODEL5, model: RELEASE5_MODEL, flown: flownToEnd,
   env: { MISSION_DATA: DATA5 }, service: { catalog: RELEASE5_CAMPAIGN, physics: { model: RELEASE5_MODEL, fingerprint: WORLD_FINGERPRINT } },
 }), 3_600_000);
 
-it.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign of the release after it', () => parity({
+it.concurrent.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign of the release after it', () => parity({
   file: 'lambda-parity-high-apogee', open: false, campaign: HIGH_APOGEE_CAMPAIGN, references: SOLUTIONS_HIGH_APOGEE, model: HIGH_APOGEE_MODEL, flown: flownToEnd,
   env: { MISSION_DATA: DATA_HIGH_APOGEE }, service: { catalog: HIGH_APOGEE_CAMPAIGN, physics: { model: HIGH_APOGEE_MODEL, fingerprint: WORLD_FINGERPRINT } },
 }), 3_600_000);
 
-it.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign of the last release of model 5', () => parity({
+it.concurrent.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign of the last release of model 5', () => parity({
   file: 'lambda-parity-six-sites', open: false, campaign: SIX_SITES_CAMPAIGN, references: SOLUTIONS_SIX_SITES, model: SIX_SITES_MODEL, flown: flownToEnd,
   env: { MISSION_DATA: DATA_SIX_SITES }, service: { catalog: SIX_SITES_CAMPAIGN, physics: { model: SIX_SITES_MODEL, fingerprint: WORLD_FINGERPRINT } },
 }), 3_600_000);
 
-it.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign as it is now', () => parity({
+it.concurrent.skipIf(!BIN)('native Lambda verifier gives the frozen answers for the campaign as it is now', () => parity({
   file: 'lambda-parity-model6', open: true, campaign: CAMPAIGN, references: SOLUTIONS, model: PHYSICS_MODEL, flown: flownToEnd, env: {}, service: {},
 }), 3_600_000);
 
