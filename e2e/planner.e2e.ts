@@ -704,6 +704,26 @@ test('flyby chain: the passes and the pinned map follow a drag as it goes, at a 
   expect(errors).toEqual([]);
 });
 
+/**
+ * Waits until nothing in the planner has moved for some frames. Its tabs lay themselves out anew in a ResizeObserver, which runs with a
+ * frame: where frames are slow, a fixed time after a resize can still find the old layout in the new width.
+ */
+const still = (pl: Locator) => pl.evaluate(async (root) => {
+  const boxes = () => [root, ...root.querySelectorAll<HTMLElement>('.pl-root *')].filter((e) => !e.closest('svg, .pl-loading')).map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [x, y, width, height].join(); }).join(' ');
+  for (let was = '', same = 0; same < 5;) {
+    await new Promise((r) => requestAnimationFrame(r));
+    const now = boxes();
+    same = now === was ? same + 1 : 0;
+    was = now;
+  }
+});
+/** Gives the planner a size, and waits until it is laid out for it. */
+async function resized(pl: Locator, width: number, height: number): Promise<void> {
+  await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '8px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+  await still(pl);
+  expect(await pl.evaluate((e) => [e.offsetWidth, e.offsetHeight])).toEqual([width, height]);
+}
+
 test('flyby chain: a search moves and resizes nothing, from the press to its result', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 960 });
   await fresh(page);
@@ -712,8 +732,7 @@ test('flyby chain: a search moves and resizes nothing, from the press to its res
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   await plotsReady(pl);
   for (const [width, height] of [[1387, 865], [460, 740], [340, 600]]) {
-    await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '8px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await resized(pl, width, height);
     // Every frame until the result is there and a moment longer. (Its tables may have other rows than those before: those are not looked at.)
     const seen = await pl.evaluate(async (root) => {
       const parts = ['.pl-root > :first-child', '.pl-body', '.pl-strip', '.pl-map-pic', '.pl-chain-main > .pl-scroll', '.pl-stops', '.pl-legplot-card .pl-plot', '.pl-chain > .pl-foot', '.pl-chain > .pl-foot > .pl-row > button:last-child'];
@@ -751,16 +770,20 @@ test('the progress bar has its room in the footer of every tab: nothing moves fo
     else await page.evaluate((t) => (window as any).sendit.planner.open(t), tab);
     if (tab === 'chain') await plotsReady(pl);
     for (const [width, height] of [[1387, 865], [720, 700], [460, 740], [340, 500]]) {
-      await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '8px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
-      await page.waitForTimeout(300);
-      const at = await pl.evaluate(async (root, tab) => {
+      await resized(pl, width, height);
+      const shown = await pl.evaluateHandle((root, tab) => {
         const { planner } = (window as any).sendit;
         const bar = tab === 'moons' ? planner.moonUi.progress : planner.progress;
         const all = [...root.querySelectorAll<HTMLElement>('.pl-root *')].filter((e) => !e.closest('.pl-progress, svg') && e.offsetWidth > 0);
         const boxes = () => all.map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [x, y, width, height].map(Math.round).join(); });
         const was = boxes();
         for (const label of ['tours', 'a long label: what waiting would do, ephemeris, and the way to the next of the planets (12 of 345)']) bar.show(label, 1, 2);
-        await new Promise((r) => setTimeout(r, 400));
+        return { bar, all, was, boxes };
+      }, tab);
+      await expect(pl.locator('.pl-progress button:visible')).toHaveCount(1);
+      await still(pl);
+      const at = await shown.evaluate(({ bar, all, was, boxes }) => {
+        const root = document.querySelector<HTMLElement>('.planner')!;
         const now = boxes();
         // (The text beside the bar gives way to it, on its line.)
         const moved = all.flatMap((e, i) => (now[i] !== was[i] && e.isConnected && !e.closest('.pl-chain-sum, .pl-chain-status, .pl-loading, .pl-plot-key') ? [`${e.className || e.tagName}: ${was[i]} -> ${now[i]}`] : []));
@@ -773,7 +796,7 @@ test('the progress bar has its room in the footer of every tab: nothing moves fo
         };
         bar.hide();
         return out;
-      }, tab);
+      });
       expect(at, `${tab} ${width} x ${height}`).toEqual({ moved: [], top: true, inside: true, track: true, covers: false });
     }
   }
