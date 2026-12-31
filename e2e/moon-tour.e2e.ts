@@ -260,8 +260,10 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
     const i = await tour.locator('circle.pl-next-dot:not(.dead)').last().getAttribute('data-next');
     const dot = (await tour.locator(`circle.pl-next-dot[data-next="${i}"]`).boundingBox())!;
     const at = [dot.x + dot.width / 2, dot.y + dot.height / 2] as const;
+    const top = (await pic.boundingBox())!.y;
     await page.mouse.move(...at);
     await expect(text).toContainText('click to go there');
+    expect((await pic.boundingBox())!.y, 'the map stays where it is').toBe(top);
     const ring = (await tour.locator('.pl-here').boundingBox())!;
     expect(Math.hypot(ring.x + ring.width / 2 - at[0], ring.y + ring.height / 2 - at[1])).toBeLessThan(2);
     await page.screenshot({ path: `${SHOTS}/moon-map-${width}-large.png` });
