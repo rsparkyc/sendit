@@ -105,7 +105,9 @@ export class ReadoutsPanel {
     for (const { def, value } of this.rows) {
       const v = def.value(x);
       setText(value, v ?? '—');
-      value.className = v === null ? 'none' : def.bad?.(x) ? 'bad' : '';
+      const row = value.parentElement!; // (its row, or the row of the chooser)
+      row.classList.toggle('na', v === null);
+      row.classList.toggle('bad', v !== null && !!def.bad?.(x));
     }
   }
 
