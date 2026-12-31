@@ -19,6 +19,7 @@ const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/editor';
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
+// Serial: the last test looks at the console errors of all the others. (Kept whole in one CI shard: scripts/ci-shards.mjs.)
 test.describe.configure({ mode: 'serial' });
 
 interface Snapshot {

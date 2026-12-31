@@ -16,6 +16,7 @@ const HEAVY = 'geo-from-leo', LIGHT = 'geo-from-leo.light';
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox has the smaller smoke.e2e.ts');
 test.use({ windows: ['results', 'mission'] });
+// Serial: each worker would build the whole site again. (Kept whole in one CI shard: scripts/ci-shards.mjs.)
 test.describe.configure({ mode: 'serial' });
 
 let site: Awaited<ReturnType<typeof variantSite>>;
