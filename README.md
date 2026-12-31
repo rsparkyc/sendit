@@ -1346,9 +1346,10 @@ capacity; `scripts/test-lease.sh` tests the mechanism. `scripts/when-idle.sh` is
 
 | job | what | needs |
 |---|---|---|
-| `changes` | what has to run: nothing for documentation, and on `main` only the deploy when the pull request tested the same tree (below) | |
+| `changes` | what has to run: nothing for documentation, no `rust` jobs for a pull request that changes nothing they read, and on `main` only what the pull request did not test on the same tree (below) | |
 | `ui-exceptions` | the exceptions to the shared controls did not grow ("Shared controls" below) | |
 | `unit` | `pnpm typecheck`, `pnpm test` | |
+| `rust` (×8) | the Rust core on x86_64 and arm64, in 4 parts each ("The Rust jobs" below) | |
 | `build` | `pnpm build` (uploaded as the artifact `site-dist`), `pnpm build:leaderboard` | |
 | `engines` (×3) | `PW_SUITE=engines` on Chromium, Firefox and WebKit, one job per engine, against `site-dist` | `build` |
 | `plan` | which test runs in which `ui` job ("Browser shards" below) | |
@@ -1376,8 +1377,11 @@ run it relied on, or says why everything runs.
 - **Same tree or a full run.** When `main` moved after the pull request was tested, the merged tree is a new one and
   everything runs. So it does for a direct push, a pull request from a fork, a run that is missing, not green or older than 7
   days, two runs of the tree that disagree, or when GitHub does not answer.
-- **Only what ran counts.** Every job of that run must have succeeded. If the pull request skipped one, everything runs on
-  `main`. `REQUIRED_JOBS` in the script lists the jobs; a unit test holds it to `ci.yml`.
+- **Only what ran counts.** Every job of that run must have succeeded. The one exception: when it skipped the Rust jobs, all of
+  them, `main` reuses the rest and runs those (the deploy waits for them), or relies on an earlier run of `main` for them
+  ("Skipping the Rust jobs" below). If it skipped any other job, or only some of the
+  Rust jobs, everything runs on `main`. `REQUIRED_JOBS` and `RUST_JOBS` in the script list the jobs; a unit test holds
+  them to `ci.yml`.
 - **What it believes.** Only GitHub's own records, never an artifact, cache, output or log of the pull request's run. The tree
   comes from the commit GitHub recorded for the run's call of `deploy.yml`, which must be GitHub's signed merge of that pull
   request. That is why `deploy.yml` stays called by its local path, even in runs that skip it.
@@ -1395,6 +1399,38 @@ To see what past merges would have done (it only reads):
 the last commit a run of `main` deployed. The code before a documentation commit may not be live: its run was canceled or
 failed, or its deploy stood back for a newer commit. The documentation commit's own run then tests and deploys it. While
 `DEPLOY_ENABLED` is off nothing is deployed, so documentation that follows code gets a full run.
+
+### Skipping the Rust jobs
+
+A pull request that changes nothing the `rust` jobs read skips them. After the merge `main` skips them too when an earlier run of
+`main` already passed them on the same files; otherwise it runs them, before the deploy.
+
+**On `main`** an earlier run counts only where the pull request's run is reused but skipped the Rust jobs:
+
+- It is the newest run of `main` (push or scheduled) that ran them, at most 7 days old, and it passed all eight. If one failed
+  or was canceled, no older run is looked for: the Rust jobs run on `main` until they pass there again. What the other
+  jobs of that run did does not matter.
+- Nothing they read differs between its commit and the pushed one, which must descend from it.
+- A run that skipped them is passed over and never counts itself. So is one that was canceled before it had any job.
+- When GitHub does not answer or anything is odd, the Rust jobs run; the rest of the pull request's run is still reused.
+
+Every other run of `main` runs them whatever changed: when `main` had moved, the scheduled run, "Re-run all jobs", `CI_REUSE` off.
+The run's Summary page links the run relied on, or says why they run.
+
+**What they read:**
+`scripts/ci-rust-inputs.mjs` works it out from the checked-out commit each time; there is no list to maintain.
+
+- **Everything counts unless it is known not to matter.** Left out are documentation and, in `src/`, `test/`, `server/`, `e2e/`,
+  `scripts/`, `infra/`, `public/` and the HTML pages, the files that the trace does not reach. All of `core/`, `.github/`,
+  the lock file, settings files in any folder, and any new top-level folder count.
+- **The trace** starts from every file in `core/` and follows each path written in it (imports, `new URL`, `include_str!`, the
+  test files `test.sh` runs), and so on from there. It takes too much rather than too little: a path in a comment of a script
+  or Rust file counts, and a path to a folder counts for all of it. Deleted files count, and so do new ones that an import would now find.
+- **What it cannot see** is a path put together from pieces. `test/ci-rust-inputs.test.ts` therefore fails when a file that
+  opens files or starts programs joins the trace, until someone has looked at it.
+- When the diff or the trace cannot be read, and after "Re-run all jobs", the Rust jobs run.
+
+`node scripts/ci-rust-inputs.mjs` lists what is read outside `core/` and why; with paths it says for each whether changing it runs the jobs.
 
 ### Browser shards
 
@@ -1451,11 +1487,19 @@ the artifact that holds it. Each failing browser job uploads `playwright-report-
 or `playwright-report-ui-<engine>-<shard>` / `playwright-report-firefox-smoke` (HTML report, traces); the merged report of all jobs is
 `playwright-report`. Failures are also annotated on the commit by Playwright's `github` reporter.
 
-The `rust` jobs run `core/scripts/test.sh` on x86_64 and arm64: the native and WebAssembly
-parity suites against the frozen fixtures, the frozen TypeScript results in V8
-(`core/ts/*.vec.ts`), the unit tests that fly in the core (the `unit` job has no Rust
-toolchain, so they skip there) and the native Lambda verifier. The `engines` jobs run
-`check.html` in Chromium, Firefox and WebKit: every check there flies in the core and is
+### The Rust jobs
+
+They run `core/scripts/test.sh` on x86_64 and arm64, in four parts that take about the same time:
+
+| part | what |
+|---|---|
+| `native` | clippy's ban on float methods, data drift, the no-FMA check, `cargo test` (with the native parity suite), and on arm64 the Lambda package |
+| `wasm` | the WebAssembly parity suites (scalar and SIMD), the frozen TypeScript results in V8 (`core/ts/*.vec.ts`), the unit tests that fly in the core on each architecture, the native Lambda verifier, and the modules' import list |
+| `engine-full-scalar`, `engine-full-simd` | `core/ts/engine-full.vec.ts` on one module each |
+
+Long checks that use one core run beside each other (`together` in `test.sh`; the five campaigns of `lambda-parity.vec.ts`).
+
+The `engines` jobs run `check.html` in Chromium, Firefox and WebKit: every check there flies in the core and is
 compared with the golden digests recorded on V8.
 
 ## Hosting
