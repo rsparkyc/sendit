@@ -1,5 +1,5 @@
 /** The Target window's part about the virtual orbit (#265): make one or load a well-known one, shape it on the map or by numbers, remove it. */
-import { el, fillBodySelect, setText, setValue } from './dom';
+import { el, fillBodySelect, note, setText, setValue, valueRow } from './dom';
 import { keptFold } from './folds';
 import { BODIES, bodyIndex } from './physics';
 import { button, foldNote } from './planner-widgets';
@@ -50,14 +50,14 @@ export class VirtualPanel {
   private readonly shape: HTMLButtonElement;
   private readonly still: HTMLButtonElement;
   private readonly body: HTMLElement;
-  private readonly note = el('p', { className: 'hint' });
-  private readonly low = el('p', { className: 'hint vo-low' });
+  private readonly note = note('hint');
+  private readonly low = note('error', '', 'vo-low');
   private readonly ships: NumberField;
   private readonly chips = el('div', { className: 'vo-chips', role: 'group', ariaLabel: 'Compare with' });
   private readonly aims: HTMLElement;
   private readonly ways = el('select', { className: 'ui-input vo-phasing', title: 'An orbit that touches this one, with that part of its period, for one launch to drop the ships off from: each time round, the next slot is at the touching point' });
   private readonly wayRow: HTMLElement;
-  private readonly wayNo = el('p', { className: 'hint' });
+  private readonly wayNo = note('hint');
   private readonly wayFacts = el('div', { className: 'vo-set' });
   private readonly wayMore = el('div', { className: 'vo-set' });
   private readonly wayFold: HTMLDetailsElement;
@@ -65,10 +65,9 @@ export class VirtualPanel {
   private readonly fold: HTMLDetailsElement;
   private readonly about = el('select', { className: 'ui-input', title: 'The body it is around' });
   private readonly inputs = {} as Record<Field, NumberField>;
-  private readonly period = el('b', { className: 'sel' });
-  private readonly turning = el('b', { className: 'sel' });
-  private readonly overRow: HTMLElement;
-  private readonly over = el('b', { className: 'sel' });
+  private readonly period = valueRow('Period');
+  private readonly turning = valueRow('Node, periapsis turn');
+  private readonly over = valueRow('Over the ground');
   private readonly presets = el('select', { className: 'ui-input vo-presets', title: 'Load a well-known orbit. It is worked out for this body, and can be shaped like any other' });
   private readonly choices = el('div', { className: 'vo-choices ui-rows' });
   /** The preset in place and its choices, until the orbit is changed in another way. */
@@ -96,7 +95,7 @@ export class VirtualPanel {
     const DEGREES = { unit: '°', digits: [0, 4], step: 0 } as const, KM = { unit: 'km', digits: [0, 3], step: 1, grouped: true } as const;
     fillBodySelect(this.about, (i) => BODIES[i].id);
     this.about.onchange = () => this.move(this.about.value);
-    this.overRow = el('div', { className: 'kv orbit-kv' }, el('span', { textContent: 'Over the ground' }), this.over);
+    this.turning.root.title = 'How fast the bulge of the body turns the ascending node and the periapsis';
     this.fold = keptFold('virtual-values', 'Exact values', false, el('div', { className: 'vo-fields ui-rows' },
       row(el('span', { textContent: 'Around' }), this.about),
       field('rp', 'Periapsis', 'periapsis, km', { ...KM, limits: (dir) => this.reach('rp', dir), most: (dir) => (dir ? 'the apoapsis' : this.edge()) }),
@@ -105,9 +104,7 @@ export class VirtualPanel {
       field('raanDeg', 'Ascending node', 'longitude of the ascending node, as in the Orbit window', DEGREES),
       field('argPeDeg', 'Arg. of periapsis', 'argument of periapsis, from the ascending node to the periapsis along the orbit', DEGREES),
       field('nuDeg', 'True anomaly', 'true anomaly, where the virtual craft is at the time cursor, from the periapsis along the orbit', { ...DEGREES, digits: [0, 3] }),
-      el('div', { className: 'kv orbit-kv' }, el('span', { textContent: 'Period' }), this.period),
-      this.overRow,
-      el('div', { className: 'kv orbit-kv', title: 'How fast the bulge of the body turns the ascending node and the periapsis' }, el('span', { textContent: 'Node, periapsis turn' }), this.turning), this.note));
+      this.period.root, this.over.root, this.turning.root, this.note));
     this.ships = new NumberField({
       label: 'Ships, evenly spaced', name: 'How many ships share this orbit, evenly spaced', buttons: 'Ships', unit: '', digits: [0, 0], step: 0, inputClass: 'vo-ships', gesture,
       limits: () => [1, MAX_SHIPS], refuse: (n, dir) => (dir || n >= 1 ? null : 'There is at least one ship: your virtual craft.'),
@@ -155,10 +152,10 @@ export class VirtualPanel {
     this.still.hidden = still === null;
     setText(this.still, still ?? '');
     const g = this.orbit.overGround(this.act.t());
-    this.overRow.hidden = !g || !slowOverGround(g);
+    this.over.root.hidden = !g || !slowOverGround(g);
     this.showSet(o);
     const loop = this.orbit.moving && loopLon(this.orbit.moving, this.act.t(), spinOf(bodyIndex(o.body), this.act.t()));
-    if (g) setText(this.over, loop !== null ? `loops over ${lonText(loop)}` : isSlot(g) ? `stays over ${lonText(g.lonDeg)}` : `drifts ${driftText(g.dayDeg)}`);
+    if (g) this.over.set(loop !== null ? `loops over ${lonText(loop)}` : isSlot(g) ? `stays over ${lonText(g.lonDeg)}` : `drifts ${driftText(g.dayDeg)}`);
     const R = this.from(o), radius = R === 0;
     for (const [k, name, r] of [['rp', 'Periapsis', o.rp], ['ra', 'Apoapsis', o.ra]] as const) {
       this.inputs[k].setLabel(`${name} ${radius ? 'radius' : 'alt'}`);
@@ -167,9 +164,9 @@ export class VirtualPanel {
     }
     for (const k of ['incDeg', 'raanDeg', 'argPeDeg', 'nuDeg'] as const) this.inputs[k].setValue(o[k]);
     setValue(this.about, o.body);
-    setText(this.period, span(this.orbit.period));
+    this.period.set(span(this.orbit.period));
     const { drift } = this.orbit, day = (x: number) => `${((x * 86400 * 180) / Math.PI).toFixed(3).replace('-', '−')}°`;
-    setText(this.turning, `${day(drift.node)}, ${day(drift.peri)} a day`);
+    this.turning.set(`${day(drift.node)}, ${day(drift.peri)} a day`);
     const name = withThe(BODIES[bodyIndex(o.body)].name);
     setText(this.low, `Its periapsis is below ${name}'s surface.`);
     this.low.hidden = o.rp >= bodyRadius(o.body);
@@ -210,17 +207,18 @@ export class VirtualPanel {
     this.wayNo.hidden = !no.length;
     this.wayFacts.hidden = this.wayFold.hidden = !shown;
     if (!shown) return;
-    const q = shown.motion.orbit, fact = (k: string, v: string, id = '') => el('div', { className: 'kv orbit-kv', dataset: id ? { readout: id } : {} }, el('span', { textContent: k }), el('b', { className: 'sel', textContent: v }));
+    const q = shown.motion.orbit, row = (k: string, v: string) => valueRow(k, v).root, slot = row('Into a slot', this.act.reads('tdrop'));
+    slot.dataset.readout = 'tdrop';
     const from = o.phase!.from, t = this.act.t(), late = Math.abs(t - from) > 60;
     this.wayFacts.replaceChildren(
-      fact('Into a slot', this.act.reads('tdrop'), 'tdrop'),
-      fact('First ship off', this.act.when(shown.first)),
+      slot,
+      row('First ship off', this.act.when(shown.first)),
       ...(late ? [this.restart] : []));
     foldNote(this.wayFold, `${fromCenter(q.rp, q.body)} × ${fromCenter(q.ra, q.body)}`);
     this.wayMore.replaceChildren(
-      fact('Once round, a ship each time', span(shown.motion.period)),
-      fact('Fills slots', shown.order.join(', ')),
-      ...(shown.apartDeg >= 0.01 ? [fact('Planes apart by the last', `${shown.apartDeg.toFixed(2)}°`)] : []));
+      row('Once round, a ship each time', span(shown.motion.period)),
+      row('Fills slots', shown.order.join(', ')),
+      ...(shown.apartDeg >= 0.01 ? [row('Planes apart by the last', `${shown.apartDeg.toFixed(2)}°`)] : []));
   }
 
   /** The body the presets are around: the virtual orbit's, or the one a new one would be. */
@@ -301,7 +299,7 @@ export class VirtualPanel {
   /** What there is to choose of a preset, at first as it is by itself. */
   private offer(preset: Preset): void {
     this.controls.clear();
-    this.choices.replaceChildren(el('p', { className: 'hint', textContent: `${preset.name}: ${preset.about}.` }), ...preset.choices.map((c) => {
+    this.choices.replaceChildren(note('hint', `${preset.name}: ${preset.about}.`), ...preset.choices.map((c) => {
       const { key } = c;
       if (key === 'hour') {
         const f = new TimeField({

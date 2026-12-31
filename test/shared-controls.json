@@ -2,7 +2,7 @@
   "sharedModules": {
     "src/app/ask-dialog.ts": "ask, showShareLink",
     "src/app/calendar-popover.ts": "the calendar of a TimeField",
-    "src/app/dom.ts": "button, checkbox, checkRow, fold, fact, section, fillBodySelect",
+    "src/app/dom.ts": "button, checkbox, checkRow, slider, fold, fact, valueRow, note, tag, tabStrip, section, fillBodySelect",
     "src/app/duration-field.ts": "DurationField",
     "src/app/float-window.ts": "the window every panel is in",
     "src/app/folds.ts": "keptFold, panelFold",
@@ -74,7 +74,6 @@
       "dialog": { "n": 1, "why": "to clean up" }
     },
     "src/app/leaderboard-ui.ts": {
-      "button": { "n": 1, "why": "to clean up" },
       "dialog": { "n": 1, "why": "to clean up" },
       "fold": { "n": 1, "why": "to clean up" },
       "select": { "n": 1, "why": "to clean up" }
@@ -109,12 +108,12 @@
       "role": { "n": 1, "why": "the map itself, gone over with the arrow keys" }
     },
     "src/app/planner-ui.ts": {
-      "button": { "n": 2, "why": "to clean up" },
-      "role": { "n": 2, "why": "to clean up: tabs, and rows of which one is picked, have no shared control yet" },
+      "button": { "n": 1, "why": "to clean up" },
+      "role": { "n": 1, "why": "to clean up: tabs, and rows of which one is picked, have no shared control yet" },
       "wheel": { "n": 2, "why": "without a key held, the wheel scrolls the tab and not the plot under it" }
     },
     "src/app/planner.css": {
-      "look": { "n": 31, "why": "to clean up" }
+      "look": { "n": 27, "why": "to clean up" }
     },
     "src/app/porkchop-plot.ts": {
       "role": { "n": 1, "why": "the dot on the plot, moved by the arrow keys" }

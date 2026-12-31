@@ -3,7 +3,7 @@
  * what it holds. What the fields hold is in this file's closures; nothing is kept.
  */
 import { ask, showShareLink } from '../app/ask-dialog';
-import { button, checkbox, checkRow, el, fact, fillBodySelect, fold, foldNote, section, setSummary, setText, slider, sliderRow, tabStrip } from '../app/dom';
+import { button, checkbox, checkRow, el, fact, fillBodySelect, fold, foldNote, note, section, setSummary, setText, slider, sliderRow, tabStrip, tag, valueRow } from '../app/dom';
 import { DurationField } from '../app/duration-field';
 import { keptFold, panelFold } from '../app/folds';
 import { aboveZero, NumberField, type NumberFieldOptions } from '../app/number-field';
@@ -382,6 +382,14 @@ function choices(): HTMLElement[] {
   };
   const strip = tabStrip('View (example)', views, (key) => tab.set(views[key].text));
   strip.show('chain');
+  const mainTab = held('shown');
+  const tabs = {
+    transfer: { text: 'Transfer', panel: view('One transfer, from here to there.') },
+    chain: { text: 'Flyby chain', panel: view('Several, by way of other bodies.') },
+    course: { text: 'Correct course', panel: view('Back to the pass aimed for.') },
+  };
+  const mainStrip = tabStrip('Window (example)', tabs, (key) => mainTab.set(tabs[key].text), '', { main: true });
+  mainStrip.show('transfer');
 
   const nodes = check(true), axis = check(false), alone = check(true, 'Burn 1 enabled'), offs = [check(true), check(false)];
   for (const o of offs) o.c.disabled = true;
@@ -396,6 +404,12 @@ function choices(): HTMLElement[] {
       use: 'Two to four views that take the same place, one at a time. To set a value, a segmented choice.',
       notes: ['It goes along the top of its views. Give them one size, so that going from tab to tab moves nothing.', 'Left, right, Home and End go from tab to tab; Tab goes on into the view.', 'show(key, focus) shows one from elsewhere, as a button that opens a view does.', 'cls only places it.'],
       lines: [{ body: el('div', {}, strip.root, ...Object.values(views).map((v) => v.panel)), holds: tab.root }],
+    }),
+    item({
+      name: 'Main tabs', code: 'tabStrip(name, tabs, shown, cls, { main: true, first }) · src/app/dom.ts, .ui-tabs.main',
+      use: 'The parts of a whole window, at its top: words, with a line under the one shown. The views inside one of them are a tab strip.',
+      notes: ['The same control as the tab strip, with the same keys.', 'first: the tab shown to begin with. Tabs may share one panel.'],
+      lines: [{ body: el('div', {}, mainStrip.root, ...Object.values(tabs).map((v) => v.panel)), holds: mainTab.root }],
     }),
     item({
       name: 'Dropdown', code: '<select class="ui-input">, and no more · the list: src/app/select-list.ts, .ui-list',
@@ -504,7 +518,7 @@ function facts(): HTMLElement[] {
     return f.root;
   });
   shown[2].classList.add('warn');
-  const kv = (name: string, value: string, cls = '') => el('div', { className: `kv ${cls}` }, el('span', { textContent: name }), el('b', { textContent: value }));
+  const kv = (name: string, value: string, cls = '') => valueRow(name, value, cls).root;
   const chip = (text: string, tone: string) => el('button', { type: 'button', className: `chip tone-${tone}`, textContent: text });
   return [
     item({
@@ -513,25 +527,29 @@ function facts(): HTMLElement[] {
       lines: [{ body: el('div', { className: 'ui-facts' }, ...shown) }],
     }),
     item({
-      name: 'Value rows', code: '<div class="kv"><span>…</span><b>…</b></div> · style.css',
+      name: 'Value rows', code: 'valueRow(name, value, cls), valueRowHtml() · src/app/dom.ts, .ui-kv',
       use: 'A longer list, a name and a value to a line. Numbers about the flight come from readouts.ts.',
-      lines: [{ body: el('div', {}, kv('Periapsis', '185 km'), kv('Apoapsis', '35,786 km'), kv('Inclination', '28.5°'), kv('Ascent', 'cannot reach orbit', 'bad')) }],
+      notes: ['cls says how it stands: warn, bad, or na where there is no value.', 'valueRowHtml: the same as a string, for a panel that writes itself anew.'],
+      lines: [{ body: el('div', {}, kv('Periapsis', '185 km'), kv('Apoapsis', '35,786 km'), kv('Inclination', '28.5°'), kv('Actual Δv', '2,870 m/s', 'warn'), kv('Ascent', 'cannot reach orbit', 'bad'), kv('Next apoapsis', '—', 'na')) }],
     }),
     item({
-      name: 'Badges', code: 'stageChip() · src/app/palette.ts, .chip.tone-* · style.css',
-      use: 'The stage that flies a burn, in its color and always with its name; and how the flight ends, in the status bar.',
+      name: 'Badges', code: 'tag(text, color, title) · src/app/dom.ts, .ui-tag · stageChip() · src/app/palette.ts · .chip.tone-* · style.css',
+      use: 'A tag says which or what: the stage that flies a burn, in its color and always with its name, or a word in gray. Not to press. The status bar says how the flight ends in a chip, which is a button.',
       lines: [
         { caption: 'Stages', body: group(...[0, 1, 2, 3].map((i) => stageChip(i, false, `S${i + 1}`)), stageChip(4, true, 'SC')) },
+        { caption: 'Words', body: group(tag('At cursor'), tag('reaches orbit', 'var(--accent)')) },
         { caption: 'Status', body: group(chip('Success', 'ok'), chip('Impact', 'fail'), chip('Replaying…', 'busy'), chip('Preview', 'info')) },
       ],
     }),
     item({
-      name: 'Notes', code: '.hint, .notice, .error · style.css',
-      use: 'A line of explanation, something to know before going on, and what went wrong.',
+      name: 'Notes', code: 'note(level, text, cls), noteHtml(), setLevel() · src/app/dom.ts, .hint, .ui-note',
+      use: 'hint: a line of explanation. note: how something went or stands. warn: something to know before going on. error: what is wrong, or was refused.',
+      notes: ['The box is there only while it says something.'],
       lines: [
-        { body: el('div', { className: 'hint', textContent: 'Early is cheap but inaccurate; late is accurate but dear.' }) },
-        { body: el('div', { className: 'notice', textContent: 'This plan was made for an older version of the mission.' }) },
-        { body: el('div', { className: 'error', textContent: 'The burn begins before the one before it has ended.' }) },
+        { body: note('hint', 'Early is cheap but inaccurate; late is accurate but dear.') },
+        { body: note('note', 'Burn designed: the exact flight passes Mars at 300 km.') },
+        { body: note('warn', 'This plan was made for an older version of the mission.') },
+        { body: note('error', 'The burn begins before the one before it has ended.') },
       ],
     }),
   ];

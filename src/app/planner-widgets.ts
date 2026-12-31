@@ -1,5 +1,5 @@
 /** Small controls the planner's panes share: labeled fields, the closest-approach distance, the pass side, progress. */
-import { button, el } from './dom';
+import { button, el, note } from './dom';
 import { BODIES } from './physics';
 import type { MissionPlan } from './mission-layer';
 import { tidy } from './editor';
@@ -34,7 +34,7 @@ export class Stale {
   private burn = -1;
   private at: number | null = null;
   private redo: ((burn: number) => void) | null = null;
-  private readonly note = el('div', { className: 'pl-stale', role: 'status' });
+  private readonly note = note('warn', '', 'pl-stale', { role: 'status' });
   constructor(readonly out: HTMLElement) {}
 
   /** What the box shows now is for `plan`; `redo` works it out again for burn `burn`, wherever that is by then. */
@@ -110,7 +110,7 @@ export class FlybyDistance {
   private mode = distanceMode();
   private called: string;
   /** Says that the altitude is too low, where one may be (without `refuse`): goes under the field. */
-  readonly low = el('div', { className: 'pl-warn pl-lowpass', role: 'status', hidden: true });
+  readonly low = note('warn', '', 'pl-lowpass', { role: 'status', hidden: true });
   /** Set by the player: from then on it is theirs, and only said to be too low. */
   private own = false;
   constructor(private readonly defaultAltKm: number, private readonly body: () => string, private readonly o: FlybyDistanceOptions = {}) {

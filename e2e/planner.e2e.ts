@@ -2501,7 +2501,7 @@ test('flyby chain: what is said of a chain that falls short is all in view with 
   // As chain-flight-view.ts and planner-ui.ts write it, with a table of six legs under it.
   const html = LONG_REPORTS.map(([head, what, ...parts]) => {
     const offers = parts.slice(0, -1).map(([t, b], i) => `<div class="pl-remedy">${t} <button type="button" class="ui-btn small" data-remedy="${i}">${b}</button></div>`).join('');
-    return `<div class="pl-fail pl-short pl-outcome"><b>${head}</b> ${what} ${offers} ${parts.at(-1)}</div><div class="pl-apply-rest"><table class="pl-table pl-apply-legs"><tr><th>Leg</th><th>Result</th></tr>${'<tr><td>Leg 1<br><small>Earth → Venus</small></td><td>closest approach <b>12,060 km alt</b> (asked 12,069 km alt) at 2028-06-12 00:27 UTC; burn #1 4578.0 m/s</td></tr>'.repeat(6)}</table></div>`;
+    return `<div class="ui-note error pl-short pl-outcome"><b>${head}</b> ${what} ${offers} ${parts.at(-1)}</div><div class="pl-apply-rest"><table class="pl-table pl-apply-legs"><tr><th>Leg</th><th>Result</th></tr>${'<tr><td>Leg 1<br><small>Earth → Venus</small></td><td>closest approach <b>12,060 km alt</b> (asked 12,069 km alt) at 2028-06-12 00:27 UTC; burn #1 4578.0 m/s</td></tr>'.repeat(6)}</table></div>`;
   });
   const wide = 'font-family: Verdana, "DejaVu Sans" !important';
   const styles = ['', 'letter-spacing: 0.7px !important', wide, `${wide}; letter-spacing: 0.3px !important`, 'font-size: 14px !important', `${wide}; font-size: 14px !important`];

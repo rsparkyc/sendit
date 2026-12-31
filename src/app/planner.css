@@ -5,19 +5,15 @@
 .planner .fw-body { overflow: hidden; }
 .pl-root { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-text); container-type: inline-size; }
 .pl-root * { min-width: 0; }
-.pl-tabs { flex: none; display: flex; padding: 0 var(--sp-1); border-bottom: 1px solid var(--edge); }
-.pl-tab { min-height: 30px; padding: 0 var(--sp-2); font: var(--fs-text) system-ui, sans-serif; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
-.pl-tab:hover { color: var(--text); }
-.pl-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
-.pl-tab:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .pl-body { flex: 1; min-height: 0; display: flex; }
 .pl-pane { flex: 1; display: flex; flex-direction: column; }
+.pl-chain-tab { flex: 1; display: flex; }
+:is(.pl-pane, .pl-chain-tab)[hidden] { display: none; }
 .pl-scroll { flex: 1 1 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
 .pl-scroll > * { flex: none; }
 .pl-foot { flex: none; max-height: 65%; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 6px; background: var(--surface-1); border-top: 1px solid var(--edge); }
 .pl-foot > .ui-btn { align-self: flex-start; }
 
-.pl-root .hint, .pl-status { font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
 .pl-status:empty, .pl-chain-status:empty { display: none; }
 .pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-2); }
@@ -25,10 +21,6 @@
 .pl-field { display: grid; gap: 2px; font-size: var(--fs-small); color: var(--text-2); }
 .pl-root .ui-fold > :not(summary) { margin-bottom: var(--sp-2); }
 
-/* Notes: gray unless something is wrong. */
-.pl-ok, .pl-note, .pl-fail, .pl-warn { font-size: var(--fs-text); line-height: 1.4; padding: 5px var(--sp-2); border-radius: var(--radius); background: var(--surface-1); border-left: 2px solid var(--edge-strong); }
-.pl-fail { background: rgba(255, 90, 90, 0.12); border-left-color: var(--bad); color: #ffc0c0; }
-.pl-warn { background: rgba(255, 207, 107, 0.1); border-left-color: var(--warn); color: var(--warn); }
 .pl-root .bad { color: var(--bad); }
 .pl-root .warnc { color: var(--warn); }
 .pl-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow-x: auto; }
@@ -37,7 +29,7 @@
 .pl-result h4 { margin: var(--sp-1) 0; font-size: var(--fs-text); font-weight: 600; }
 /* Worked out for an earlier version of the plan (planner-widgets.ts Stale). */
 .stale > :not(.pl-stale) { opacity: 0.55; }
-.pl-stale { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-text); color: var(--warn); }
+.pl-stale { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .pl-table { border-collapse: collapse; font: var(--fs-small) var(--mono); width: 100%; }
 .pl-table th, .pl-table td { text-align: left; padding: 3px 6px 3px 0; border-bottom: 1px solid var(--edge); vertical-align: top; }
 .pl-table th { color: var(--text-2); font-weight: 500; }
@@ -62,9 +54,6 @@
 .pl-chosen { display: flex; justify-content: space-between; gap: var(--sp-2); color: var(--text-2); }
 .pl-chosen b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .pl-stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--sp-3); margin-top: 2px; }
-.pl-stat > span { display: block; font-size: var(--fs-small); color: var(--text-2); }
-.pl-stat > b { font-size: var(--fs-strong); font-weight: 600; font-variant-numeric: tabular-nums; }
-.pl-stat > small { font-size: var(--fs-small); color: var(--text-2); }
 .pl-lowpass { grid-column: 1 / -1; }
 .pl-refine { display: grid; grid-template-columns: 5.5rem 1fr auto; align-items: end; gap: var(--sp-2); }
 .pl-oplist { display: grid; gap: var(--sp-1); }
@@ -267,8 +256,8 @@
 .pl-routes-head > label { white-space: pre; }
 .pl-routes-head input { width: 4.5em; }
 .pl-routes-head > .pl-routes-c3 { margin-left: -4px; }
-.pl-routes-caveat, .pl-routes-said { flex: none; padding: 2px 6px; font-size: var(--fs-small); line-height: 1.35; color: var(--text-2); }
-.pl-routes-said { color: var(--text); }
+.pl-routes-caveat, .pl-routes-said { flex: none; padding: 2px 6px; }
+.pl-routes-said { font-size: var(--fs-small); line-height: 1.4; }
 .pl-routes-list { display: flex; flex-direction: column; gap: 3px; padding: 2px 6px 6px; }
 .pl-route-row { display: flex; flex-wrap: wrap; align-content: center; justify-content: space-between; gap: 0 var(--sp-3); padding: 3px 8px; text-align: left; font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: normal; }
 .pl-route-row > .pl-route-dv { margin-left: auto; font-size: var(--fs-text); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
