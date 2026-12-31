@@ -2,8 +2,9 @@ name: CI
 
 # Layout (README, "CI"): independent jobs in parallel.
 #   unit      typecheck + vitest, with the build job's core wasm (REQUIRE_CORE=1: a core-backed suite can't skip)
-#   rust      the Rust core: clippy float-method ban, core/scripts/test.sh, wasm import check (per arch, in 3
-#             parallel parts: main, engine-full-scalar, engine-full-simd)
+#   rust      the Rust core: clippy float-method ban, core/scripts/test.sh, wasm import check (per arch, in 4
+#             parallel parts: native, wasm, engine-full-scalar, engine-full-simd). A pull request that changes nothing
+#             they read skips them (README, "Skipping the Rust jobs")
 #   build     the production site (with the Rust core's wasm), shared with the browser jobs as the artifact site-dist
 #   engines   the cross-engine determinism suites (determinism, ephemeris), one job per engine
 #   plan      splits the UI tests over 11 shards by how long each took on main (README, "Browser shards"), beside build
@@ -13,10 +14,12 @@ name: CI
 #             planned test has no result, and on main records how long each test took for the next plans
 #   changes   decides what runs (scripts/ci-changes.mjs): a documentation-only change (*.md, docs/) skips every
 #             verification job but ui-exceptions, and so does a push to main whose tree the merged PR's green run
-#             already tested (README, "Reusing the pull request's result")
+#             already tested (README, "Reusing the pull request's result"). If that run skipped the Rust jobs, main runs
+#             those alone, unless they passed on main before and nothing they read has changed since
 #   ui-exceptions  the exceptions to the shared controls (test/shared-controls.json) did not grow, or the owner's
 #             label "ui-exception" is on the PR (README, "Shared controls")
-#   gate      "CI passed": the single required check for merging into main (every job above succeeded)
+#   gate      "CI passed": the single required check for merging into main (every job above succeeded, or
+#             was skipped because "changes" said so)
 #   deploy    pushes to main only, after all of the above passed (here, or in the PR's run that is reused), and only
 #             while the repository variable DEPLOY_ENABLED is 'true' (.github/workflows/deploy.yml)
 # Twice a week everything runs on main without deploying: it keeps the recorded test times and shows flaky tests that
@@ -47,20 +50,24 @@ env:
 
 jobs:
   # Decides what this run has to do (scripts/ci-changes.mjs). `code`: something besides documentation changed (Markdown,
-  # docs/), so it is verified and, on main, deployed. `run`: the verification jobs run here. They differ only on a push to
-  # main whose tree the merged PR's green run tested. The gate always reports, so the required check never hangs.
+  # docs/), so it is verified and, on main, deployed. `run`: the verification jobs run here, but for the Rust jobs, which
+  # go by `rust`. `run` differs from `code` only on a push to main whose tree the merged PR's green run tested; `rust` is
+  # false on a PR that changes nothing those jobs read, and on main when that same run of the PR ran them, or when the last
+  # run of main that ran them passed and nothing they read has changed since. The gate always reports, so the required
+  # check never hangs.
   changes:
     name: Changed files
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-      # To look up the merged PR and its runs (used on main only).
+      # To look up the merged PR, its runs and those of main (used on main only).
       actions: read
       pull-requests: read
     outputs:
       code: ${{ steps.decide.outputs.code }}
       run: ${{ steps.decide.outputs.run }}
+      rust: ${{ steps.decide.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,9 +85,9 @@ jobs:
         # Whatever goes wrong, everything runs.
         run: |
           timeout 300 node scripts/ci-changes.mjs decide || true
-          if ! grep -q '^run=' "$GITHUB_OUTPUT"; then
+          if ! grep -q '^rust=' "$GITHUB_OUTPUT"; then
             echo '::warning title=Changed files::Could not decide what has to run (see the log of this job): everything runs.'
-            printf 'code=true\nrun=true\n' >> "$GITHUB_OUTPUT"
+            printf 'code=true\nrun=true\nrust=true\n' >> "$GITHUB_OUTPUT"
           fi
 
   # test/shared-controls.test.ts holds the app to the numbers in test/shared-controls.json; this holds the numbers to
@@ -205,14 +212,14 @@ jobs:
   rust:
     name: Rust core (${{ matrix.runner }}, ${{ matrix.part }})
     needs: changes
-    if: ${{ needs.changes.outputs.run == 'true' }}
+    if: ${{ needs.changes.outputs.rust == 'true' }}
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
-        # Parallel parts of core/scripts/test.sh (#39): main is everything but engine-full.vec.ts, which runs
-        # on the scalar and the SIMD module in their own jobs (about 10 min each on ARM).
-        part: [main, engine-full-scalar, engine-full-simd]
+        # Parallel parts of core/scripts/test.sh (#39, #408), which says what is in each; they take about the same time.
+        # Changing them changes RUST_JOBS in scripts/ci-changes.mjs.
+        part: [native, wasm, engine-full-scalar, engine-full-simd]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -242,7 +249,7 @@ jobs:
           key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-${{ hashFiles('core/src/**', 'core/tests/**') }}
           restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/rust-toolchain.toml', 'core/Cargo.lock', 'core/Cargo.toml') }}-
       - name: Clippy (banned float methods)
-        if: ${{ matrix.part == 'main' }}
+        if: ${{ matrix.part == 'native' }}
         working-directory: core
         run: cargo clippy -j 4 --release --all-targets -- -A clippy::all -D clippy::disallowed_methods
       - name: Core tests (core/scripts/test.sh)
@@ -251,10 +258,10 @@ jobs:
           CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER: 'true'
         run: sh core/scripts/test.sh ${{ matrix.part }}
       - name: Package the ARM Lambda (core/scripts/package-lambda.sh)
-        if: ${{ runner.arch == 'ARM64' && matrix.part == 'main' }}
+        if: ${{ runner.arch == 'ARM64' && matrix.part == 'native' }}
         run: sh core/scripts/package-lambda.sh
       - name: WebAssembly imports are only the expected set
-        if: ${{ matrix.part == 'main' }}
+        if: ${{ matrix.part == 'wasm' }}
         run: >-
           sh core/scripts/check-wasm-imports.sh
           core/target/wasm/wasm32-unknown-unknown/release/sendit_core.wasm
@@ -592,8 +599,9 @@ jobs:
           key: browser-timings-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The one required status check for merging into main (branch protection): it passes only when every
-  # verification job succeeded, so the required check doesn't change when jobs or shards are added. When the job "changes"
-  # said that none has to run, none may have run either.
+  # verification job succeeded, so the required check doesn't change when jobs or shards are added. Of the two groups that
+  # the job "changes" decides about, the Rust jobs and the rest, one that has to run must have succeeded, and one that
+  # has not must have been skipped: nothing else skips a job unseen.
   gate:
     name: CI passed
     needs: [changes, ui-exceptions, unit, build, rust, engines, plan, ui, firefox, report]
@@ -603,17 +611,19 @@ jobs:
     permissions:
       pull-requests: read
     steps:
-      - name: Every verification job succeeded (or none had to run)
+      - name: Every verification job that had to run succeeded
         env:
           CHANGES: ${{ needs.changes.result }}
           RUN: ${{ needs.changes.outputs.run }}
+          RUST: ${{ needs.changes.outputs.rust }}
           UI_EXCEPTIONS: ${{ needs.ui-exceptions.result }}
-          RESULTS: ${{ needs.unit.result }} ${{ needs.build.result }} ${{ needs.rust.result }} ${{ needs.engines.result }} ${{ needs.plan.result }} ${{ needs.ui.result }} ${{ needs.firefox.result }} ${{ needs.report.result }}
+          RESULTS: ${{ needs.unit.result }} ${{ needs.build.result }} ${{ needs.engines.result }} ${{ needs.plan.result }} ${{ needs.ui.result }} ${{ needs.firefox.result }} ${{ needs.report.result }}
+          RUST_RESULT: ${{ needs.rust.result }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "changes: $CHANGES, run: $RUN, shared controls: $UI_EXCEPTIONS, results: $RESULTS"
+          echo "changes: $CHANGES, shared controls: $UI_EXCEPTIONS, run: $RUN, results: $RESULTS, rust: $RUST, results: $RUST_RESULT"
           [ "$CHANGES" = success ] || exit 1
           if [ "$UI_EXCEPTIONS" != success ]; then
             # The owner may have put the label on since that job ran.
@@ -621,19 +631,25 @@ jobs:
             labels="$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')"
             grep -Fxq ui-exception <<< "$labels" || { echo 'The job "Shared controls" failed.'; exit 1; }
           fi
-          case "$RUN" in
-            true) want=success ;;
-            false) want=skipped ;;
-            *) exit 1 ;;
-          esac
-          for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
+          # check <whether the group has to run> <results>
+          check() {
+            case "$1" in
+              true) want=success ;;
+              false) want=skipped ;;
+              *) exit 1 ;;
+            esac
+            [ -n "${2// /}" ] || exit 1
+            for r in $2; do [ "$r" = "$want" ] || { echo "Expected only \"$want\", got: $2"; exit 1; }; done
+          }
+          check "$RUN" "$RESULTS"
+          check "$RUST" "$RUST_RESULT"
 
   deploy:
     name: Deploy
     needs: [changes, ui-exceptions, unit, build, rust, engines, plan, ui, firefox, report, gate]
     # Only a push to main in this repository (never a pull request, so never a fork), and only while the
-    # kill switch is on. With the PR's result reused the verification jobs are skipped, which would skip this job too, so
-    # the condition is spelled out: "CI passed" succeeded (each job did, or none had to run), nothing failed or was canceled.
+    # kill switch is on. With the PR's result reused verification jobs are skipped, which would skip this job too, so the
+    # condition is spelled out: "CI passed" succeeded (each job that had to run did), nothing failed or was canceled.
     if: >-
       !cancelled() &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&

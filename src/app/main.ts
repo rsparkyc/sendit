@@ -32,7 +32,7 @@ import { EventLister, thinEvents, isApsis, eventMarker, eventExplain, eventWords
 import { chooseApsides, type ApsisChoice, type ApsisWhy } from './apsides';
 import { crossingsJob, crossingsNear, type PlacedCrossings, type PlaneCrossing } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated, saveViewSettings } from './view-settings';
-import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
+import { bodyGlow, GLOW_QUICK, glowParts, keepParts, OrbitGlow, partsUntil, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
 import { ViewOptions } from './view-ui';
 import { Timeline } from './timeline';
 import { ClockBar, REWIND_HINT } from './clock-ui';
@@ -91,7 +91,7 @@ import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
 import { nearestSample, pathBlocks, type PathBlocks } from './path-pick';
 import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArcs, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
-import { isEven, LineSegments, sameVertices, sharedSamples, sharing, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
+import { isEven, LineSegments, sameEnd, sameVertices, sharedSamples, sharing, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -111,6 +111,7 @@ import { BodyShadows, explainShadow, LEAST_PX, oneMark, shadowName, uncrowded, t
 import { ProfileMap } from './profile-map';
 import { passTable } from './profile-ui';
 import { atPass, bodyName as passBody, EXPLAIN_SHIP, explainPass, livePairs, nowLabel, pairOf, passAround, passLate, passPairs, passShown, plannedLabel, shipAtPassLabel, shipLabel, shipOff } from './profile-view';
+import { noteLeft, takeLeft } from './left-address';
 import { loadSaved, tourFor, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
 import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
@@ -174,6 +175,14 @@ const soi = new Map<string, number>();
 // ---------------------------------------------------------------------------
 // Initial state: shared link (#m=..&p=..) > saved work > sandbox. View params (#t=, frame=, ...) still apply.
 
+// A reload opens the address as it was before the page was left (left-address.ts).
+try {
+  const [nav] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+  const left = takeLeft(sessionStorage, location.hash, nav?.type);
+  if (left !== location.hash) history.replaceState(null, '', left);
+} catch {
+  // Storage blocked: the address as it is.
+}
 const params = new URLSearchParams(location.hash.slice(1));
 /** The whole view from a link's `v=` (view-hash.ts); it wins over the loose view params. Null without one or if malformed. */
 const urlView = decodeView(params.get('v'));
@@ -1300,17 +1309,30 @@ function saveNow(): void {
   save(st.missionId, flightRecord(st), st.parked, st.nodeNames, st.aims, st.nodeGround, st.profile, st.tour);
   writeHash();
 }
-addEventListener('pagehide', saveNow);
+addEventListener('pagehide', () => {
+  // (A link pasted into the address bar and not opened yet is where the page is going: no note.)
+  const from = location.hash, to = (from === knownHash && hashNow()) || from;
+  saveNow();
+  try {
+    noteLeft(sessionStorage, from, to);
+  } catch {
+    // Storage full or blocked: a reload opens the address last written before.
+  }
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
-/** Put the plan and the current view in the address bar (no history entry); nothing while the plan is invalid. */
-function writeHash(): void {
-  if (location.hash !== knownHash) return;
+/** The plan and the current view as a hash; null while the plan is invalid. */
+function hashNow(): string | null {
   const st = store.get();
   const h = planHash(st.missionId, flightRecord(st), st.nodeNames, st.aims, st.nodeGround, st.profile);
-  if (!h) return;
-  const full = `${h}&v=${viewParam()}`;
-  if (location.hash !== full) {
+  return h && `${h}&v=${viewParam()}`;
+}
+
+/** Put them in the address bar (no history entry). */
+function writeHash(): void {
+  if (location.hash !== knownHash) return;
+  const full = hashNow();
+  if (full && location.hash !== full) {
     history.replaceState(null, '', full);
     knownHash = location.hash;
   }
@@ -2399,15 +2421,16 @@ function glowPeriod(i: number, c: number | null): number {
 const GLOW_ORBIT_SAMPLES = 600;
 /**
  * The glow of the trajectory as drawn, from the craft's osculating period about its dominant body along it. `before`: the glow of the line
- * drawn before, whose first `same` vertices these are too: they keep theirs, and only the rest is looked at.
+ * drawn before, whose first `same` and last `rest` vertices these are too: they keep theirs, and only what is between is looked at.
  */
-function craftGlow(path: FramePath, before?: { glow: LineGlow; same: number } | null): LineGlow | null {
+function craftGlow(path: FramePath, before?: { glow: LineGlow; same: number; rest: number } | null): LineGlow | null {
   const r = bestEstimate(store.get());
   const times = path.times;
   const end = drawn.faintRest ? Infinity : drawn.t;
-  const last = Math.min(times.length - 1, vertexAt(times, end) + 1);
+  const rest = before && craftParts ? before.rest : 0, restAt = times.length - rest;
+  const last = Math.min(times.length - 1, vertexAt(times, end) + 1, restAt);
   if (!r || last < 1) return null;
-  const first = before && craftParts ? Math.min(before.same, last) - 1 : 0;
+  const first = before && craftParts ? Math.max(0, Math.min(before.same, last) - 1) : 0;
   const at = new Set<number>();
   const looks = first > 0 ? GLOW_ORBIT_SAMPLES / 5 : GLOW_ORBIT_SAMPLES;
   for (let k = 0; k <= looks; k++) at.add(first + Math.round((k * (last - first)) / looks));
@@ -2421,13 +2444,15 @@ function craftGlow(path: FramePath, before?: { glow: LineGlow; same: number } | 
   const ts = [...at].sort((a, b) => a - b).map((v) => times[v]);
   const orbits = ts.map(orbitAt);
   const parts = glowParts({ t: ts, period: orbits.map((x) => x.period), body: orbits.map((x) => x.body) }, end);
-  if (first > 0) {
-    const t = times[first];
-    craftParts = [...craftParts!.filter((p) => p.t0 < t).map((p) => (p.t1 > t ? { ...p, t1: t } : p)), ...parts];
-    return trajectoryGlow(times, craftParts, before!.glow.data.subarray(0, 3 * first));
-  }
-  craftParts = parts;
-  return trajectoryGlow(times, craftParts);
+  const t = times[first], had = before?.glow.data;
+  const head = first > 0 ? partsUntil(craftParts!, t) : [];
+  craftParts = [...head, ...parts, ...(rest ? keepParts(craftParts!, times[restAt]) : [])];
+  return trajectoryGlow(times, craftParts, first > 0 ? had!.subarray(0, 3 * first) : undefined, rest ? had!.subarray(had!.length - 3 * rest) : undefined);
+}
+/** Whether the last `rest` vertices can keep the glow they had: they start past a gap, where it may skip, and had it as far as the line is drawn now. */
+function keepsGlow(path: FramePath, rest: number): boolean {
+  const z = path.times.length - 1, end = drawn.faintRest ? Infinity : drawn.t;
+  return !!craftParts?.length && !!path.gaps?.includes(z - rest) && craftParts[craftParts.length - 1].t1 >= Math.min(end, path.times[z]);
 }
 
 /** Vertex where the drawn line's blue starts: the ignition of the first burn ahead (the last vertex when none is). */
@@ -2648,15 +2673,20 @@ function drawTrajectory(frame: FrameSpec, path: FramePath & Partial<SmoothPath>,
     legBright.clear();
   }
   const was = lineShown;
-  // The vertices that are the last line's too (before a dragged burn, say) are left as they are.
-  const head = again || !was || was.frame !== frame || was.coverage !== trajectoryCoverage || !path.from ? 0 : sharedSamples(was.path.from.tr, path.from.tr).head;
-  let same = head > 0 ? sameVertices(was!.path, path as SmoothPath, head) : 0;
+  // The vertices that are the last line's too (before a dragged burn, say, and at the end what is not flown anew yet) are left as they are.
+  const like = !again && was && was.frame === frame && was.coverage === trajectoryCoverage && path.from ? was.path : null;
+  const head = like ? sharedSamples(like.from.tr, path.from!.tr).head : 0;
+  let same = head > 0 ? sameVertices(like!, path as SmoothPath, head) : 0;
+  let rest = like ? sameEnd(like, path, same) : 0;
+  // (The same line again, whole.)
+  if (like && same + rest === path.times.length && like.times.length === path.times.length) [same, rest] = [same + rest, 0];
   trajectoryPathCache = path;
   if (!again) updateDrawn();
-  if (glowOn !== !!was?.glow) same = 0;
-  const glow = !glowOn ? null : again && craftParts ? trajectoryGlow(path.times, craftParts) : craftGlow(path, same > 1 ? { glow: was!.glow!, same } : null);
-  if (glowOn && !glow) same = 0;
-  lineSegments.begin(again, same - 1);
+  if (glowOn !== !!was?.glow) same = rest = 0;
+  if (glowOn && !keepsGlow(path, rest)) rest = 0;
+  const glow = !glowOn ? null : again && craftParts ? trajectoryGlow(path.times, craftParts) : craftGlow(path, same > 1 || rest ? { glow: was!.glow!, same, rest } : null);
+  if (glowOn && !glow) same = rest = 0;
+  lineSegments.begin(again, same - 1, rest);
   lineShown = path.from ? { path: path as SmoothPath, frame, coverage: trajectoryCoverage, glow } : null;
   orbitGlow.set(n, glow);
   // Green and purple up to the first burn ahead (split at the cursor each frame); blue from its ignition on.

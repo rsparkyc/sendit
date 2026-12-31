@@ -333,13 +333,13 @@ test.describe('desktop', () => {
     const b0 = await page.evaluate(() => { const s = (window as any).sendit.store.get(); return [s.plan.epoch + s.plan.burns[0].start, s.plan.epoch + s.plan.burns[0].start + s.plan.burns[0].duration]; });
     expect(win[0]).toBeGreaterThan(b0[0]);
     expect(win[1]).toBeLessThan(b0[1]);
-    const rw = (await page.locator('input.scrub').boundingBox())!.width;
+    const rw = (await page.locator('.tl-ruler').boundingBox())!.width;
     expect((win[1] - win[0]) / rw).toBeLessThan(2); // about a second per pixel
-    // Scrub within the burn by dragging the handle.
-    const rb = (await page.locator('input.scrub').boundingBox())!;
+    // Scrub within the burn by dragging the playhead.
+    const rb = (await page.locator('.tl-ruler').boundingBox())!;
     await page.mouse.click(rb.x + rb.width * 0.5, rb.y + rb.height / 2);
     const t1 = await page.evaluate(() => (window as any).sendit.store.get().t);
-    // Drag the handle by 3 px.
+    // Drag it by 3 px.
     await page.mouse.down();
     await page.mouse.move(rb.x + rb.width * 0.5 + 3, rb.y + rb.height / 2, { steps: 3 });
     await page.mouse.up();
