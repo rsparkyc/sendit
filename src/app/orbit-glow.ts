@@ -12,7 +12,7 @@
  *
  * Every vertex carries (arrival: s into the pass at which the head gets there, pace: s per orbit, tail: s it takes to
  * fade), computed in float64 and handed to the GPU once per path build; a frame of the animation only changes a uniform.
- * A vertex's numbers depend on the flight before it only, never on what comes after. The clock is wall time: warp,
+ * A vertex's numbers depend on its own part of the flight and those before, never on later ones. The clock is wall time: warp,
  * scrubbing and path rebuilds do not move the glow. While it runs the trajectory is drawn dimmer (GLOW_DIM), or a lit
  * orbit would be lost among its neighbors. Pure apart from patching a material's shader.
  */
@@ -227,7 +227,7 @@ export function glowParts(s: OrbitSamples, end: number): GlowPart[] {
 /**
  * The glow of the spacecraft's trajectory: one head through all its parts in order, each at its own pace. A part's tail
  * goes over to its own length from the part before's within the first lap, so that it has no step where two meet. `head`: the numbers of the first vertices,
- * when they are there already (they stay true, as they depend on nothing after them).
+ * when they are there already (they stay true: `parts` has their paces as they were).
  */
 export function trajectoryGlow(times: ArrayLike<number>, parts: readonly GlowPart[], head?: Float32Array): LineGlow | null {
   if (!parts.length || times.length < 2) return null;

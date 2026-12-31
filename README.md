@@ -1251,7 +1251,7 @@ what it has passed fades slowly; then 3 s without it. Within an orbit it moves e
   them on its own, only the pieces of the line that can be lit.
 
 The constants are at the top of the file. Every vertex carries the time the head gets there, its pace and how long it
-fades, built with the path from the flight before it only, so a drag keeps the numbers of what it does not change;
+fades, built with the path from its own part of the flight and those before, so a drag keeps the numbers of what it does not change;
 between full frames only a uniform changes and the scene is redrawn (about 60 fps while a head takes under 2.5 s per orbit,
 else 30; nothing while every line pauses). `glowAt` and the shader are the same formula. Browser specs run with it off (`e2e/test.ts`).
 
