@@ -221,7 +221,7 @@
 .pl-map { position: relative; flex: 1 1 0; min-height: 0; }
 .pl-map-pic { position: absolute; inset: 0; }
 .pl-map-pic > svg { display: block; }
-.pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; font-size: var(--fs-small); color: var(--text); }
+.pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; color: var(--text); }
 /* A map of orbits (pass-map.ts), where the next pass can go or a tour of moons: a picture, and under it room for its longest texts. Where next? is in the map's place, taller and just as wide, so that the results beside it stay as they are. */
 .pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
 .pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(147px, min(66cqh + 27px, 100% - 170px), 507px); }
@@ -246,7 +246,10 @@
 .pl-where-svg > svg { display: block; }
 .pl-where-text { flex: none; padding: 2px 6px 4px; font-size: var(--fs-small); line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--text); }
 .pl-where-first, .pl-where-text .pl-room > :first-child > :first-child { font-weight: 600; }
-.pl-where.noted > .pl-where-text { visibility: hidden; }
+/* Why the map waits, in the readout's place: over nothing, and nothing moves for it. */
+.pl-where-said { flex: none; position: relative; }
+.pl-where-said > .pl-map-note { inset: 2px 6px auto; }
+.pl-where.noted .pl-where-text { visibility: hidden; }
 .pl-where-caveat { color: var(--text-2); }
 /* Too narrow for both on one line: the tabs, and the controls under them. */
 @container (max-width: 450px) {
@@ -272,20 +275,18 @@
 .pl-route-row[aria-pressed="true"] > :is(.pl-route-dv:not([data-is="found"]), .pl-route-more) { color: var(--on-text-2); }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
 .pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
-.waiting > :is(.pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .ui-fold, .pl-result-body) { opacity: 0.35; transition-delay: 0.1s; }
+.waiting > :is(.pl-map-pic, .pl-where-pic, .pl-pass-pic, .ui-fold, .pl-result-body), .waiting .pl-where-text { opacity: 0.35; transition-delay: 0.1s; }
 .pl-card-title { font-weight: 600; }
 .pl-verdict { font-weight: 600; }
-.pl-kv { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); margin: 0; }
-.pl-kv dt { color: var(--text-2); }
-.pl-kv dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
 /* A flyby's numbers: a longer number must not leave its label less room, which could then take another line. */
-.pl-flyby-card .pl-kv { grid-template-columns: minmax(0, 1fr); }
-.pl-flyby-card .pl-kv dd { white-space: nowrap; text-align: left; }
+.pl-pass-numbers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px var(--sp-2); }
+.pl-pass-numbers > .ui-kv { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; gap: inherit; }
+.pl-pass-numbers > .ui-kv > b { white-space: nowrap; text-align: left; }
 .pl-card-res { grid-column: 1 / -1; }
 @container (min-width: 1000px) {
-  .pl-flyby-card .pl-kv { grid-template-columns: minmax(0, 1fr) auto; }
-  .pl-flyby-card .pl-kv dd { text-align: right; }
-  .pl-flyby-card .pl-kv::after { content: '−88,888,888 km radius'; grid-column: 2; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pl-pass-numbers { grid-template-columns: minmax(0, 1fr) auto; }
+  .pl-pass-numbers > .ui-kv > b { text-align: right; }
+  .pl-pass-numbers::after { content: '−88,888,888 km radius'; grid-column: 2; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
 }
 .pl-root svg .lbl { fill: #cfd6e4; font: 11px var(--mono, monospace); paint-order: stroke; stroke: #0b0f18; stroke-width: 3px; stroke-linejoin: round; }
 .pl-root svg .lbl.leg { fill: #fff; }

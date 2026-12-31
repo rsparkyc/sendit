@@ -9,6 +9,7 @@
 import { passText } from '../src/app/chain-views';
 import type { FlybyReport } from '../src/app/planning-layer';
 import { expect, test, type Locator, type Page } from './test';
+import { noteTrouble } from './orbit-map';
 import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -18,7 +19,9 @@ const MOBILE = false as boolean;
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
 test.use({ windows: ['burn', 'mission'] });
-test.describe.configure({ mode: 'serial' });
+// Not serial (all of it takes longer than a CI shard on one worker), but never two of these at once on one machine: the
+// planner's own workers use every core, and two such pages on a CI runner each took 1.8 times as long and one froze for 5 s.
+test.describe.configure({ lock: 'planner' });
 
 const errors: string[] = [];
 function watch(page: Page): void {
@@ -62,6 +65,14 @@ async function fresh(page: Page, exact = true): Promise<void> {
 
 /** Miss (m) the last correction promised in 95 % of flights. */
 let promised = Infinity;
+
+// The tests run in any order, on any worker. What a test leaves in `errors` after its
+// own last look fails that test.
+test.beforeEach(() => {
+  errors.length = 0;
+  promised = Infinity;
+});
+test.afterEach(() => expect(errors).toEqual([]));
 
 /**
  * The last burn is on target as planned. Fly it (errors come from fixed seeds), see it miss, and correct the course as a
@@ -408,8 +419,8 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   expect(Math.abs(Number((await pl.locator('.pl-chain-sum .cost').first().textContent())!.replace(/[^\d.]/g, '')) * 1e3 - dv[4])).toBeLessThan(7);
   for (const [i, body] of [[2, 'venus'], [3, 'mars']] as const) {
     const [burn, vInf, change] = await burns.nth(i).locator('td').allTextContents().then((t) => t.slice(1));
-    const shown = pl.locator(`.pl-flyby-card[data-body="${body}"] .pl-kv`).first().locator('dd');
-    expect((await shown.allTextContents()).slice(-2)).toEqual([change, burn]);
+    const shown = pl.locator(`.pl-flyby-card[data-body="${body}"] .pl-pass-numbers`).first().locator('.ui-kv > b');
+    expect((await shown.allTextContents()).slice(-2).map((t) => t.replace(/\u00a0/g, ' '))).toEqual([change, burn]);
     await expect(pl.locator(`.pl-flyby-card[data-body="${body}"]`).first()).toContainText(`v∞ ${vInf.replace(' →', ' in,')} out`);
   }
   await page.screenshot({ path: `${SHOTS}/4-chain.png` });
@@ -598,7 +609,7 @@ test('flyby chain: no verdict or number of a flyby changes the height of a row, 
           for (const c of cards) {
             const text = c.querySelector('.pl-pass-text')!;
             text.innerHTML = text.querySelector('.pl-pass-name')!.outerHTML + p.text;
-            c.querySelector('.pl-kv')!.innerHTML = p.numbers;
+            c.querySelector('.pl-pass-numbers')!.innerHTML = p.numbers;
             c.querySelector('.ui-fold-note')!.textContent = p.note;
           }
           return [...root.querySelectorAll<HTMLElement>('.pl-legplot-card, .pl-flyby-card .pl-pass-text, .pl-flyby-card .ui-fold')].map((e) => e.offsetHeight).join();
@@ -1789,6 +1800,27 @@ test('flyby chain: while Where next? waits for the chain it is dim, says why, an
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: why Where next? waits stands over nothing and moves nothing, small and enlarged, in any layout or font', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.getByRole('button', { name: /^Where next/ }).click();
+  await expect(pl.locator('.pl-reach')).toHaveCount(1);
+  const wrong: string[] = [];
+  for (const large of [false, true]) {
+    if (large) await pl.getByRole('button', { name: 'Enlarge', exact: true }).click();
+    for (const font of ['letter-spacing: 0', 'font-family: Verdana, "DejaVu Sans"']) for (const width of [400, 720, 1310]) {
+      await pl.evaluate((root, { font, width }) => {
+        const style = document.getElementById('wide') ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: 'wide' }));
+        style.textContent = `.planner .pl-where :not(svg, svg *) { ${font} !important; }`;
+        Object.assign(root.style, { left: '8px', top: '40px', width: `${width}px`, height: '865px' });
+      }, { font, width });
+      const said = await noteTrouble(pl.locator('.pl-where'), ['chainUi', 'where', 'map'], ['Loading planet positions…', 'The plots cover 1950 to 2100: part of this chain is outside']);
+      wrong.push(...said.map((s) => `${width} px wide, ${large ? 'enlarged' : 'small'}, ${font}: ${s}`));
+    }
+  }
+  expect(wrong).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: Where next? follows a drag and nothing in it moves, whatever it says, in any layout or font', async ({ page }) => {
   const pl = await whereNext(page);
   await pl.getByRole('button', { name: /^Where next/ }).click();
@@ -2117,7 +2149,15 @@ async function outcomeInView(page: Page, says: RegExp[], shot?: string, each?: (
     await page.setViewportSize({ width, height });
     if (large) await pl.evaluate((e, [w, h]) => { Object.assign((e as HTMLElement).style, { left: '8px', top: '40px', width: `${w - 140}px`, height: `${h - 85}px` }); }, [width, height] as const);
     const size = `${width} × ${height}${large ? ', large' : ''}`;
-    await expect.poll(() => pl.evaluate(outcomeHidden), size).toEqual([]);
+    // Looked at once a frame is drawn at this size, and again for 5 s while something is hidden. Not expect.poll: its 5 s
+    // also cut off the first look, which took longer than that on a slow runner, and failed with nothing hidden.
+    let hidden: string[];
+    const until = Date.now() + 5000;
+    do {
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+      hidden = await pl.evaluate(outcomeHidden);
+    } while (hidden.length && Date.now() < until);
+    expect(hidden, size).toEqual([]);
     await each?.(size);
     if (shot) await page.screenshot({ path: `${SHOTS}/${shot}-${width}${large ? '-large' : ''}.png` });
   }

@@ -1299,6 +1299,11 @@ The browser suite can be narrowed the way CI splits it (`e2e/playwright.config.t
 `PW_SUITE=ui` every other file; `PW_PREBUILT=1` serves the existing `dist/` instead of
 building first. For example `PW_SUITE=ui pnpm test:browsers --project=chromium --shard=2/4`.
 
+**Chromium draws on the GPU on a Mac.** Local runs on macOS start headless Chromium with `--use-angle=metal`
+(`e2e/chromium-launch.mjs`); Playwright's default is SwiftShader, which draws in software on 6 to 8 cores. CI and
+Linux are unchanged. `SENDIT_SOFTWARE_GL=1` goes back to SwiftShader, e.g. to reproduce a failure that only CI's slow
+frames show. A script that starts its own browser uses the same options: `chromium.launch(chromiumLaunch)`.
+
 ### Heavy local work: leases
 
 Many agents and worktrees share one Mac, so heavy local commands (Playwright, full vitest runs, builds,
@@ -1320,17 +1325,19 @@ capacity; `scripts/test-lease.sh` tests the mechanism. `scripts/when-idle.sh` is
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request, as parallel jobs:
+`.github/workflows/ci.yml` runs on every pull request, on every push to `main`, and twice a week on `main`, as parallel jobs:
 
 | job | what | needs |
 |---|---|---|
+| `changes` | what has to run: nothing for documentation, and on `main` only the deploy when the pull request tested the same tree (below) | |
 | `ui-exceptions` | the exceptions to the shared controls did not grow ("Shared controls" below) | |
 | `unit` | `pnpm typecheck`, `pnpm test` | |
 | `build` | `pnpm build` (uploaded as the artifact `site-dist`), `pnpm build:leaderboard` | |
 | `engines` (×3) | `PW_SUITE=engines` on Chromium, Firefox and WebKit, one job per engine, against `site-dist` | `build` |
-| `ui` (×11) | `PW_SUITE=ui` (every UI suite, including `smoke` and `mobile`) on Chromium in 5 shards and on WebKit in 6, against `site-dist` | `build` |
+| `plan` | which test runs in which `ui` job ("Browser shards" below) | |
+| `ui` (×11) | `PW_SUITE=ui` (every UI suite, including `smoke` and `mobile`) on Chromium and WebKit, one job per shard of the plan, against `site-dist` | `build`, `plan` |
 | `firefox` | `e2e/smoke.e2e.ts` on Firefox, `PW_FIREFOX_HEADED=1 xvfb-run -a` (headless Linux Firefox has no WebGL) | `build` |
-| `report` | merges every browser job's blob report into one HTML report and writes the run summary | `engines`, `ui`, `firefox` |
+| `report` | merges every browser job's blob report into one HTML report, writes the run summary, and fails when a planned test has no result | `plan`, `engines`, `ui`, `firefox` |
 | `deploy` | `.github/workflows/deploy.yml` (below); pushes to main only | all of the above |
 
 Dependencies come from the pnpm store cache (`actions/setup-node`), browsers from a cache per
@@ -1341,6 +1348,63 @@ would mark a flaky pass separately if retries were ever turned on).
 `.github/workflows/leap-table.yml` runs apart from this, every Monday (and on demand): it fails when fewer than 120
 days are left of the leap second table, and says how to update it (`node scripts/leap-table-check.mjs [YYYY-MM-DD]`).
 It blocks no merge and no deploy.
+
+### Reusing the pull request's result
+
+A push to `main` does not test again what its pull request already tested. The job `changes` (`scripts/ci-changes.mjs`)
+looks for the merged pull request's green run of `ci.yml` on **exactly the pushed git tree**. With one, the verification
+jobs are skipped and the deploy follows, about 6 minutes after the merge instead of 35 to 50. The run's Summary page links the
+run it relied on, or says why everything runs.
+
+- **Same tree or a full run.** When `main` moved after the pull request was tested, the merged tree is a new one and
+  everything runs. So it does for a direct push, a pull request from a fork, a run that is missing, not green or older than 7
+  days, two runs of the tree that disagree, or when GitHub does not answer.
+- **Only what ran counts.** Every job of that run must have succeeded. If the pull request skipped one, everything runs on
+  `main`. `REQUIRED_JOBS` in the script lists the jobs; a unit test holds it to `ci.yml`.
+- **What it believes.** Only GitHub's own records, never an artifact, cache, output or log of the pull request's run. The tree
+  comes from the commit GitHub recorded for the run's call of `deploy.yml`, which must be GitHub's signed merge of that pull
+  request. That is why `deploy.yml` stays called by its local path, even in runs that skip it.
+- **The deploy's own checks are the same** (release gate, template, smoke check, verdicts), and it builds everything itself.
+- **Switch it off:** `gh variable set CI_REUSE --body off`. Not set, `on` or `true` means reuse; any other value means that
+  `main` always runs everything. For one run: "Re-run all jobs" runs everything.
+- **The scheduled run** (Mondays and Thursdays 10:23 UTC) tests all of `main` and never deploys. It keeps the browser tests'
+  recorded times fresh, since GitHub drops a cache nobody used for 7 days, and it shows flaky tests that reuse hides. It has
+  its own concurrency group, so no push waits for it.
+
+To see what past merges would have done (it only reads):
+`GH_TOKEN=$(gh auth token) node scripts/ci-changes.mjs check <owner>/<repo> <merge commit>...`
+
+**Documentation only** (`*.md`, `docs/`) skips the verification jobs. On `main` this must hold against the last push and against
+the last commit a run of `main` deployed. The code before a documentation commit may not be live: its run was canceled or
+failed, or its deploy stood back for a newer commit. The documentation commit's own run then tests and deploys it. While
+`DEPLOY_ENABLED` is off nothing is deployed, so documentation that follows code gets a full run.
+
+### Browser shards
+
+`scripts/ci-shards.mjs` splits the UI tests over 11 jobs by how long each test takes, so that the jobs end at about the
+same time. Nobody tunes it, and a new spec needs no change to `ci.yml`. How the 11 are divided between Chromium and WebKit
+follows from the times too. (Playwright's own `--shard` counts tests, and most of WebKit's are skipped.)
+
+- **Times.** On `main` (a push that runs everything, or the scheduled run), once its browser jobs are green, `report` saves how long each test took in the Actions cache
+  (`browser-timings-v1-…`), which pull requests can read. A test is weighed by the median of its last 5 runs, and the
+  times of a whole job on a slow runner are corrected before they are saved, since the same test varies by up to 1.7 times between runners. A new test weighs as much as the average of its file, in a new
+  file as the engine's average, and a skipped one next to nothing.
+- **Without recorded times** (none saved yet, or a damaged file) the averages of each file in `scripts/ci-shards-seed.json`
+  are used. They need no upkeep: a wrong time makes a shard longer, it never drops a test.
+- **Serial files stay whole.** A spec with `mode: 'serial'` runs on one worker in one shard, so it can never take less
+  than all its tests together. Leave `serial` out unless the tests need each other, and say in the file why they do.
+  Tests that only must not run at the same time, because each loads the whole machine, take a lock instead
+  (`test.describe.configure({ lock: 'planner' })` in `planner.e2e.ts`): the other worker then runs other files' tests.
+- **No test is lost.** `plan` fails unless each listed test is in exactly one shard, and `report` fails when a planned
+  test has no result (skipped is one). That second check matters: Playwright passes when a test list matches nothing.
+  A test's title cannot contain `›`, which separates the names in those lists.
+- **Balance.** The run's Summary page has the planned and the actual time of each shard, and warns when the slowest is far above the
+  mean, or when one test or serial file takes longer than an even shard. It never fails for that.
+
+To see the plan for the tests as they are:
+`PW_SUITE=ui PLAYWRIGHT_JSON_OUTPUT_FILE=tests.json pnpm test:browsers --list --reporter=json --project=chromium --project=webkit`,
+then `node scripts/ci-shards.mjs plan tests.json shard-plan`. To run one CI shard's tests, download the run's artifact
+`shard-plan` and use `PW_SUITE=ui pnpm test:browsers --project=webkit --test-list=shard-plan/webkit-1.txt`.
 
 ### Shared controls
 
@@ -1369,15 +1433,6 @@ Finding a failure: the run's Summary page lists every failed test with its file 
 the artifact that holds it. Each failing browser job uploads `playwright-report-engines-<engine>`
 or `playwright-report-ui-<engine>-<shard>` / `playwright-report-firefox-smoke` (HTML report, traces); the merged report of all jobs is
 `playwright-report`. Failures are also annotated on the commit by Playwright's `github` reporter.
-
-Timings. The old single job took about 13 minutes, most of it the browser suite run
-serially. Measured locally (12-core laptop, heavily loaded by other work, so pessimistic):
-unit tests 43-150 s (depending on that load), typecheck 4 s, build 1 s, each engine's determinism files 7-8 s (4 tests), UI shards
-1-4: 171, 131, 139, 69 s with 2 workers (18, 21, 18, 13 tests; 70 UI tests, all passing). Expected on GitHub's 4-vCPU runners (not measured there): about
-1 minute of setup per job (checkout, pnpm install from cache, browser cache restore and
-`install-deps`), `unit` 3-5 min, `build` 1 min, `engines` 2-3 min, each `ui` shard 4-5 min,
-so about 6-7 minutes from push to green, bounded by `build` plus the slowest UI shard and
-by `unit`. More shards would shave the UI path further at the cost of more setup minutes.
 
 The `rust` jobs run `core/scripts/test.sh` on x86_64 and arm64: the native and WebAssembly
 parity suites against the frozen fixtures, the frozen TypeScript results in V8
@@ -1945,12 +2000,13 @@ with, so model 5's would fly the older field.
 
 ## Deploy pipeline
 
-On a push to main, once every CI job has passed, the `deploy` job
+On a push to main, once every CI job has passed (there, or in the pull request's run of the same tree:
+"Reusing the pull request's result" above), the `deploy` job
 (`.github/workflows/deploy.yml`, GitHub environment `production`) deploys that exact commit:
 
 1. Guards: runs only from main and only for a commit of main; an automatic run whose commit is
    no longer main's head stops (the newer push's run deploys the newer commit, so a slow old run
-   cannot roll a new deploy back). One deploy at a time (`concurrency: deploy-production`, never
+   cannot roll a new deploy back), unless only documentation is newer: that push deploys nothing. One deploy at a time (`concurrency: deploy-production`, never
    canceled half-way).
 2. Release gate (`scripts/release-gate.mjs`): compares this commit's physics version and mission
    versions (`admin.mjs missions` of a fresh `pnpm build:leaderboard`) with what the live

@@ -6,28 +6,39 @@ name: CI
 #             parallel parts: main, engine-full-scalar, engine-full-simd)
 #   build     the production site (with the Rust core's wasm), shared with the browser jobs as the artifact site-dist
 #   engines   the cross-engine determinism suites (determinism, ephemeris), one job per engine
-#   ui        the UI suites (incl. smoke and mobile) on Chromium in 5 shards and on WebKit in 6 shards
+#   plan      splits the UI tests over 11 shards by how long each took on main (README, "Browser shards"), beside build
+#   ui        the UI suites (incl. smoke and mobile) on Chromium and WebKit, one job per shard of the plan
 #   firefox   smoke.e2e.ts on headed Firefox under Xvfb (headless Linux Firefox has no WebGL)
-#   report    merges every browser job's results into one HTML report (uploaded when something failed)
-#   changes   lists the changed files; a documentation-only change (*.md, docs/) skips every job below
+#   report    merges every browser job's results into one HTML report (uploaded when something failed), fails when a
+#             planned test has no result, and on main records how long each test took for the next plans
+#   changes   decides what runs (scripts/ci-changes.mjs): a documentation-only change (*.md, docs/) skips every
+#             verification job but ui-exceptions, and so does a push to main whose tree the merged PR's green run
+#             already tested (README, "Reusing the pull request's result")
 #   ui-exceptions  the exceptions to the shared controls (test/shared-controls.json) did not grow, or the owner's
 #             label "ui-exception" is on the PR (README, "Shared controls")
 #   gate      "CI passed": the single required check for merging into main (every job above succeeded)
-#   deploy    pushes to main only, after all of the above passed, and only while the repository
-#             variable DEPLOY_ENABLED is 'true' (.github/workflows/deploy.yml)
+#   deploy    pushes to main only, after all of the above passed (here, or in the PR's run that is reused), and only
+#             while the repository variable DEPLOY_ENABLED is 'true' (.github/workflows/deploy.yml)
+# Twice a week everything runs on main without deploying: it keeps the recorded test times and shows flaky tests that
+# reuse would hide.
 # The SLOW=1 validation suites run in .github/workflows/slow.yml (weekly and on demand).
 
 on:
-  # Branch pushes are covered by their PR's run; pushes to main run the full gate and the deploy.
+  # Branch pushes are covered by their PR's run; pushes to main run the gate (in full, unless the PR's run counts) and
+  # the deploy.
   push:
     branches: [main]
   pull_request:
+  # Never more than 7 days apart: GitHub drops a cache (the tests' recorded times) that nobody used for that long.
+  schedule:
+    - cron: '23 10 * * 1,4' # Mondays and Thursdays 10:23 UTC
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # The scheduled run has a group of its own: in main's, pushes would wait for it, or cancel it while it waits.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'schedule' && 'schedule' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -35,31 +46,42 @@ env:
   NODE_VERSION: 22
 
 jobs:
-  # Decides whether the change can affect the build or tests. A change that touches only documentation
-  # (Markdown, docs/) skips every other job; the gate still reports, so the required check never hangs.
+  # Decides what this run has to do (scripts/ci-changes.mjs). `code`: something besides documentation changed (Markdown,
+  # docs/), so it is verified and, on main, deployed. `run`: the verification jobs run here. They differ only on a push to
+  # main whose tree the merged PR's green run tested. The gate always reports, so the required check never hangs.
   changes:
     name: Changed files
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # To look up the merged PR and its runs (used on main only).
+      actions: read
+      pull-requests: read
     outputs:
-      code: ${{ steps.diff.outputs.code }}
+      code: ${{ steps.decide.outputs.code }}
+      run: ${{ steps.decide.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Anything besides documentation?
-        id: diff
+      - name: What has to run?
+        id: decide
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+          # Unset, "on" or "true": reuse. Anything else: main always runs everything.
+          CI_REUSE: ${{ vars.CI_REUSE }}
+          # A pull request's own code needs no token here.
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
+        # Whatever goes wrong, everything runs.
         run: |
-          code=true
-          if [ -n "$BASE" ] && ! echo "$BASE" | grep -qE '^0+$' && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            files="$(git diff --name-only "$BASE" HEAD)"
-            echo "$files"
-            if [ -n "$files" ] && ! echo "$files" | grep -vqE '(\.md$|^docs/)'; then code=false; fi
+          timeout 300 node scripts/ci-changes.mjs decide || true
+          if ! grep -q '^run=' "$GITHUB_OUTPUT"; then
+            echo '::warning title=Changed files::Could not decide what has to run (see the log of this job): everything runs.'
+            printf 'code=true\nrun=true\n' >> "$GITHUB_OUTPUT"
           fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   # test/shared-controls.test.ts holds the app to the numbers in test/shared-controls.json; this holds the numbers to
   # those of the base. The label is looked up as it is now, not as the event had it, so running this job again (which
@@ -99,7 +121,7 @@ jobs:
   unit:
     name: Typecheck and unit tests
     needs: [changes, build]
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ needs.changes.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -131,7 +153,7 @@ jobs:
   build:
     name: Build
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ needs.changes.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -183,7 +205,7 @@ jobs:
   rust:
     name: Rust core (${{ matrix.runner }}, ${{ matrix.part }})
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ needs.changes.outputs.run == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -376,29 +398,66 @@ jobs:
             e2e/test-results/
           retention-days: 14
 
+  # Which test runs in which ui job. Nothing about the shards is kept here: a new spec needs no change to this file.
+  plan:
+    name: Plan the browser shards
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      # In the names of the shards' blob reports, so that after "Re-run all jobs" the report leaves those of the old plan out.
+      attempt: ${{ steps.plan.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # The newest that a green run on main saved (job "report"). None is fine: the plan is then a rougher one.
+      - name: Restore the tests' recorded times
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: browser-timings
+          key: browser-timings-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: browser-timings-v1-
+      - name: List the tests and plan the shards
+        id: plan
+        env:
+          PW_SUITE: ui
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/browser-tests.json
+        run: |
+          pnpm test:browsers --list --reporter=json --project=chromium --project=webkit
+          node scripts/ci-shards.mjs plan browser-tests.json shard-plan browser-timings/timings.json
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Upload the plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shard-plan
+          path: shard-plan/
+          retention-days: 3
+          if-no-files-found: error
+
   ui:
     name: UI (${{ matrix.engine }}, shard ${{ matrix.shard }}/${{ matrix.of }})
-    needs: build
+    needs: [build, plan]
     runs-on: ubuntu-24.04
-    # Room for slow runners: the longest shards take 14 to 22 min, and the same tests have run 1.7 times
+    # Room for slow runners: a shard is planned at 10 to 11 min of tests, and the same tests have run 1.7 times
     # slower on some runners. A shard canceled here fails "CI passed", and a red main deploys nothing.
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        # WebKit runs slower than Chromium on the Linux runners, so it gets one shard more.
-        include:
-          - { engine: chromium, shard: 1, of: 5 }
-          - { engine: chromium, shard: 2, of: 5 }
-          - { engine: chromium, shard: 3, of: 5 }
-          - { engine: chromium, shard: 4, of: 5 }
-          - { engine: chromium, shard: 5, of: 5 }
-          - { engine: webkit, shard: 1, of: 6 }
-          - { engine: webkit, shard: 2, of: 6 }
-          - { engine: webkit, shard: 3, of: 6 }
-          - { engine: webkit, shard: 4, of: 6 }
-          - { engine: webkit, shard: 5, of: 6 }
-          - { engine: webkit, shard: 6, of: 6 }
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       PW_SUITE: ui
       PW_PREBUILT: '1'
@@ -422,6 +481,11 @@ jobs:
         with:
           name: site-dist
           path: dist
+      - name: Download the shard plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shard-plan
+          path: shard-plan
       - name: Resolve Playwright version
         id: pw
         run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
@@ -441,12 +505,15 @@ jobs:
           browser: ${{ matrix.engine }}
           playwright-version: ${{ steps.pw.outputs.version }}
       - name: UI suites
-        run: pnpm test:browsers --project="${{ matrix.engine }}" --shard="${{ matrix.shard }}/${{ matrix.of }}"
+        env:
+          ENGINE: ${{ matrix.engine }}
+          SHARD: ${{ matrix.shard }}
+        run: pnpm test:browsers --project="$ENGINE" --test-list="shard-plan/$ENGINE-$SHARD.txt"
       - name: Upload the blob report (for the merged report)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: blob-ui-${{ matrix.engine }}-${{ matrix.shard }}
+          name: blob-ui-${{ needs.plan.outputs.attempt }}-${{ matrix.engine }}-${{ matrix.shard }}
           path: e2e/blob-report/
           retention-days: 3
       - name: Upload this shard's Playwright report and traces
@@ -461,7 +528,7 @@ jobs:
 
   report:
     name: Browser test report
-    needs: [engines, ui, firefox]
+    needs: [plan, engines, ui, firefox]
     if: ${{ !cancelled() && needs.ui.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -481,9 +548,14 @@ jobs:
       - name: Download the blob reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: blob-*
+          pattern: blob-{engines-*,firefox-*,ui-${{ needs.plan.outputs.attempt }}-*}
           path: all-blob-reports
           merge-multiple: true
+      - name: Download the shard plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shard-plan
+          path: shard-plan
       - name: Merge into one HTML report and summarise
         env:
           ENGINES: ${{ needs.engines.result }}
@@ -494,6 +566,9 @@ jobs:
         run: |
           pnpm exec playwright merge-reports --config e2e/playwright.config.ts --reporter html,json all-blob-reports
           node scripts/ci-browser-summary.mjs merged.json
+      # Playwright says nothing when an entry of a test list matches no test, so this is what notices a lost one.
+      - name: Every planned test has a result
+        run: node scripts/ci-shards.mjs report shard-plan merged.json
       - name: Upload the merged Playwright report
         if: ${{ contains(needs.*.result, 'failure') || failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -501,29 +576,44 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 14
+      # Only main's caches can be read by every pull request, and only green browser jobs say how long a test takes.
+      # Caches cannot be changed, so each run saves its own; the plan takes the newest.
+      - name: Record how long each test took
+        id: record
+        if: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && needs.ui.result == 'success' }}
+        continue-on-error: true
+        run: node scripts/ci-shards.mjs record shard-plan merged.json browser-timings/timings.json
+      - name: Save the recorded times
+        if: ${{ steps.record.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: browser-timings
+          key: browser-timings-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The one required status check for merging into main (branch protection): it passes only when every
-  # verification job succeeded, so the required check doesn't change when jobs or shards are added.
+  # verification job succeeded, so the required check doesn't change when jobs or shards are added. When the job "changes"
+  # said that none has to run, none may have run either.
   gate:
     name: CI passed
-    needs: [changes, ui-exceptions, unit, build, rust, engines, ui, firefox]
+    needs: [changes, ui-exceptions, unit, build, rust, engines, plan, ui, firefox, report]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
       pull-requests: read
     steps:
-      - name: Every verification job succeeded (or the change is documentation only)
+      - name: Every verification job succeeded (or none had to run)
         env:
           CHANGES: ${{ needs.changes.result }}
-          CODE: ${{ needs.changes.outputs.code }}
+          RUN: ${{ needs.changes.outputs.run }}
           UI_EXCEPTIONS: ${{ needs.ui-exceptions.result }}
-          RESULTS: ${{ needs.unit.result }} ${{ needs.build.result }} ${{ needs.rust.result }} ${{ needs.engines.result }} ${{ needs.ui.result }} ${{ needs.firefox.result }}
+          RESULTS: ${{ needs.unit.result }} ${{ needs.build.result }} ${{ needs.rust.result }} ${{ needs.engines.result }} ${{ needs.plan.result }} ${{ needs.ui.result }} ${{ needs.firefox.result }} ${{ needs.report.result }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "changes: $CHANGES, code: $CODE, shared controls: $UI_EXCEPTIONS, results: $RESULTS"
+          echo "changes: $CHANGES, run: $RUN, shared controls: $UI_EXCEPTIONS, results: $RESULTS"
           [ "$CHANGES" = success ] || exit 1
           if [ "$UI_EXCEPTIONS" != success ]; then
             # The owner may have put the label on since that job ran.
@@ -531,17 +621,25 @@ jobs:
             labels="$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')"
             grep -Fxq ui-exception <<< "$labels" || { echo 'The job "Shared controls" failed.'; exit 1; }
           fi
-          [ "$CODE" = true ] || exit 0
-          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
+          case "$RUN" in
+            true) want=success ;;
+            false) want=skipped ;;
+            *) exit 1 ;;
+          esac
+          for r in $RESULTS; do [ "$r" = "$want" ] || exit 1; done
 
   deploy:
     name: Deploy
-    needs: [unit, build, rust, engines, ui, firefox]
+    needs: [changes, ui-exceptions, unit, build, rust, engines, plan, ui, firefox, report, gate]
     # Only a push to main in this repository (never a pull request, so never a fork), and only while the
-    # kill switch is on. needs: makes every verification job a precondition.
+    # kill switch is on. With the PR's result reused the verification jobs are skipped, which would skip this job too, so
+    # the condition is spelled out: "CI passed" succeeded (each job did, or none had to run), nothing failed or was canceled.
     if: >-
+      !cancelled() &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      vars.DEPLOY_ENABLED == 'true'
+      vars.DEPLOY_ENABLED == 'true' &&
+      needs.changes.outputs.code == 'true' && needs.gate.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     permissions:
       contents: read
       id-token: write

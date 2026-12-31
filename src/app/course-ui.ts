@@ -7,7 +7,7 @@
 import { lowPassHtml, lowPassText } from './low-pass';
 import { aimsAhead, suggestedAltitude, withAim, type Aim } from './aims';
 import { bestEstimate } from './ahead';
-import { dayAndTime, el, esc, fillBodySelect, note, noteHtml, valueRowHtml } from './dom';
+import { dayAndTime, el, esc, fillBodySelect, note, noteHtml, valueRowHtml, type NoteLevel } from './dom';
 import type { Editor } from './editor';
 import { burnsIgnited, flightOver, nowMet, nowT } from './flight';
 import { fmtDv } from './numfmt';
@@ -356,19 +356,19 @@ export class CoursePane {
 
   private add(r: CorrectionResult, target: { body: string; altitude: number; theta: number | null }, from: MissionPlan): void {
     const s = this.store.get();
-    const say = (cls: string, text: string) => this.added.append(el('div', { className: cls, textContent: text, role: 'status' }));
+    const say = (level: NoteLevel, text: string) => this.added.append(note(level, text, '', { role: 'status' }));
     // (The clock may have moved on and a burn may have fired: the numbers are for another flight then.)
-    if (s.plan !== from) { say('pl-fail', 'The plan has changed since this was worked out. Work it out again.'); return; }
+    if (s.plan !== from) { say('error', 'The plan has changed since this was worked out. Work it out again.'); return; }
     const plan = this.host.within(r.plan!);
     const why = this.host.refusal(plan);
-    if (why) { say('pl-fail', `It was not added: the plan would not be valid (${why}).`); return; }
+    if (why) { say('error', `It was not added: the plan would not be valid (${why}).`); return; }
     this.extra = null;
     this.editor.replacePlan(plan, r.index, withAim(s.aims, { body: target.body, altitude: target.altitude, theta: target.theta, t: r.tEnc }));
     this.workedOut = null;
     this.stale.of(this.store.get().plan);
     this.host.showBurn(r.index);
     for (const b of this.out.querySelectorAll<HTMLButtonElement>('.pl-courseadd, .pl-waiting button')) b.disabled = true;
-    say('pl-ok', `Added as burn #${r.index + 1}${r.separation !== null ? ', with a separation before it so the spacecraft’s own engine fires it' : ''}. Play on to fly it. If you planned it well ahead, work it out again shortly before it fires.`);
+    say('note', `Added as burn #${r.index + 1}${r.separation !== null ? ', with a separation before it so the spacecraft’s own engine fires it' : ''}. Play on to fly it. If you planned it well ahead, work it out again shortly before it fires.`);
     const fly = button('Close the planner', () => this.host.close());
     this.added.append(el('div', { className: 'pl-row' }, fly));
   }
