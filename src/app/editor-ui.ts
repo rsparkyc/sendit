@@ -120,8 +120,8 @@ export class MissionPanel {
   /** For the window's title bar. */
   readonly resetBtn = button('Reset plan', null, 'small', { title: 'Default launch and spacecraft, no burns, not yet flown' });
   readonly root: HTMLElement;
-  private readonly sel = el('select', { title: 'Mission', className: 'mission-select' });
-  private readonly variant = el('select', { title: 'Variant of this mission: each has its own limits, par and leaderboard', className: 'variant-select', ariaLabel: 'Variant' });
+  private readonly sel = el('select', { className: 'ui-input mission-select', title: 'Mission' });
+  private readonly variant = el('select', { className: 'ui-input', title: 'Variant of this mission: each has its own limits, par and leaderboard', ariaLabel: 'Variant' });
   private readonly blurb = el('div', { className: 'blurb' });
   private readonly objectives = el('ul', { className: 'objectives' });
   private readonly score = el('div', { className: 'score' });
@@ -320,12 +320,12 @@ const FIRST_ORBIT: OrbitElements = { periAlt: 300e3, apoAlt: 300e3, incDeg: 0, r
 
 export class StartPanel {
   readonly root: HTMLElement;
-  private readonly kind = el('select', { title: 'How the flight starts' });
+  private readonly kind = el('select', { className: 'ui-input', title: 'How the flight starts' });
   private readonly lockNote = note('hint', '', 'lock-note');
   private readonly launchBox = el('div', { className: 'launch-box ui-rows' });
   private readonly orbitBox = el('div', { className: 'orbit-box ui-rows' });
   // Launch.
-  private readonly site = el('select', { title: 'Launch site' });
+  private readonly site = el('select', { className: 'ui-input', title: 'Launch site' });
   /** What the chosen site costs or buys in this mission: its reference solution and its limits. */
   private readonly siteInfo = el('div');
   private siteKey = '';
@@ -342,7 +342,7 @@ export class StartPanel {
   private readonly azWarn = note('error');
   private readonly azChoices = el('div', { className: 'row wrap' });
   // Orbit.
-  private readonly center = el('select', { title: 'Body the orbit is about' });
+  private readonly center = el('select', { className: 'ui-input', title: 'Body the orbit is about' });
   private readonly epoch: TimeField;
   private readonly orbitIn: Record<keyof OrbitElements, NumberField>;
   private readonly orbitOut = note('hint');
@@ -609,7 +609,7 @@ export class StartPanel {
 
 export class CraftPanel {
   readonly root: HTMLElement;
-  private readonly preset = el('select', { title: 'Start from a preset spacecraft' });
+  private readonly preset = el('select', { className: 'ui-input', title: 'Start from a preset spacecraft' });
   private readonly wet: NumberField;
   private readonly dry: NumberField;
   private readonly engines = el('div', { className: 'engines' });

@@ -42,7 +42,7 @@ export class ViewOptions {
       changed();
     };
     // Drawn span.
-    const span = el('select', { className: 'span-sel', title: 'How much of the flight after the last burn is drawn (display only; the whole flight is still replayed and scored)' });
+    const span = el('select', { className: 'ui-input span-sel', title: 'How much of the flight after the last burn is drawn (display only; the whole flight is still replayed and scored)' });
     for (const [v, t] of [['auto', 'Auto (escape: all; orbit: 3 revs + faint rest)'], ['rev1', '1 revolution'], ['rev3', '3 revolutions'], ['time', 'A chosen time'], ['all', 'Everything']] as const) span.append(el('option', { value: v, textContent: t }));
     span.value = s.span;
     this.spanSel = span;
@@ -77,7 +77,7 @@ export class ViewOptions {
       s.showNodes = nodes.checked;
       commit();
     };
-    const plane = el('select', { className: 'plane-sel', title: 'Reference plane of the ascending and descending node markers and of the Orbit panel (inclination, node)' });
+    const plane = el('select', { className: 'ui-input plane-sel', title: 'Reference plane of the ascending and descending node markers and of the Orbit panel (inclination, node)' });
     plane.append(el('option', { value: 'equator', textContent: 'Equator of the reference body' }), el('option', { value: 'ecliptic', textContent: 'Ecliptic' }));
     for (const bd of BODIES) if (bd.id !== 'sun') plane.append(el('option', { value: bd.id, textContent: `Orbital plane of ${bd.name}` }));
     plane.value = s.nodePlane;
@@ -86,7 +86,7 @@ export class ViewOptions {
       commit();
     };
     // Lagrange points.
-    const lag = el('select', { className: 'lagrange-sel', title: 'Lagrange points L1–L5 drawn on the map (tap one for what it is)' });
+    const lag = el('select', { className: 'ui-input lagrange-sel', title: 'Lagrange points L1–L5 drawn on the map (tap one for what it is)' });
     lag.append(el('option', { value: 'rotating', textContent: 'Of the rotating frame\'s pair' }), el('option', { value: 'focus', textContent: 'Also of the focused body and its parent' }), el('option', { value: 'off', textContent: 'Off' }));
     lag.value = s.lagrange;
     lag.onchange = () => {
@@ -94,7 +94,7 @@ export class ViewOptions {
       commit();
     };
     // Overlays.
-    const ob = el('select', { className: 'overlay-body', title: 'Body whose axis and equator are drawn' });
+    const ob = el('select', { className: 'ui-input', title: 'Body whose axis and equator are drawn' });
     ob.append(el('option', { value: '', textContent: 'Focused body' }));
     for (const bd of BODIES) ob.append(el('option', { value: bd.id, textContent: bd.name }));
     ob.value = s.overlayBody;
@@ -128,7 +128,7 @@ export class ViewOptions {
       commit();
     };
     this.radiusInput = radius;
-    const dist = el('select', { className: 'dist-sel', title: 'How distances to bodies are shown everywhere (objectives, markers, events, readouts)' });
+    const dist = el('select', { className: 'ui-input dist-sel', title: 'How distances to bodies are shown everywhere (objectives, markers, events, readouts)' });
     dist.append(el('option', { value: 'alt', textContent: 'Altitude above the surface' }), el('option', { value: 'radius', textContent: 'Radius from the center' }));
     dist.value = s.distances;
     dist.onchange = () => {
@@ -136,7 +136,7 @@ export class ViewOptions {
       saveViewSettings(s);
       setDistanceMode(s.distances);
     };
-    const tm = el('select', { className: 'time-sel', title: 'How points in time are shown everywhere (timeline, nodes, events, markers, readouts); durations stay durations' });
+    const tm = el('select', { className: 'ui-input', title: 'How points in time are shown everywhere (timeline, nodes, events, markers, readouts); durations stay durations' });
     tm.append(el('option', { value: 'met', textContent: 'Mission elapsed time (T+)' }), el('option', { value: 'utc', textContent: 'Absolute, UTC' }), el('option', { value: 'tdb', textContent: 'Absolute, TDB (simulation time)' }));
     tm.value = s.timeMode;
     tm.onchange = () => {
@@ -205,7 +205,7 @@ export class ViewOptions {
     const parts = new Map<number, { list: HTMLElement; rows: number[] }>();
     BODIES.forEach((bd, i) => {
       const state = el('span', { className: 'hint path-state' }); // (a word beside the name, not a note of its own)
-      const select = el('select', { ariaLabel: `${bd.name}'s orbit line` }, ...PATH_MODES.map(([value, textContent]) => el('option', { value, textContent })));
+      const select = el('select', { className: 'ui-input path-mode', ariaLabel: `${bd.name}'s orbit line` }, ...PATH_MODES.map(([value, textContent]) => el('option', { value, textContent })));
       select.onchange = () => {
         const m = select.value as PathMode;
         if (m === 'auto') delete modes[bd.id];
@@ -254,7 +254,7 @@ export class ViewOptions {
       if (on) drawn++;
       isOn.push(on);
       // (What is left on Auto reads as quiet text: the ones set by hand stand out.)
-      r.select.className = `ui-input path-mode${m === 'auto' ? ' quiet' : ''}`;
+      r.select.classList.toggle('quiet', m === 'auto');
       r.select.value = m;
       r.select.title = `${r.name}'s orbit line: ${PATH_MODES.find(([k]) => k === m)![2]}`;
       setText(r.state, m === 'auto' ? (on ? '· shown' : '· hidden') : '');

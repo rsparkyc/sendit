@@ -64,7 +64,7 @@ const DEFAULT_STAGE: Spacecraft = { wetMass: 30000, dryMass: 3000, engines: [{ t
 export class VehiclePanel {
   readonly root: HTMLElement;
   private readonly note = note('hint', '', 'vehicle-note');
-  private readonly preset = el('select', { title: 'Start from a catalog vehicle, or a spacecraft alone', className: 'vehicle-preset' });
+  private readonly preset = el('select', { className: 'ui-input vehicle-preset', title: 'Start from a catalog vehicle, or a spacecraft alone' });
   private readonly editBar = el('div', { className: 'row wrap vehicle-edit' });
   private readonly stack = el('div', { className: 'stack' });
   private readonly totals = el('div', { className: 'stack-totals' });

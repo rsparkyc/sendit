@@ -139,7 +139,7 @@ select { appearance: none; -webkit-appearance: none; text-overflow: ellipsis; cu
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M.7.7 4 4 7.3.7' fill='none' stroke='%23a2a6ad' stroke-width='1.4'/%3E%3C/svg%3E"); }
 select:not([multiple]):not([size]) { padding-right: 20px; }
 select:disabled { opacity: 0.4; cursor: default; }
-select[aria-expanded="true"] { outline: 2px solid var(--edge-strong); outline-offset: 0; }
+select:is(:focus, [aria-expanded="true"]) { outline: 2px solid var(--edge-strong); outline-offset: 0; }
 .ui-list { position: fixed; inset: auto; margin: 0; padding: 3px; box-sizing: border-box; width: max-content; max-width: min(440px, calc(100vw - 8px)); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; pointer-events: auto; -webkit-user-select: none; user-select: none; text-align: left; text-shadow: none; letter-spacing: normal; text-transform: none;
   font: var(--fs-text)/1.35 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: rgb(var(--win-rgb)); border: 1px solid var(--edge-strong); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); }
 .ui-list:focus { outline: none; }

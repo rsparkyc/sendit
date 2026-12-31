@@ -178,7 +178,7 @@ export class Timeline {
     const zin = b('+', 'Zoom the timeline in (about the cursor)', () => this.zoom(0.25, store.get().t), 'tl-zin');
     const zout = b('−', 'Zoom the timeline out', () => this.zoom(4, store.get().t), 'tl-zout');
     const fit = b('⤢', 'Fit the whole flight', () => this.setWindow(null), 'tl-fit');
-    const presets = el('select', { className: 'tl-presets', title: 'Fit the timeline to…' });
+    const presets = el('select', { className: 'ui-input tl-presets', title: 'Fit the timeline to…' });
     for (const [v, t] of [['', 'Fit…'], ['in', 'Zoom in ×4'], ['out', 'Zoom out ×4'], ['all', 'Whole flight'], ['burn', 'Selected burn'], ['event', 'Selected event'], ['rev', 'Current revolution']]) presets.append(el('option', { value: v, textContent: t }));
     presets.onchange = () => {
       this.preset(presets.value);

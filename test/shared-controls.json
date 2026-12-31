@@ -55,8 +55,7 @@
     "src/app/editor-ui.ts": {
       "button": { "n": 3, "why": "to clean up" },
       "fold": { "n": 1, "why": "to clean up" },
-      "role": { "n": 1, "why": "to clean up" },
-      "select": { "n": 6, "why": "to clean up" }
+      "role": { "n": 1, "why": "to clean up" }
     },
     "src/app/flight-end.ts": {
       "button": { "n": 1, "why": "to clean up" }
@@ -67,16 +66,14 @@
       "wheel": { "n": 1, "why": "while a handle is dragged: zooms the map as always" }
     },
     "src/app/hud.ts": {
-      "button": { "n": 2, "why": "to clean up" },
-      "select": { "n": 4, "why": "to clean up" }
+      "button": { "n": 2, "why": "to clean up" }
     },
     "src/app/keys-dialog.ts": {
       "dialog": { "n": 1, "why": "to clean up" }
     },
     "src/app/leaderboard-ui.ts": {
       "dialog": { "n": 1, "why": "to clean up" },
-      "fold": { "n": 1, "why": "to clean up" },
-      "select": { "n": 1, "why": "to clean up" }
+      "fold": { "n": 1, "why": "to clean up" }
     },
     "src/app/legend.ts": {
       "fold": { "n": 1, "why": "to clean up" }
@@ -101,9 +98,6 @@
     "src/app/nodes.css": {
       "look": { "n": 10, "why": "to clean up" }
     },
-    "src/app/orbit-ui.ts": {
-      "select": { "n": 1, "why": "to clean up" }
-    },
     "src/app/pass-map.ts": {
       "role": { "n": 1, "why": "the map itself, gone over with the arrow keys" }
     },
@@ -123,7 +117,7 @@
       "number": { "n": 1, "why": "to clean up" }
     },
     "src/app/style.css": {
-      "look": { "n": 56, "why": "to clean up" }
+      "look": { "n": 54, "why": "to clean up" }
     },
     "src/app/time-el.ts": {
       "role": { "n": 1, "why": "a time anywhere in a text: a click shows it on the next clock" }
@@ -131,16 +125,11 @@
     "src/app/timeline.ts": {
       "button": { "n": 1, "why": "to clean up" },
       "role": { "n": 3, "why": "the marks on the timeline" },
-      "select": { "n": 1, "why": "to clean up" },
       "wheel": { "n": 1, "why": "zooms the timeline" }
     },
     "src/app/vehicle-ui.ts": {
       "drawing": { "n": 1, "why": "to clean up: the chart of Δv left at insertion belongs in a chart module" },
-      "fold": { "n": 1, "why": "to clean up" },
-      "select": { "n": 1, "why": "to clean up" }
-    },
-    "src/app/view-ui.ts": {
-      "select": { "n": 7, "why": "to clean up" }
+      "fold": { "n": 1, "why": "to clean up" }
     },
     "src/app/virtual-map.ts": {
       "role": { "n": 1, "why": "the handles of a planned orbit on the map" },

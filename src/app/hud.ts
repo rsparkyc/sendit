@@ -73,11 +73,11 @@ export class Hud {
   private readonly pauseBtn = button('', () => this.actions.togglePlay(), 'tb-btn');
   private readonly undoBtn = button('↶', () => this.actions.edits.undo(), 'tb-btn', { title: 'Undo the last plan edit (Ctrl or ⌘ Z)', ariaLabel: 'Undo the last plan edit' });
   private readonly redoBtn = button('↷', () => this.actions.edits.redo(), 'tb-btn', { title: 'Redo (Shift Ctrl or ⌘ Z)', ariaLabel: 'Redo the edit' });
-  private readonly focusSel = el('select', { title: 'Focus' });
-  private readonly kindSel = el('select', { title: 'Frame type', className: 'frame-kind' });
-  private readonly centerSel = el('select', { title: 'Frame center' });
+  private readonly focusSel = el('select', { className: 'ui-input', title: 'Focus' });
+  private readonly kindSel = el('select', { className: 'ui-input frame-kind', title: 'Frame type' });
+  private readonly centerSel = el('select', { className: 'ui-input', title: 'Frame center' });
   private readonly frameNote = note('hint', '', 'frame-note');
-  private readonly secondarySel = el('select', { title: 'Body held fixed on the frame x axis' });
+  private readonly secondarySel = el('select', { className: 'ui-input', title: 'Body held fixed on the frame x axis' });
   private readonly readouts = el('div', { className: 'readouts' });
   private readonly perf = el('div', { className: 'perf' });
   private readonly loading = el('div', { className: 'loading', role: 'status' });
