@@ -62,7 +62,7 @@ html.touch .label .text { padding: 8px 6px; margin: -8px -6px; line-height: 16px
 .tb-time { display: flex; flex-direction: column; font: 12px/1.25 var(--mono); }
 .tb-met { color: var(--muted); }
 .tb-status { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
-.chip { font: 600 13px/1.4 system-ui, sans-serif; color: var(--fg); background: none; cursor: pointer; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+.chip { font: 600 13px/1.4 system-ui, sans-serif; color: var(--fg); background: none; cursor: pointer; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.tone-ok { color: #08160e; background: var(--accent); border-color: var(--accent); }
 .chip.tone-fail { color: #fff; background: #b02525; border-color: #ff6b6b; }
 .chip.tone-busy { color: var(--warn); border-color: rgba(255, 207, 107, 0.5); }
@@ -140,16 +140,31 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .score.success { color: #0b1a10; background: var(--accent); font-weight: 700; padding: 5px 8px; border-radius: 4px; }
 .engine { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .engine > span { color: var(--muted); font-size: 12px; width: 22px; }
-.event-list { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
-.event-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font: 12px var(--mono); padding: 3px 5px; border-radius: 3px; cursor: pointer; border: 1px solid transparent; }
+.event-list { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+/* The times' column is as wide as the longest time of the flight as the clock writes it (EventsPanel.fitTimes), the same in both lists. */
+.event-row { display: grid; grid-template-columns: calc(var(--time-ch, 11) * 1ch) minmax(0, 1fr) auto; gap: 6px; align-items: baseline; font: 12px var(--mono); padding: 3px 5px; border-radius: 3px; cursor: pointer; border: 1px solid transparent; }
 html.touch .event-row { min-height: 44px; padding: 8px; align-items: center; }
 .event-row:hover { background: rgba(255,255,255,0.06); }
 .event-row.selected { border-color: rgba(255, 138, 61, 0.8); background: rgba(255, 138, 61, 0.12); }
 .emet { color: var(--muted); }
 .sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
-.event-row { display: grid; grid-template-columns: 82px 1fr auto; }
+.event-row .emet { justify-self: start; }
+.event-row > :is(.ename, .eval) { overflow-wrap: anywhere; }
 .event-row .eval { grid-column: 2; color: var(--muted); font-size: 11px; }
 .event-row > .ui-btn { grid-row: 1 / span 2; grid-column: 3; }
+/* Where that leaves too little for the names, the time stands over its event: times with days in a narrow window, calendar times (.long) sooner. */
+@container (max-width: 270px) {
+  .event-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .event-row > :is(.emet, .ename, .eval) { grid-column: 1; }
+  .event-row > .emet:empty { display: none; }
+  .event-row > .ui-btn { grid-row: 1 / span 3; grid-column: 2; }
+}
+@container (max-width: 325px) {
+  .long > .event-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .long > .event-row > :is(.emet, .ename, .eval) { grid-column: 1; }
+  .long > .event-row > .emet:empty { display: none; }
+  .long > .event-row > .ui-btn { grid-row: 1 / span 3; grid-column: 2; }
+}
 .event-row.closest .ename { color: #ffd36b; }
 .event-row.failure { background: rgba(255, 60, 60, 0.18); border-color: rgba(255, 80, 80, 0.8); }
 .event-row.failure .ename { color: #ff8080; font-weight: 700; }
@@ -165,7 +180,7 @@ html.touch .event-row { min-height: 44px; padding: 8px; align-items: center; }
 .outcome span { color: var(--muted); font-size: 12px; }
 .budget, .burns-wrap { min-width: 0; }
 table.burns { width: 100%; border-collapse: collapse; font: 11px var(--mono); }
-table.burns th { color: var(--muted); font-weight: 400; text-align: right; }
+table.burns th { padding: 1px 3px; color: var(--muted); font-weight: 400; text-align: right; }
 table.burns td { text-align: right; padding: 1px 3px; }
 .digest { font: 11px var(--mono); color: var(--muted); word-break: break-all; }
 
@@ -188,7 +203,7 @@ html.touch .scrub { min-height: 44px; }
 .scrub-track { touch-action: pan-y; padding-bottom: 13px; }
 .scrub-axis { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; pointer-events: none; }
 .scrub-axis .ax { position: absolute; transform: translateX(-50%); font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
-.scrub-axis .ax::before { content: ''; position: absolute; left: 50%; top: -3px; width: 1px; height: 3px; background: var(--muted); }
+.scrub-axis .ax::before { content: ''; position: absolute; left: calc(50% + var(--in, 0px)); top: -3px; width: 1px; height: 3px; background: var(--muted); }
 .scrub-overview { display: none; position: relative; height: 10px; margin: 2px 0 1px; border-radius: 3px; background: rgba(255,255,255,0.07); cursor: grab; touch-action: none; }
 html.touch .scrub-overview { height: 16px; }
 .scrubber.zoomed .scrub-overview { display: block; }
@@ -306,6 +321,7 @@ kbd { font: 12px var(--mono); padding: 1px 5px; border: 1px solid var(--line); b
 .lb-table th, .lb-table td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
 .lb-table th { color: var(--muted); font-weight: 500; }
 .lb-table td.num { text-align: right; }
+.lb-table :is(.num, .lb-date) { white-space: nowrap; }
 .lb-table tr.me { background: rgba(125, 255, 176, 0.14); outline: 1px solid rgba(125, 255, 176, 0.6); }
 .lb-table .tag { color: var(--muted); }
 .you { color: var(--accent); }
@@ -527,6 +543,8 @@ html.touch .scrub-met { min-height: 44px; }
    Credits link and "?" never wrap or move; the key number ellipsizes (full text in its tooltip). */
 .topbar { flex-wrap: nowrap; }
 .tb-status { flex: 1 1 0; flex-wrap: nowrap; }
+/* (The key number gives way first, then the outcome, .chip.) */
+.tb-status > .tb-key { flex: 0 1000 auto; }
 /* Results status ("Replaying…", "Preview…"): a reserved single line, so the panel does not grow and shrink on every edit. */
 .hint.results-status { min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .replay-pending .stack-totals .ui-kv:last-child b, .replay-pending .stage-live > div:has(> b:first-child) { opacity: 0.55; }
@@ -554,6 +572,9 @@ html.touch .scrub-met { min-height: 44px; }
 .core-failure button { min-height: 44px; min-width: 88px; padding: 0 16px; font-size: 14px; }
 
 .time-toggle { cursor: pointer; border-bottom: 1px dotted var(--line); white-space: nowrap; }
+/* (In a window too narrow for a date and time beside its label, the time goes under the date.) */
+:is(.budget, .orbit-grid) { container-type: inline-size; }
+@container (max-width: 270px) { :is(.budget, .orbit-grid) .ui-kv:not(.stage-line) .time-toggle { white-space: normal; } }
 .time-toggle:hover { color: var(--fg, inherit); border-bottom-style: solid; }
 
 /* The two times (issue #205): now (green, the flight's clock) and the time cursor (white, where the player looks). */

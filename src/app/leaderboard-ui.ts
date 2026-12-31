@@ -273,9 +273,9 @@ export class LeaderboardPanel {
             const tr = el('tr', { className: e.pid === pid ? 'me' : '' },
               el('td', { textContent: `${e.rank}` }),
               el('td', {}, el('span', { textContent: e.name }), ' ', el('small', { className: 'tag', textContent: `#${e.tag}` }), e.pid === pid ? el('b', { className: 'you', textContent: ' (you)' }) : null),
-              el('td', { className: 'lb-site-cell', textContent: siteName(e.site) }),
+              el('td', { className: 'lb-site-cell', textContent: siteName(e.site), title: siteName(e.site) }),
               el('td', { className: 'num', textContent: fmtValue(b, e) }),
-              el('td', { textContent: fmtDate(e.submittedAt) }));
+              el('td', { className: 'lb-date', textContent: fmtDate(e.submittedAt) }));
             if (exposed) {
               const at = site;
               const v = button('View flight', () => void this.viewFlight(s.missionId, version, b, e.pid, at, v), 'small');

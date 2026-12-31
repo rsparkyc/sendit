@@ -252,6 +252,7 @@ input.ui-range:disabled { opacity: 0.4; cursor: default; }
 @container (max-width: 325px) { .time .ui-time > .ui-step-amount { display: none; } }
 @container (max-width: 356px) { .start .ui-rows > .ui-step > .ui-step-amount { display: none; } }
 @container (max-width: 378px) { .nodes .ui-rows > .ui-step > .ui-step-amount { display: none; } }
+@container (max-width: 378px) { .pl-days > .ui-step > .ui-step-amount { display: none; } }
 .ui-time-box { flex: 1; min-width: 0; min-height: 22px; display: flex; align-items: center; background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); }
 .ui-time-box:focus-within { border-color: var(--edge-strong); }
 .ui-time-box:has([aria-invalid="true"]) { border-color: var(--bad); }
@@ -275,6 +276,8 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 .ui-duration .ui-input { padding-inline: 4px; }
 .ui-duration[hidden] { display: none; }
 /* A number with its unit (number-field.ts): the same row; or, compact, its box alone. */
+/* (A longer label takes of its box, rather than run into it.) */
+.ui-number > .ui-step-label { flex-basis: auto; min-width: var(--label-w, 86px); padding-right: 4px; }
 .ui-unit { flex: none; padding: 0 5px 0 1px; font: var(--fs-small) system-ui, sans-serif; color: var(--text-2); }
 .ui-unit.tight { padding-left: 0; }
 .ui-number .ui-input { padding-inline: 4px 1px; }

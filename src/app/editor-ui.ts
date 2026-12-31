@@ -1291,6 +1291,7 @@ export class EventsPanel {
   constructor(private readonly ctx: UiContext, private readonly listOptions: () => ListOptions, busy: () => boolean = () => false) {
     this.root = section('Events', 'events', this.summary, this.list, this.planeList);
     onDistanceMode(() => this.render());
+    onTimeMode(() => this.fitTimes());
     const follow = new Paced(() => this.render(), busy);
     this.followCrossings = new Paced(() => this.renderCrossings(), busy);
     ctx.store.subscribe((s, p) => {
@@ -1366,6 +1367,21 @@ export class EventsPanel {
     }
     this.renderCrossings();
   }
+
+  /**
+   * Room for the longest time of the flight in both lists' first column. From the flight's length, not from the rows there
+   * are, so that the names stand still while the rows change; another clock or a tenfold longer flight moves them.
+   */
+  private fitTimes(): void {
+    const plan = bestEstimate(this.ctx.store.get())?.plan;
+    if (!plan) return;
+    const last = [this.listed.at(-1)?.ev.t ?? plan.epoch, this.crossings.list.at(-1)?.t ?? plan.epoch];
+    const ch = Math.max(...[0, plan.duration, ...last.map((t) => t - plan.epoch)].map((t) => fmtTime(t).length));
+    for (const l of [this.list, this.planeList]) {
+      l.style.setProperty('--time-ch', String(ch));
+      l.classList.toggle('long', ch > 18);
+    }
+  }
   private readonly expanded = new Set<string>();
 
   /** Ascending / descending node crossings of the reference plane (main.ts computes them from the replay). */
@@ -1377,6 +1393,7 @@ export class EventsPanel {
   private renderCrossings(): void {
     const { list, epoch, label } = this.crossings;
     this.planeList.replaceChildren();
+    this.fitTimes();
     if (!list.length) return;
     this.planeList.append(el('div', { className: 'sub', textContent: `Nodes on ${label}` }));
     const row = (c: PlaneCrossing) => {
