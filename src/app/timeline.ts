@@ -267,7 +267,7 @@ export class Timeline {
     }
     if (kind === 'event') {
       const ev = s.selectedEvent !== null ? bestEstimate(s)?.result.events[s.selectedEvent] : undefined;
-      const t = ev?.t ?? s.t;
+      const t = ev?.t ?? s.selectedCrossing?.t ?? s.t;
       const P = this.marks.period(t);
       const half = Number.isFinite(P) ? P / 8 : 3600;
       return this.setWindow([t - half, t + half]);

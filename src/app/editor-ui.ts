@@ -72,7 +72,7 @@ import { burnLabel, NAME_MAX } from './node-names';
 import { engineFields, LaunchFeedback } from './vehicle-ui';
 import { clampAzimuth, corridorLabel } from './launch-limits';
 import { BODIES, bodyIndex } from './physics';
-import type { AppState, ReplayView, Store } from './store';
+import { pickCrossing, pickEvent, type AppState, type ReplayView, type Store } from './store';
 import { DAY, formatCalendar, tdbToUtc, utcMsToTdb } from './time';
 
 /** Controls for what is in the past: shown, but out of reach. */
@@ -1298,6 +1298,7 @@ export class EventsPanel {
     this.followCrossings = new Paced(() => this.renderCrossings(), busy);
     ctx.store.subscribe((s, p) => {
       if (s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedEvent !== p.selectedEvent || s.spread !== p.spread) follow.ask();
+      if (s.selectedCrossing !== p.selectedCrossing) this.followCrossings.ask();
     });
     this.render();
   }
@@ -1328,7 +1329,7 @@ export class EventsPanel {
         el('span', { className: 'ename', textContent: eventLabel(x, bodyName) }),
         el('span', { className: 'eval', title: spreadText(spreadOf(s.spread, ev), ev.altitude) ? SPREAD_HINT : '', textContent: `${fromSurface(ev.altitude, ev.body)}${spreadText(spreadOf(s.spread, ev), ev.altitude)} · ${formatSpeed(ev.speed)}` }),
         focus);
-      rowEl.onclick = () => this.ctx.store.set({ selectedEvent: x.index, t: ev.t, paused: true, loadingTarget: ev.t });
+      rowEl.onclick = () => this.ctx.store.set({ ...pickEvent(x.index), t: ev.t, paused: true, loadingTarget: ev.t });
       activatable(rowEl);
       return rowEl;
     };
@@ -1394,16 +1395,17 @@ export class EventsPanel {
 
   private renderCrossings(): void {
     const { list, epoch, label } = this.crossings;
+    const selected = this.ctx.store.get().selectedCrossing;
     this.planeList.replaceChildren();
     this.fitTimes();
     if (!list.length) return;
     this.planeList.append(el('div', { className: 'sub', textContent: `Nodes on ${label}` }));
     const row = (c: PlaneCrossing) => {
-      const r = el('div', { className: `ui-entry event-row pnode ${c.ascending ? 'asc' : 'desc'}`, dataset: { marker: `pn:${list.indexOf(c)}` } },
+      const r = el('div', { className: `ui-entry event-row pnode ${c.ascending ? 'asc' : 'desc'}${c === selected ? ' selected' : ''}`, dataset: { marker: `pn:${list.indexOf(c)}` } },
         timeEl(c.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: c.ascending ? '▲ Ascending node' : '▼ Descending node' }),
         el('span', { className: 'eval', textContent: `${c.inclinationDeg.toFixed(2)}° relative inclination` }));
-      r.onclick = () => this.ctx.store.set({ t: c.t, paused: true, loadingTarget: c.t });
+      r.onclick = () => this.ctx.store.set({ ...pickCrossing(c), t: c.t, paused: true, loadingTarget: c.t });
       activatable(r);
       return r;
     };
@@ -1413,14 +1415,14 @@ export class EventsPanel {
         continue;
       }
       const key = `pn:${g[0]}`;
-      const open = this.expanded.has(key);
+      const open = this.expanded.has(key) || g.some((i) => list[i] === selected);
       const a = list[g[0]], b = list[g[g.length - 1]];
       const sum = entryButton([
         timeEl(a.t - epoch, 0, 'emet'),
         el('span', { className: 'ename', textContent: `${open ? '▾' : '▸'} ${g.length} node crossings at ${a.inclinationDeg.toFixed(2)}°` }),
         el('span', { className: 'eval' }, 'until ', timeEl(b.t - epoch)),
       ], () => {
-        if (open) this.expanded.delete(key);
+        if (this.expanded.has(key)) this.expanded.delete(key);
         else this.expanded.add(key);
         this.renderCrossings();
       }, 'event-row apsis-group', { ariaExpanded: String(open) });

@@ -30,6 +30,7 @@ import { Editor } from './editor';
 import { bodyName, groundSpeedText, CraftPanel, DV_LEVELS, T_LEVELS, EventsPanel, MissionPanel, NodesPanel, ResultsPanel, StartPanel, type UiContext } from './editor-ui';
 import { EventLister, thinEvents, isApsis, eventMarker, eventExplain, eventWords, type ListedEvent } from './events-view';
 import { chooseApsides, type ApsisChoice, type ApsisWhy } from './apsides';
+import { followCrossing, type FlightCrossings } from './crossing-pick';
 import { crossingsJob, crossingsNear, type PlacedCrossings, type PlaneCrossing } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated, saveViewSettings } from './view-settings';
 import { bodyGlow, GLOW_QUICK, glowParts, OrbitGlow, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
@@ -113,7 +114,7 @@ import { passTable } from './profile-ui';
 import { atPass, bodyName as passBody, EXPLAIN_SHIP, explainPass, livePairs, nowLabel, pairOf, passAround, passLate, passPairs, passShown, plannedLabel, shipAtPassLabel, shipLabel, shipOff } from './profile-view';
 import { loadSaved, tourFor, parsePlanHash, planHash, save, versionNotice } from './share';
 import { decodeView, encodeView } from './view-hash';
-import { Store, WARP_RATES, type AppState, type ReplayView } from './store';
+import { pickCrossing, pickEvent, Store, WARP_RATES, type AppState, type ReplayView } from './store';
 import { ownSelects } from './select-list';
 import { isTypingTarget, matchBinding, stepLevel } from './shortcuts';
 import { TimeKeys } from './time-keys';
@@ -232,6 +233,7 @@ const store = new Store<AppState>({
   selectedNode: urlView?.node != null && urlView.node < ed0.plan.burns.length ? urlView.node : null,
   selectedSeparation: urlView?.sep != null && urlView.sep < (ed0.plan.separations?.length ?? 0) ? urlView.sep : null,
   selectedEvent: null,
+  selectedCrossing: null,
   replay: null,
   ahead: null,
   cut: null,
@@ -329,7 +331,7 @@ function labelPick(key: string): void {
     const c = crossings[Number(key.slice(3))];
     if (!c) return;
     const t = c.t;
-    store.set({ t, paused: true, loadingTarget: t });
+    store.set({ ...pickCrossing(c), t, paused: true, loadingTarget: t });
     showTapPop(t - store.get().plan.epoch, at.x, at.y, `${c.ascending ? 'Ascending' : 'Descending'} node: the orbit crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. A plane change is cheapest here.`, lockButtons(key));
     return;
   }
@@ -382,7 +384,7 @@ function labelPick(key: string): void {
     const i = Number(key.slice(3));
     const ev = bestEstimate(store.get())?.result.events[i];
     if (!ev) return; // of the flight before an edit: gone in a moment
-    store.set({ selectedEvent: i, t: ev.t, paused: true, loadingTarget: ev.t });
+    store.set({ ...pickEvent(i), t: ev.t, paused: true, loadingTarget: ev.t });
     const x = allListed.find((y) => y.index === i);
     // (A pass as high as planned has no ring of its own on the map: from here to when it was to be.)
     const plan = x && pairOf(pairsShown(), x.ev), look = button('Look at its planned time', null, '', { title: 'Move the time cursor to when this pass was planned: the planned ship is here then, and yours where it is at that moment' });
@@ -1365,6 +1367,7 @@ store.subscribe((s, p) => {
   else if (s.parked !== p.parked || s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround || s.aims !== p.aims || s.profile !== p.profile || s.tour !== p.tour) saveSoon();
   if (s.nodeNames !== p.nodeNames || s.nodeGround !== p.nodeGround) markersDirty = true;
   if (s.selectedEvent !== p.selectedEvent || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation) markersDirty = true;
+  if (s.selectedCrossing !== p.selectedCrossing) viewDirty = true;
 });
 store.subscribe((s, p) => {
   // A burn fired, or seeds were discarded: keep that before anything else happens.
@@ -1564,7 +1567,7 @@ function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void
     if (c.key.startsWith('node:') || c.key.startsWith('burn:')) store.set({ selectedNode: Number(c.key.split(':')[1]) });
     if (c.key.startsWith('sep:')) store.set({ selectedSeparation: Number(c.key.slice(4)), selectedNode: null });
     if (/^(node|burn|sep):/.test(c.key)) layout.openWindow('burn');
-    if (c.key.startsWith('ev:')) store.set({ selectedEvent: Number(c.key.slice(3)) });
+    if (c.key.startsWith('ev:') || c.key.startsWith('pn:')) store.set(pickOf(c.key));
     if (t !== null) focusCraftAt(t);
   } else if (c.kind === 'site') {
     // Lagrange points are not a camera focus (yet): a double tap explains them, as a single tap does.
@@ -1582,6 +1585,11 @@ function focusAt(x: number, y: number, touch: boolean, preferKey?: string): void
 }
 let lastFocusPick: PickCandidate | null = null;
 
+/** What selects the event or the node crossing of a marker's key. */
+function pickOf(key: string): Partial<AppState> {
+  const i = Number(key.slice(3)), c = key.startsWith('pn:') ? crossings[i] : undefined;
+  return key.startsWith('ev:') ? pickEvent(i) : c ? pickCrossing(c) : {};
+}
 /** Absolute time of a node, burn-end, event or AN / DN marker. */
 function markerTime(key: string): number | null {
   if (key.startsWith('pn:')) return crossings[Number(key.slice(3))]?.t ?? null;
@@ -2148,7 +2156,7 @@ window.addEventListener('keydown', (e) => {
     case 'help': hud.showKeys(); return;
     case 'lockLabel': {
       const row = (e.target as HTMLElement).closest?.<HTMLElement>('[data-marker]')?.dataset.marker;
-      const key = row ?? popKey ?? (s.selectedEvent !== null ? `ev:${s.selectedEvent}` : null);
+      const key = row ?? popKey ?? (s.selectedEvent !== null ? `ev:${s.selectedEvent}` : s.selectedCrossing && crossings.includes(s.selectedCrossing) ? `pn:${crossings.indexOf(s.selectedCrossing)}` : null);
       if (key) toggleLock(key);
       return;
     }
@@ -2156,9 +2164,9 @@ window.addEventListener('keydown', (e) => {
     case 'fullscreen': if (fullscreenBtn) { e.preventDefault(); void toggleFullscreen(); } return;
     case 'clearSelection':
       // One thing at a time: with nothing selected or popped up on the map, Escape closes the planner.
-      if (tapPop.hidden && i === null && s.selectedSeparation === null && s.selectedEvent === null) planner.close();
+      if (tapPop.hidden && i === null && s.selectedSeparation === null && s.selectedEvent === null && s.selectedCrossing === null) planner.close();
       hideTapPop();
-      store.set({ selectedNode: null, selectedSeparation: null, selectedEvent: null });
+      store.set({ selectedNode: null, selectedSeparation: null, selectedEvent: null, selectedCrossing: null });
       return;
     case 'togglePlay': e.preventDefault(); togglePlay(); return;
     case 'lookAtNow': e.preventDefault(); lookAt(nowT(s)); return;
@@ -3058,6 +3066,7 @@ function computeCrossings(deadline: number): void {
     crossingTarget = aim && aim.target.key;
     crossingGaps = gaps;
     locksDirty = true;
+    keepCrossing(r, `${BODIES[center].id} ${usePlane}`);
     nodeSummaryCenter = BODIES[center].name;
     listCrossings();
     targetKnown();
@@ -3066,6 +3075,17 @@ function computeCrossings(deadline: number): void {
   stepCrossings(deadline);
   // The ones before are of another plane, or placed in another frame: not to be left up.
   if (crossingWork && (crossingFrame !== frame || crossingLabel !== label)) clearCrossings();
+}
+/** The crossings the selected one was last found among. */
+let crossingsSeen: FlightCrossings | null = null;
+/** New crossings have come: find the selected one among them, or let go of it when the flight has it no more (not while a drag or missing ephemeris may bring it back). */
+function keepCrossing(r: ReplayView, plane: string): void {
+  const now: FlightCrossings = { list: crossings, epoch: r.plan.epoch, burns: burnSpans(r), plane };
+  const c = store.get().selectedCrossing;
+  const at = c && crossingsSeen ? followCrossing(c, crossingsSeen, now, freshTo(r)) : 'none';
+  if (c && typeof at === 'string' && crossingsSeen?.plane === plane && (r.preview !== null || crossingGaps.any)) return;
+  crossingsSeen = now;
+  if (c) store.set({ selectedCrossing: typeof at === 'string' ? null : at });
 }
 let nodeSummaryCenter = '';
 /** The crossings numbers are read from: none of the flight before an edit. */
@@ -3309,7 +3329,7 @@ const lockLabels = new LockLabels(overlay, canvas, {
     const l = locks.find((x) => x.id === id);
     if (!l || !l.key) return;
     const t = store.get().plan.epoch + l.lock.t;
-    store.set({ t, paused: true, loadingTarget: t, ...(l.key.startsWith('ev:') ? { selectedEvent: Number(l.key.slice(3)) } : {}) });
+    store.set({ t, paused: true, loadingTarget: t, ...pickOf(l.key) });
     showTapPop(null, l.lock.x + 40, l.lock.y, l.title, lockButtons(l.key));
   },
   unlock: (id) => setLocks(locks.filter((x) => x.id !== id)),
@@ -3362,7 +3382,7 @@ function lockPoints(r: NonNullable<AppState['replay']>): { points: MapPoint[]; b
     kind: c.ascending ? 'asc' : 'desc', body: '', t: c.t - e, key: `pn:${k}`, text: `${c.ascending ? 'AN' : 'DN'} ${c.inclinationDeg.toFixed(2)}°`,
     title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination.`, color: MAP.planeNode,
   }));
-  return { points: points.sort((a, b) => a.t - b.t), burns: r.plan.burns.map((b) => ({ start: b.start, end: b.start + b.duration })) };
+  return { points: points.sort((a, b) => a.t - b.t), burns: burnSpans(r) };
 }
 const NO_POINT: Record<Lock['kind'], string> = { periapsis: 'Periapsis', apoapsis: 'Apoapsis', closest: 'Closest approach', asc: 'AN', desc: 'DN', impact: 'Impact', 'atmosphere-entry': 'Atmosphere entry', 'atmosphere-exit': 'Atmosphere exit', enter: 'Enters SOI', exit: 'Leaves SOI' };
 
@@ -3372,6 +3392,10 @@ function lockChange(l: LockRun, r: ReplayView): void {
   if (on && takesGrab(r)) grab!.locks.set(l.id, l.height!);
   l.text = `${on ? withChange(l.bare, l.height!, grab!.locks.get(l.id)) : l.bare}${l.which}`;
 }
+
+/** Up to where the flight shown is the edited one, mission time: a preview that has flown the whole flight is current to its end. */
+const freshTo = (r: ReplayView): number => (r.preview === null || dragPreview.reached === Infinity ? Infinity : r.preview);
+const burnSpans = (r: ReplayView): Span[] => r.plan.burns.map((b) => ({ start: b.start, end: b.start + b.duration }));
 
 /** Find each lock's point on the flight now shown. */
 function resolveLocks(frame: FrameSpec): void {
@@ -3390,8 +3414,7 @@ function resolveLocks(frame: FrameSpec): void {
   const seen = lockSeen;
   if (seen && seen.burns.length !== now.burns.length) for (const l of locks) l.lock = afterEdit(l.lock, seen.points, seen.burns, now.burns);
   lockSeen = now;
-  // A preview that has flown the whole flight is current to its end.
-  const fresh = r.preview === null || dragPreview.reached === Infinity ? Infinity : r.preview;
+  const fresh = freshTo(r);
   const place = placer(frame);
   for (const l of locks) {
     const f = follow(l.lock, now.points, now.burns, fresh);
@@ -4171,7 +4194,8 @@ if (burnGone) cutCrossings();
     }
     // Ascending / descending nodes: the ones around the cursor (all of them when few).
     if (viewSettings.showNodes && crossings.length) {
-      const near = crossingsNear(crossings, t);
+      const near = crossingsNear(crossings, t), sel = store.get().selectedCrossing, picked = sel ? crossings.indexOf(sel) : -1;
+      if (picked >= 0 && !near.includes(picked)) near.push(picked);
       let nextA = -1, nextD = -1;
       for (let k = 0; k < crossings.length; k++) {
         if (crossings[k].t < t) continue;
@@ -4186,7 +4210,7 @@ if (burnGone) cutCrossings();
         const on = scene.project(p, 0, camera.position, proj);
         const next = k === nextA || k === nextD;
         const text = `${c.ascending ? 'AN' : 'DN'} ${c.inclinationDeg.toFixed(2)}°${next ? ` · in ${fmtIn(c.t - t)}` : ''}`;
-        items.push({ key: `pn:${k}`, text, color: MAP.planeNode, priority: next ? 600 : 300, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: `marker pnode ${c.ascending ? 'asc' : 'desc'}${old(c.t) ? ' old' : ''}`, title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. Tap to move the time cursor here.`, occluded: on && behindBody(p, 0), t: c.t });
+        items.push({ key: `pn:${k}`, text, color: MAP.planeNode, priority: k === picked ? 800 : next ? 600 : 300, x: proj.x, y: proj.y, marker: true, offset: 0, onScreen: on, className: `marker pnode ${c.ascending ? 'asc' : 'desc'}${k === picked ? ' selected' : ''}${old(c.t) ? ' old' : ''}`, title: `${c.ascending ? 'Ascending' : 'Descending'} node: crosses ${crossingLabel} at ${c.inclinationDeg.toFixed(2)}° relative inclination. Tap to move the time cursor here.`, occluded: on && behindBody(p, 0), t: c.t });
       }
     }
     // Launch sites on Earth: in Earth's surface frame, or when Earth is large on screen.

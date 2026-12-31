@@ -67,7 +67,7 @@ function basePlan(): MissionPlan {
 /** Axes easy to tell from ICRF x y z: prograde y, normal z, radial x. */
 const AXES: Axes = [[0, 1, 0], [0, 0, 1], [1, 0, 0]];
 function makeEditor(plan = basePlan()) {
-  const store = new Store({ missionId: 'sandbox', plan, now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, replay: null, replayStatus: 'idle', notice: null } as unknown as AppState);
+  const store = new Store({ missionId: 'sandbox', plan, now: null, parked: [], nodeNames: [], nodeGround: [], aims: [], selectedNode: null, selectedSeparation: null, selectedEvent: null, selectedCrossing: null, replay: null, replayStatus: 'idle', notice: null } as unknown as AppState);
   const editor = new Editor(store, WORLD_FINGERPRINT);
   editor.groundAxes = () => AXES;
   return { store, editor };
