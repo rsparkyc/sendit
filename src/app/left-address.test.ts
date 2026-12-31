@@ -6,7 +6,7 @@ function tab() {
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
 }
 
-it('a reload, or going back, at the address before the last write opens the last one, once', () => {
+it('a reload, or going back, at an address left behind opens the one it should have been, once', () => {
   for (const type of ['reload', 'back_forward']) {
     const s = tab();
     noteLeft(s, '#old', '#new');
@@ -24,7 +24,7 @@ it('a link opens what it says: one followed, or another address', () => {
   }
 });
 
-it('nothing written while leaving leaves no note, and a broken one is ignored', () => {
+it('an address that is not behind leaves no note, and a broken one is ignored', () => {
   const s = tab();
   noteLeft(s, '#a', '#b');
   noteLeft(s, '#b', '#b');

@@ -175,7 +175,7 @@ const soi = new Map<string, number>();
 // ---------------------------------------------------------------------------
 // Initial state: shared link (#m=..&p=..) > saved work > sandbox. View params (#t=, frame=, ...) still apply.
 
-// A reload opens the address from before what the page wrote as it was left (left-address.ts).
+// A reload opens the address as it was before the page was left (left-address.ts).
 try {
   const [nav] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
   const left = takeLeft(sessionStorage, location.hash, nav?.type);
@@ -1310,24 +1310,29 @@ function saveNow(): void {
   writeHash();
 }
 addEventListener('pagehide', () => {
-  const from = location.hash;
+  // (A link pasted into the address bar and not opened yet is where the page is going: no note.)
+  const from = location.hash, to = (from === knownHash && hashNow()) || from;
   saveNow();
   try {
-    noteLeft(sessionStorage, from, location.hash);
+    noteLeft(sessionStorage, from, to);
   } catch {
     // Storage full or blocked: a reload opens the address last written before.
   }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
-/** Put the plan and the current view in the address bar (no history entry); nothing while the plan is invalid. */
-function writeHash(): void {
-  if (location.hash !== knownHash) return;
+/** The plan and the current view as a hash; null while the plan is invalid. */
+function hashNow(): string | null {
   const st = store.get();
   const h = planHash(st.missionId, flightRecord(st), st.nodeNames, st.aims, st.nodeGround, st.profile);
-  if (!h) return;
-  const full = `${h}&v=${viewParam()}`;
-  if (location.hash !== full) {
+  return h && `${h}&v=${viewParam()}`;
+}
+
+/** Put them in the address bar (no history entry). */
+function writeHash(): void {
+  if (location.hash !== knownHash) return;
+  const full = hashNow();
+  if (full && location.hash !== full) {
     history.replaceState(null, '', full);
     knownHash = location.hash;
   }

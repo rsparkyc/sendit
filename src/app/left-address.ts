@@ -2,10 +2,10 @@
  * The address a page was left at (#426).
  *
  * The address bar holds the flight (share.ts) and comes before the save when a page opens, but it is written a moment
- * after a change, and only now and then while the clock runs. The page writes it once more as it is left, and that is too
- * late for a reload: the browser has already taken the address it will load. The page then opened the flight as it was
- * before the last change (a burn half fired was back at its ignition). So a page that changes its address while it is
- * left notes both in the tab's own storage, and the page a reload (or going back) opens at the old one moves on to the new.
+ * after a change, and only now and then while the clock runs. Writing it once more as the page is left is too late: the
+ * browser keeps the address it had (Chromium ignores the write). A reload then opened the flight as it was before the last
+ * change (a burn half fired was back at its ignition). So a page left with its address behind notes that address and the
+ * one it should have in the tab's own storage, and the page a reload (or going back) opens at the old one moves on to the new.
  *
  * Any other way to an address, such as a link pasted or followed, opens exactly what the link says.
  */
@@ -13,7 +13,7 @@ export const LEFT_KEY = 'sendit.left';
 
 type Kept = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
-/** The page is left: it was at hash `from` and has now written `to`. */
+/** The page is left: its address is `from` and should be `to`. */
 export function noteLeft(store: Kept, from: string, to: string): void {
   if (from === to) store.removeItem(LEFT_KEY);
   else store.setItem(LEFT_KEY, JSON.stringify([from, to]));

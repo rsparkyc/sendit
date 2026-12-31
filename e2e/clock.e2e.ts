@@ -233,14 +233,13 @@ test('a reload the moment the clock has moved, or while it runs, opens the fligh
   test.setTimeout(240_000);
   const [b] = await twoBurns(page);
   await page.evaluate((s) => (window as any).sendit.setSeeds(s), [A]);
-  // What the page showed as it was left; the reload follows in the same task, before the address is written.
-  await page.evaluate(() => addEventListener('pagehide', () => sessionStorage.setItem('test.now', String((window as any).sendit.now()))));
+  // The reload follows in the same task, before the address is written.
   const mid = b.start + 0.5 * b.duration;
   await Promise.all([page.waitForEvent('load'), page.evaluate((t) => { (window as any).sendit.flyTo(t); location.reload(); }, mid)]);
   await settled(page);
   expect(await flight(page)).toEqual({ now: mid, seeds: [A, null], cursor: expect.closeTo(mid, 2) });
 
-  // Playing: the address is written only about once a second.
+  // Playing: the address is written only about once a second. `test.now` is the clock as the page was left.
   await page.evaluate(() => addEventListener('pagehide', () => sessionStorage.setItem('test.now', String((window as any).sendit.now()))));
   await page.evaluate((t) => (window as any).sendit.flyTo(t), b.start + b.duration + 60);
   await settled(page);
