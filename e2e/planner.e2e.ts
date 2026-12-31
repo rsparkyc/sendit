@@ -1479,6 +1479,16 @@ test('flyby chain: the lines of all planets on one map; where two cross is a leg
     await expect(pl.locator('.pl-planet-name')).toHaveCount(9);
   }
   await expect(pl.locator('select[title="Colors show the arrival at"]')).toHaveCount(0);
+  // Near the left edge and far up, it meets the outer planets faster than they go: the line of each planet it meets, and all of them rise.
+  const [farX, farY] = await pic.evaluate((e) => {
+    const f = (window as any).sendit.planner.chainUi.where.map.frame(), { x: X, y: Y } = f.look.axes, b = e.getBoundingClientRect();
+    const part = (v: number, [lo, hi]: number[]) => (lo ** -0.5 - v ** -0.5) / (lo ** -0.5 - hi ** -0.5);
+    return [b.left + f.l + part(0.24 * 149597870700, X) * (f.r - f.l), b.top + f.b - part(30.6 * 149597870700, Y) * (f.b - f.t)];
+  });
+  await page.mouse.move(farX, farY);
+  await expect(text).toContainText(/0\.2\d × 3\d\.\d AU/);
+  await expect(pl.locator('.pl-like')).toHaveCount(8);
+  await page.screenshot({ path: `${SHOTS}/4r-large-far-orbit.png` });
   /** Where on the page the lines of two planets cross, for these v∞, km/s. */
   const cross = (a: string, wa: number, b: string, wb: number) => pl.evaluate((root, [a, wa, b, wb]) => {
     const { map } = (window as any).sendit.planner.chainUi.where;
