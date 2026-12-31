@@ -1,6 +1,6 @@
 ---
 name: closeout
-description: Drive the current session to a clean close and give a definite YES/NO on whether it can be closed. Checks that this session's work is merged, green in CI, deployed, correct on the live site and documented, and that its agents, watchers, servers and worktrees are gone. Anything new that comes up is filed as a GitHub issue, not done here. Use when the user says "close out", "wrap up", "can I close this session", "get this to where we can close it", "are we done", "ship it", "ready to close", or invokes /closeout.
+description: Drive the current session to a clean close and give a definite YES/NO on whether it can be closed. Checks that this session's work is merged, green in CI, deployed, correct on the live site and documented, and that its agents, watchers, servers and worktrees are gone and their disk space freed. Anything new that comes up is filed as a GitHub issue, not done here. Use when the user says "close out", "wrap up", "can I close this session", "get this to where we can close it", "are we done", "ship it", "ready to close", or invokes /closeout.
 ---
 
 # Closeout
@@ -73,7 +73,28 @@ Only for what this session touched; mark the rest N/A.
 - `TaskStop` every agent, background shell and Monitor this session started, and end its loops and scheduled wakeups, so `/exit` doesn't report running work.
 - Remove this session's `tailscale serve` entries (`tailscale serve --tcp=<port> off`), then stop their servers. Keep one only if the owner is still using it, and name it in the report.
 - For each merged worktree, after checking it's clean and `git merge-base --is-ancestor <branch> origin/main` succeeds: `git worktree remove <path>`, then `git branch -u origin/main <branch>` and `git branch -d <branch>` (without the first, `-d` compares with the main checkout, which is often behind, and refuses). Never `--force` or `-D` to get past a refusal: find out what is unmerged.
+- Before removing any worktree, look at its ignored files too: `git -C <worktree> status --short --ignored`. Removal deletes them without a word, and "clean" doesn't count them. Build output can go (`node_modules`, `dist*`, `core/target`, `core/fixtures/generated`, `public/core`, `public/textures`, test results); move anything else, such as `campaign-solve-logs/` or `pilot-flights.jsonl`, somewhere durable or ask.
+- Worktrees of work this session dropped (a closed PR, an experiment, no PR at all): show what would be lost, `git -C <worktree> status --short` and `git log --oneline origin/main..<branch>`. Nothing in either: remove it as above. Otherwise ask the owner, naming the commits and files, before `git worktree remove --force` or `git branch -D`. The question goes under "Later, for you" and doesn't block closing.
 - Check with `ps` for leftover `sleep`/`until` loops, `gh ... --watch`, Playwright browsers, `vite`, `cargo` and `node`, and with `scripts/lease.sh status`. Stop only what this session started; if you can't tell, name it in the report.
+
+**Disk space** (after the above)
+- Note sizes with `du -sh` before removing a worktree or scratch folder, and report the total freed. Removing a worktree also frees its `node_modules` and `core/target`.
+- This session's scratchpad (the exact path is in its own instructions; never its parent, which holds other sessions'): look at what is in it, move anything the owner was given or may want somewhere durable, check that nothing still runs from it or is served from it, then delete its contents. If it holds a git worktree, remove that with `git worktree remove` first.
+- Other sessions' worktrees: remove none. List the ones that look finished, meaning unlocked, clean, on `main`, with no process in them and no file changed for a day:
+
+  ```sh
+  procs=$(lsof -a -d cwd -Fn 2>/dev/null; ps -axwwo command)
+  git worktree list --porcelain | awk '/^worktree /{w=substr($0,10)} /^HEAD /{h=$2} /^locked/{l=1} /^$/{if(!l)print h"\t"w; l=0}' |
+    tail -n +2 | while IFS=$'\t' read -r h w; do
+      git merge-base --is-ancestor "$h" origin/main || continue
+      [ -z "$(git -C "$w" status --porcelain 2>&1)" ] || continue
+      case "$procs" in *"$w"*) continue;; esac
+      [ -z "$(find "$w" -name node_modules -prune -o -type f -mtime -1 -print 2>/dev/null | head -1)" ] || continue
+      du -sh "$w"
+    done
+  ```
+
+  Put the count and total size in one line under "Later, for you". Only when the owner says yes, run it again and remove what it still lists, after the ignored-files check above.
 
 ### 3. Fix only what's in scope
 Do the in-scope items right away, then re-run their check. Don't ask about them first.
@@ -105,6 +126,7 @@ End with exactly this shape, leaving out empty sections:
 | Issues | ✅ / N/A | #120 closed |
 | Docs & memory | ✅ | README updated in #123 |
 | Nothing left running | ✅ | 2 agents stopped, 2 worktrees removed, `ps` clean |
+| Disk space | ✅ | 1.4 GB freed (2 worktrees, scratchpad) |
 
 ### Blocking (only if NOT YET)
 - What's left, and exactly what's needed from the owner to clear it.
