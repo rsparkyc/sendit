@@ -230,3 +230,46 @@ test('by keyboard and for a screen reader: a slider over the flight', async ({ p
   await page.keyboard.press('k');
   expect(await T()).toBeGreaterThan(at);
 });
+
+test('the overview strip: its box is dragged by where it is taken, however small, and a press beside it brings it there', async ({ page }) => {
+  await staged(page, 200_000);
+  const was = await state(page), strip = (await page.locator('.scrub-track').boundingBox())!;
+  const box = async () => (await page.locator('.ov-win').boundingBox())!;
+  const show = (from: number, to: number) => page.evaluate(([f, t]) => { const { timeline, store } = (window as any).sendit, ep = store.get().plan.epoch; timeline.setWindow([ep + f, ep + t]); }, [from, to] as const);
+  const y = async () => { const b = await page.locator('.scrub-overview').boundingBox(); return b!.y + b!.height / 2; };
+  // A wide box, and one far narrower than it is drawn, each by its left part and its right.
+  for (const [from, to] of [[200_000, 300_000], [200_000, 200_400]]) for (const part of [0.1, 0.9]) {
+    await show(from, to);
+    const b = await box(), x = b.x + b.width * part, start = (await state(page)).win, what = `${to - from} s at ${part}`;
+    await page.mouse.move(x, await y());
+    await page.mouse.down();
+    expect((await state(page)).win, `${what}: pressed`).toEqual(start);
+    await page.mouse.move(x + 60, await y(), { steps: 5 });
+    expect(Math.abs((await box()).x - (b.x + 60)), `${what}: dragged`).toBeLessThan(1);
+    // Past the flight's end it stops, inside the strip; back again it is under the pointer as before.
+    await page.mouse.move(strip.x + strip.width + 200, await y(), { steps: 5 });
+    const end = await box();
+    expect(Math.abs(end.x + end.width - (strip.x + strip.width)), `${what}: at the end`).toBeLessThan(1);
+    expect((await state(page)).win[1]).toBeCloseTo(was.span[1], 1);
+    await page.mouse.move(strip.x - 200, await y(), { steps: 5 });
+    expect((await state(page)).win[0], `${what}: at the start`).toBeCloseTo(0, 1);
+    await page.mouse.move(x, await y(), { steps: 5 });
+    expect(Math.abs((await box()).x - b.x), `${what}: back`).toBeLessThan(1);
+    await page.mouse.up();
+    await page.mouse.click(x, await y());
+    expect(Math.abs((await box()).x - b.x), `${what}: clicked`).toBeLessThan(1);
+  }
+  // Beside it: its middle comes there, and stays under the pointer.
+  await show(200_000, 300_000);
+  const x = Math.round(strip.x + strip.width * 0.7), mid = async () => { const b = await box(); return b.x + b.width / 2; };
+  await page.mouse.move(x, await y());
+  await page.mouse.down();
+  expect(Math.abs((await mid()) - x)).toBeLessThan(1);
+  await page.mouse.move(x + 1, await y());
+  expect(Math.abs((await mid()) - x - 1)).toBeLessThan(1);
+  await page.mouse.move(x - 80, await y(), { steps: 5 });
+  expect(Math.abs((await mid()) - x + 80)).toBeLessThan(1);
+  await page.mouse.up();
+  const s = await state(page);
+  expect([s.t, s.plan, s.undos, s.now]).toEqual([was.t, was.plan, was.undos, was.now]);
+});

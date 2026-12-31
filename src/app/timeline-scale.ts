@@ -55,3 +55,23 @@ export function keyTime(key: string, shift: boolean, t: number, win: Span, width
   const to = key === 'Home' ? a : key === 'End' ? b : by === undefined ? null : t + by;
   return to === null ? null : Math.max(a, Math.min(b, to));
 }
+
+/** The window's box on the overview strip is never narrower than this, px: it must be seen, and taken with a mouse. */
+export const MIN_BOX = 10;
+
+/**
+ * The window's box on the overview strip, px, as it is drawn and grabbed. One that is drawn wider than its part of the
+ * flight goes the way that is left to it, as the thumb of a scroll bar does: at the ends of the flight it is at the ends
+ * of the strip, and never beyond.
+ */
+export function overviewBox(win: Span, [a, b]: Span, width: number): { x: number; w: number } {
+  const span = win[1] - win[0], w = Math.min(width, Math.max(MIN_BOX, (span / (b - a)) * width));
+  return { x: b - a > span ? ((win[0] - a) / (b - a - span)) * (width - w) : 0, w };
+}
+
+/** The window, as wide as it is, whose box has its left edge at x; the box stops at the strip's ends. */
+export function overviewWindow(x: number, win: Span, [a, b]: Span, width: number): [number, number] {
+  const span = win[1] - win[0], way = width - overviewBox(win, [a, b], width).w;
+  const w0 = way > 0 ? a + (x / way) * (b - a - span) : a;
+  return clampWindow(w0, w0 + span, a, b);
+}

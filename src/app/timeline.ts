@@ -13,7 +13,7 @@
  *    selection, keys) does the window follow.
  *  - One mapping of time to place for all of it (timeline-scale.ts), over the track's box.
  *  - When zoomed in, an overview strip of the whole flight shows the window;
- *    drag it (or tap a spot) to pan.
+ *    drag its box to pan, or press beside the box to bring it there.
  *  - The axis labels mission elapsed time in a unit that suits the zoom; the
  *    calendar date of the cursor is in the readout's tooltip.
  *  - Burn spans, nodes, events and plane crossings stay on the axis at every
@@ -36,7 +36,7 @@ import { Paced } from './paced';
 import { stageStyle } from './palette';
 import { stageRows } from './vehicle';
 import type { AppState, Store } from './store';
-import { centerWindow, clampWindow, followWindow, keyTime, scrubTime, sideOf, timeAt, xOf, zoomCenter } from './timeline-scale';
+import { centerWindow, clampWindow, followWindow, keyTime, overviewBox, overviewWindow, scrubTime, sideOf, timeAt, xOf, zoomCenter } from './timeline-scale';
 import { formatCalendar, tdbToCalendar } from './time';
 
 /** Nice axis steps, s. */
@@ -152,7 +152,7 @@ export class Timeline {
   /** With the playhead out of view: at the edge it is off, brings it back. */
   private readonly away = button('←', () => this.setWindow(centerWindow(this.window(), this.shown(this.store.get()), this.span())), 'small tl-away');
   private readonly axis = el('div', { className: 'scrub-axis', ariaHidden: 'true' });
-  private readonly overview = el('div', { className: 'scrub-overview', title: 'Whole flight: drag to pan the zoomed timeline' });
+  private readonly overview = el('div', { className: 'scrub-overview', title: 'Whole flight: drag the box to pan the zoomed timeline, or press where it should go' });
   private readonly ovWin = el('div', { className: 'ov-win' });
   private readonly ovCursor = el('div', { className: 'ov-cursor' });
   private readonly ovNow = el('div', { className: 'ov-now' });
@@ -381,24 +381,38 @@ export class Timeline {
     };
     this.track.addEventListener('pointerup', up, true);
     this.track.addEventListener('pointercancel', up, true);
-    // Overview strip: drag or tap to pan.
-    let drag = false;
-    const panTo = (clientX: number) => {
-      const r = this.overview.getBoundingClientRect();
-      const [a, b] = this.span();
-      const [w0, w1] = this.window();
-      const c = a + ((clientX - r.left) / Math.max(1, r.width)) * (b - a);
-      this.setWindow([c - (w1 - w0) / 2, c + (w1 - w0) / 2]);
-    };
-    this.overview.addEventListener('pointerdown', (e) => {
-      drag = true;
-      try { this.overview.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
-      panTo(e.clientX);
+    this.wireOverview();
+  }
+
+  /** The overview strip: its box is dragged by where it is taken; a press beside it brings its middle there first. */
+  private wireOverview(): void {
+    const strip = this.overview;
+    // (`at`: the place in the box that is under the pointer, 0 to 1 from its left. Each move goes by it, not by the move before.)
+    let drag: { id: number; x: number; at: number } | null = null;
+    const xIn = (clientX: number) => clientX - strip.getBoundingClientRect().left;
+    const box = () => overviewBox(this.window(), this.span(), this.width());
+    const bring = (x: number, at: number) => this.setWindow(overviewWindow(x - at * box().w, this.window(), this.span(), this.width()));
+    strip.addEventListener('pointerdown', (e) => {
+      if (drag || e.button !== 0) return;
       e.preventDefault();
+      try { strip.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+      const x = xIn(e.clientX), was = box();
+      if (x < was.x || x > was.x + was.w) bring(x, 0.5);
+      // (At an end of the flight the box stops short of the pointer's: what is under it then is what is held.)
+      const now = box();
+      drag = { id: e.pointerId, x: e.clientX, at: (x - now.x) / now.w };
+      strip.classList.add('dragging');
     });
-    this.overview.addEventListener('pointermove', (e) => drag && panTo(e.clientX));
-    this.overview.addEventListener('pointerup', () => (drag = false));
-    this.overview.addEventListener('pointercancel', () => (drag = false));
+    strip.addEventListener('pointermove', (e) => {
+      if (drag?.id !== e.pointerId || e.clientX === drag.x) return;
+      drag.x = e.clientX;
+      bring(xIn(e.clientX), drag.at);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) strip.addEventListener(type, (e) => {
+      if (drag?.id !== e.pointerId) return;
+      drag = null;
+      strip.classList.remove('dragging');
+    });
   }
 
   /** The ruler: a press moves the playhead there, a drag scrubs. Taken by its grip, it keeps its place under the pointer. */
@@ -628,8 +642,9 @@ export class Timeline {
     const cal = tdbToCalendar(s.t);
     this.met.title = otherTime(s.t - s.plan.epoch) + predictedNote(s.t - s.plan.epoch);
     // Overview.
-    this.ovWin.style.left = `${((w0 - a) / (b - a)) * 100}%`;
-    this.ovWin.style.width = `${Math.max(0.5, ((w1 - w0) / (b - a)) * 100)}%`;
+    const box = overviewBox([w0, w1], [a, b], this.width()); // (the strip is as wide as the track, and not laid out yet when it first shows)
+    this.ovWin.style.left = `${box.x}px`;
+    this.ovWin.style.width = `${box.w}px`;
     this.ovCursor.style.left = `${((s.t - a) / (b - a)) * 100}%`;
     // Now, and what has been flown.
     const now = nowT(s);

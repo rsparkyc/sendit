@@ -225,7 +225,8 @@ html.touch .scrubber .btn { min-width: 44px; }
 .scrub-overview { display: none; position: relative; height: 10px; margin: 2px 0 1px; border-radius: 3px; background: rgba(255,255,255,0.07); cursor: grab; touch-action: none; }
 html.touch .scrub-overview { height: 16px; }
 .scrubber.zoomed .scrub-overview { display: block; }
-.ov-win { position: absolute; top: 0; bottom: 0; background: var(--surface-3); border: 1px solid var(--edge-strong); border-radius: 3px; min-width: 4px; }
+.scrub-overview.dragging { cursor: grabbing; }
+.ov-win { position: absolute; top: 0; bottom: 0; background: var(--surface-3); border: 1px solid var(--edge-strong); border-radius: 3px; }
 .ov-cursor { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: #fff; }
 /* Timeline marks: shape and color match the map legend (palette.ts MAP): ◆ event (blue), ◆ closest approach
    (yellow), ■ failure (red), | maneuver node (orange), ▲ / ▼ plane crossing (violet), ● ringed: several marks. */

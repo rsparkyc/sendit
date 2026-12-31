@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { axisLabel, axisStep, cluster, MIN_WINDOW, niceStep, zoomWindow } from './timeline';
-import { centerWindow, clampWindow, followWindow, keyTime, scrubTime, sideOf, timeAt, xOf, zoomCenter } from './timeline-scale';
+import { centerWindow, clampWindow, followWindow, keyTime, MIN_BOX, overviewBox, overviewWindow, scrubTime, sideOf, timeAt, xOf, zoomCenter } from './timeline-scale';
 import { drawnEnd } from './view-settings';
 
 describe('timeline math', () => {
@@ -84,6 +84,42 @@ describe('the playhead', () => {
     expect(key('End')).toBe(flight[1]);
     expect(key('ArrowRight', false, flight[1])).toBe(flight[1]);
     for (const k of ['j', 'k', ' ', 'Enter', 'Escape']) expect(key(k)).toBeNull();
+  });
+});
+
+describe('the overview strip', () => {
+  const W = 1000, flight = [8e8, 8e8 + 1_000_000] as const;
+  const at = (from: number, span: number) => [flight[0] + from, flight[0] + from + span] as const;
+  it('draws the window where it is, and a small one wide enough to take, inside the strip', () => {
+    const wide = overviewBox(at(200_000, 100_000), flight, W);
+    expect(wide.x).toBeCloseTo(200, 6);
+    expect(wide.w).toBeCloseTo(100, 6);
+    for (const span of [20, 1000]) {
+      expect(overviewBox(at(0, span), flight, W)).toEqual({ x: 0, w: MIN_BOX });
+      const end = overviewBox(at(1_000_000 - span, span), flight, W);
+      expect(end.x + end.w).toBeCloseTo(W, 6);
+      // Its own time is in it, wherever it is.
+      for (const from of [0, 1234, 500_000, 1_000_000 - span]) {
+        const b = overviewBox(at(from, span), flight, W), x = ((from + span / 2) / 1_000_000) * W;
+        expect(x).toBeGreaterThanOrEqual(b.x - 1e-6);
+        expect(x).toBeLessThanOrEqual(b.x + b.w + 1e-6);
+      }
+    }
+    expect(overviewBox(flight, flight, W)).toEqual({ x: 0, w: W });
+  });
+  it('moved by its box, goes as far as the pointer, stops at the ends and comes back', () => {
+    for (const span of [100_000, 500]) {
+      const win = at(300_000, span), { x, w } = overviewBox(win, flight, W);
+      const same = overviewWindow(x, win, flight, W);
+      expect(same[0]).toBeCloseTo(win[0], 3);
+      expect(same[1] - same[0]).toBeCloseTo(span, 3);
+      for (const dx of [-120, 1, 250]) expect(overviewBox(overviewWindow(x + dx, win, flight, W), flight, W).x).toBeCloseTo(x + dx, 3);
+      expect(overviewWindow(x - 5000, win, flight, W)[0]).toBe(flight[0]);
+      const end = overviewWindow(x + 5000, win, flight, W);
+      expect(end[1]).toBeCloseTo(flight[1], 3);
+      expect(overviewBox(end, flight, W).x + w).toBeCloseTo(W, 3);
+      expect(overviewWindow(x, end, flight, W)[0]).toBeCloseTo(win[0], 3);
+    }
   });
 });
 
