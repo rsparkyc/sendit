@@ -1,7 +1,7 @@
 /**
  * The flight's drawn line, made smooth between its samples. A flight of years sends few samples for each revolution of a low
  * orbit (some 30: corners of 12 degrees, chords passing 35 km inside the orbit), and straight lines between them show. Here
- * points are added where the line turns, by the same cubic Hermite interpolation that places the spacecraft and the markers
+ * points are added where the line turns, by the same interpolation that places the spacecraft and the markers
  * (trajectory.ts stateAt), each taken into the frame at its own time. Display only. Pure.
  *
  * A flight can hold years of parking orbit, so the points added are capped (`budget`). They go outward from the `seeds` (the
@@ -16,8 +16,8 @@ import { anchorSegments, frameEvaluator, SLICE_SAMPLES, trajectoryPathJob, type 
 import { gapsAt } from './seams';
 import { findInterval, SAMPLE_STRIDE, stateAt, type Trajectory } from './trajectory';
 
-/** The most the drawn line turns from one chord to the next, rad (about 1 degree): some 310 points a revolution, 330 m off a low orbit. */
-export const SMOOTH_TURN = 0.02;
+/** The most the drawn line turns from one chord to the next, rad (0.9 degrees): some 430 points a revolution, 190 m off a low orbit. */
+export const SMOOTH_TURN = 0.015;
 /** A stretch whose chord passes nearer than this to the curve needs no points, m. */
 const FLAT = 1;
 /** Samples per block of the line (SmoothPath.blocks). */
@@ -129,6 +129,8 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
   /** The points added in stretch i (vertex i to i + 1), and their number + 1 (0: not looked at yet). */
   const extra = new Map<number, Float64Array>();
   const pieces = new Int32Array(Math.max(0, m));
+  /** Stretches left out for want of `work`. */
+  const missed = new Set<number>();
   let left = Math.max(0, Math.floor(opts.budget));
   /** Points that may still be worked out, and those of the line before in the stretches whose corners are all kept. */
   let fresh = opts.work === undefined ? Infinity : Math.max(LEAST_POINTS, opts.work - (tr.n - kept - tail));
@@ -199,7 +201,10 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
   /** Look at stretch i: the points it got. */
   const look = (d: Side): number => {
     const { i } = d;
-    if (pieces[i]) return 0;
+    if (pieces[i]) {
+      if (missed.has(i)) d.lacks ??= i; // (left out coming the other way)
+      return 0;
+    }
     pieces[i] = 1;
     let p = Math.min(left + 1, Math.ceil(turnOf(i) / SMOOTH_TURN));
     if (!(p > 1) || !whole(i)) return 0;
@@ -213,6 +218,7 @@ function addPoints(ctx: FrameContext, spec: FrameSpec, tr: Trajectory, base: Fra
     if (p - 1 > fresh) {
       short = true;
       d.lacks ??= i;
+      missed.add(i);
       p = fresh + 1;
       if (p < 2) return 0;
     }

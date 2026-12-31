@@ -211,3 +211,7 @@ it.
   pull at both ends and the dense output there for the asking. It observes: steps, events, results and digests are the same whatever
   is kept, and the frozen references are taken with a fixed number per step as before. Smoothing the line on the page between the
   points (`src/app/smooth-path.ts`) is display geometry and stays in TypeScript.
+- **2026-12-29.** Between its samples a flight is read on the page (`stateAt` in `src/app/trajectory.ts`) by the polynomial through two
+  samples on each side, in place of the cubic through one. It stays in TypeScript: display geometry, evaluated thousands of times for a
+  line, and nothing of it is scored. The core still places the points by the cubic's error, which holds at burns too, where the page
+  falls back to it. A pull stored with each sample (a quintic) was no more accurate and would have made every sample 3 numbers longer.
