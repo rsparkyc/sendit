@@ -101,8 +101,9 @@ under `core/fixtures/frozen/`, so the vectors no longer need the TypeScript to e
   launch site, and its `-high-apogee` answers (`src/fixtures/release-high-apogee.ts`).
 - `mission-data-six-sites.json`: the same for the last release of physics model 5, on the six real launch sites, and its
   `-six-sites` answers (`src/fixtures/release-six-sites.ts`).
-- `engine-full-model6.json`, `lambda-parity-model6.json`: the same checks for the campaign as it
-  is now, in the finer gravity of the Moon, the inner planets and Jupiter's moons (physics model 6). A new mission or variant is added to them (`scripts/add-frozen.sh`, which refuses to
+- `mission-data-model6.json`: the same for physics model 6's release, and its `-model6` answers (`src/fixtures/release6.ts`).
+- `engine-full-model7.json`, `lambda-parity-model7.json`: the same checks for the campaign as it
+  is now, with Mars's moons (physics model 7). A new mission or variant is added to them (`scripts/add-frozen.sh`, which refuses to
   change what is there).
 - `engine-full.json`, `planner.json`, `lambda-parity.json`: the end-to-end references
   the TypeScript gave (`core/ts/frozen.ts`: a SHA-256 of a bit-exact canonical form of

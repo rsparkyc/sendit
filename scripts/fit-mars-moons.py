@@ -52,7 +52,7 @@ ANGLES = "LPNRS"
 MOONS = {
     # terms: how many of u and of z (z's come in pairs, C and its conjugate). fit: the Chebyshev series the core makes of the
     # path, segment in days and degree (as DEFAULT_FITS, src/physics/chebyshev-ephemeris.ts).
-    "phobos": dict(name="Phobos", naif="401", radius=11080.0, longitude=1128.8447569, rates=(158.95, -159.17), window=8, terms=40, fit=(0.25, 13)),
+    "phobos": dict(name="Phobos", naif="401", radius=11080.0, longitude=1128.8447569, rates=(158.95, -159.17), window=8, terms=40, fit=(0.25, 17)),
     "deimos": dict(name="Deimos", naif="402", radius=6200.0, longitude=285.1618790, rates=(6.6, -6.6), window=4, terms=60, fit=(0.5, 11)),
 }
 

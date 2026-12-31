@@ -257,7 +257,7 @@ impl Preview {
         world.eph.ensure(snap.t, t1);
         Self::forces(world, plan.model, rough);
         let prop = Propagation::start(&mut world.eph, &mut world.fm, &snap.y, snap.t, &burns, &opts, Some(snap.h)).map_err(|e| crate::mission::replay::propagate_message(&e))?;
-        let floors = world.d.bodies.iter().enumerate().filter(|(_, b)| b.reference_radius > 0.0).map(|(i, b)| (i, b.reference_radius + b.atmosphere.max(0.0))).collect();
+        let floors = world.d.bodies.iter().enumerate().filter(|(_, b)| b.reference_radius > 0.0 && b.in_model(plan.model)).map(|(i, b)| (i, b.reference_radius + b.atmosphere.max(0.0))).collect();
         let (per_step, by_turn) = match sampling.into() {
             Sampling::PerStep(n) => (n, None),
             Sampling::ByTurn { turn, cap } => (1, Some(ByTurn::new(turn, cap))),
@@ -381,7 +381,7 @@ pub fn propagate_recorded(world: &mut MissionWorld<'_>, y0: &[f64], t0: f64, t1:
     if t0.abs() > MAX_TIME || t1.abs() > MAX_TIME {
         return Err("propagate: a time too far from J2000".into());
     }
-    let bodies = world.eph.layout.count;
+    let bodies = world.eph.bodies();
     if let Some(i) = burns.iter().position(|b| matches!(b.frame, crate::spacecraft::BurnFrame::Orbital { body } if body >= bodies)) {
         return Err(format!("burn {i}: no such body"));
     }

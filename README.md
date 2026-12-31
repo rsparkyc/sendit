@@ -27,7 +27,7 @@ The site has three pages:
   and which class or function it is. For development: nothing in the app links to it, and it is marked `noindex`.
   It uses the app's own code and CSS, and a storage of its own, so it leaves the player's settings alone.
 
-## Force model (`core/src/`, `PHYSICS_MODEL` 6)
+## Force model (`core/src/`, `PHYSICS_MODEL` 7)
 
 Massive bodies (`nbody.rs`, Kahan-Li 8th-order symmetric composition, step 1/32 d):
 the Sun, Mercury, Venus, Earth, the Moon, the Mars system barycenter, Jupiter, Saturn,
@@ -55,6 +55,7 @@ The spacecraft (`spacecraft.rs`, DOP853) feels these fields:
 | Jupiter, Saturn | J2..J9 | jup365, sat441 |
 | Io, Europa, Ganymede, Callisto | J2 and C22, within their reach | Published fits of Galileo and Juno tracking (`docs/galilean-gravity.md`) |
 | Uranus, Neptune | J2, J4, J6 | ura184, nep098 |
+| Phobos, Deimos | Point masses, within 270,000 km of Mars | mar099 |
 
 Uranus rotates retrograde, so only its even zonals are used.
 
@@ -82,8 +83,14 @@ Uranus rotates retrograde, so only its even zonals are used.
   ends 782,000 km away, Europa's 439,000, Ganymede's 552,000 and Callisto's 346,000. Away from Jupiter's system they cost nothing. The moons do not feel them themselves.
   Values, uncertainties and what they do to orbits: `docs/galilean-gravity.md`.
 
+- **Mars's moons, Phobos and Deimos** (from model 7 on, `small_moons.rs`), are not integrated: each goes along a path fitted to JPL's mar099, 0.08 km from it on average and at most
+  0.22 km from 1900 to 2150, and pulls only on the craft. The massive bodies and their checkpoints are what they were, bit for bit. Before each step the
+  integrator is held to half the time in which the craft could reach either moon, so it steps over neither.
+  A flight that stays more than 270,000 km from Mars is model 6's to the last bit. The path, its error and what the app says of moons nothing can orbit: `docs/mars-moons.md`.
+
 Left out on purpose:
 
+- **The shapes of Phobos and Deimos**, and their pull on Mars. Each is a sphere of its mean radius, 11.1 and 6.2 km, to hit or to pass. They are drawn with their real shapes, whose ground is up to 3 km above or below that sphere.
 - **Jupiter's moons beyond J2 and C22.** Nothing more is measured well.
 - **Earth, Mars and Venus beyond degree 18, Mercury beyond 16.** After 30 days at 300 km this leaves 8 km (median; at most 27) at Earth, 26 at Mars (one orbit that keeps
   repeating over the same ground: 2,400), 8 at Venus (23) and 2 at Mercury (13), compared with degree 70. More would make every low orbit slower.
@@ -359,8 +366,8 @@ Assumptions beyond the parking model's:
 of the campaign reference solver. Each reference's total delta-v and time are stored in the
 leaderboard's quantised units (delta-v rounded up to 0.1 m/s, time up to the whole second,
 exactly as `keys` quantises them), so flying a reference scores exactly 10,000; the frozen
-engine results (`core/ts/engine-full.vec.ts`, `engine-full-model6.json`) and the verifier's frozen answers
-(`core/ts/lambda-parity.vec.ts`, `lambda-parity-model6.json`) pin every reference's flight and score. `parSite`, `sitePar`
+engine results (`core/ts/engine-full.vec.ts`, `engine-full-model7.json`) and the verifier's frozen answers
+(`core/ts/lambda-parity.vec.ts`, `lambda-parity-model7.json`) pin every reference's flight and score. `parSite`, `sitePar`
 and `loosestLimits` are derived from the table. Changing the references changes par and the
 limits, so it needs new mission versions (see the release notes).
 

@@ -381,8 +381,8 @@ impl ChunkBuilder {
         r
     }
 
-    /// extendTo(k).
-    pub fn extend_to(&mut self, k: i64, chunks: &mut crate::cheb::Chunks) {
+    /// extendTo(k); `small`: the moons whose series go into the chunks too.
+    pub fn extend_to(&mut self, k: i64, chunks: &mut crate::cheb::Chunks, small: Option<&crate::small_moons::SmallMoons>) {
         let dir: i64 = if k >= 0 { 1 } else { -1 };
         let start_of = |j: i64| if dir > 0 { j } else { j + 1 };
         let mut j = k;
@@ -391,7 +391,10 @@ impl ChunkBuilder {
         }
         while if dir > 0 { j <= k } else { j >= k } {
             if !(chunks.contains_key(&j) && self.cps.contains_key(&start_of(j + dir))) {
-                let (coeffs, end) = self.build(j);
+                let (mut coeffs, end) = self.build(j);
+                if let (Some(s), false) = (small, chunks.contains_key(&j)) {
+                    s.append(self.t0 + j as f64 * self.layout.chunk_span, &mut coeffs);
+                }
                 chunks.entry(j).or_insert(coeffs);
                 self.add_checkpoint(end);
             }

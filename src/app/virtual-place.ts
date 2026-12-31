@@ -29,8 +29,11 @@ export interface PlaceWorld {
   reach(i: number): number;
 }
 
-/** The body a new virtual orbit is around: the craft's at the cursor, else the one the flight starts at. */
-export const placeBody = (w: PlaceWorld): number => w.craft?.about ?? bodyIndex(startOrbit(w.plan).about.id);
+/** The body a new virtual orbit is around: the craft's at the cursor, else the one the flight starts at; not a moon nothing stays in orbit around, but its planet. */
+export function placeBody(w: PlaceWorld): number {
+  const i = w.craft?.about ?? bodyIndex(startOrbit(w.plan).about.id);
+  return w.reach(i) > 0 || meta[i].parent < 0 ? i : meta[i].parent;
+}
 
 /** The body's pole at t and its turning, rad/s; and its prime meridian's direction. */
 export function spinOf(i: number, t: number): { pole: V3; spin: number; meridian: V3 | null } {

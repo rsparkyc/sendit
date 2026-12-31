@@ -53,8 +53,13 @@ export function sideOf(bt: number, br: number): number {
  * the sphere of influence tau = soi / vinf: the first B-plane stage at 2 tau
  * (clamped to 2 h .. 5 days), the second at tau / 4 (30 min .. 12 h). For
  * Mars this is the measured recipe (about 4-5 days, then 12 h).
+ *
+ * `turn`: the time around its planet, s, of a moon too small to have a sphere of its own (as Phobos and Mimas). All a craft does
+ * near it is the planet's doing, and it passes in a straight line only for as long as the moon's own way is one: 1/50 of a turn
+ * before, then 1/500, in which the moon's orbit leaves the straight line by 1/12,000 of its radius.
  */
-export function stagingOffsets(soi: number, vinf: number): { first: number; second: number } {
+export function stagingOffsets(soi: number, vinf: number, turn?: number): { first: number; second: number } {
+  if (turn !== undefined) return { first: turn / 50, second: turn / 500 };
   const tau = soi / Math.max(vinf, 100);
   const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
   return { first: clamp(2 * tau, 2 * 3600, 5 * 86400), second: clamp(tau / 4, 1800, 12 * 3600) };

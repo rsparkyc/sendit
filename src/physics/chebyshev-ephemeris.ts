@@ -147,6 +147,10 @@ export const DEFAULT_FITS: Readonly<Record<string, BodyFit>> = {
   enceladus: { segSteps: 8, degree: 11, samples: 8 }, // 0.25 d, 2.2 mm
   triton: { segSteps: 64, degree: 12, samples: 32 }, // 2 d, 2.1 mm
   charon: { segSteps: 64, degree: 11, samples: 32 }, // 2 d, 2.9 mm
+  // On given paths (core/src/small_moons.rs): the core makes their series from the path itself, with these lengths and
+  // degrees (core/data/mars-moons.txt), and appends them to the chunk; samples mean nothing for them.
+  phobos: { segSteps: 8, degree: 17, samples: 8 }, // 0.25 d, 2 mm
+  deimos: { segSteps: 16, degree: 11, samples: 16 }, // 0.5 d, 0.4 mm
 };
 /** Conservative fallback for bodies not yet tuned: 1 d segments at the default step. Retune when adding bodies. */
 export const FALLBACK_FIT: BodyFit = { segSteps: 32, degree: 12, samples: 16 };
@@ -200,8 +204,9 @@ export class ChebyshevLayout {
   /**
    * @param centers per body, the index of its planet or -1 (default: none).
    * @param gm      per body GM; required when any center is given (barycenter weights).
+   * @param onPath  per body, whether it is a small moon on a given path about its planet: it does not move the planet.
    */
-  constructor(fits: readonly BodyFit[], h: number = DEFAULT_STEP, chunkSteps = chunkStepsFor(h), centers?: readonly number[], gm?: ArrayLike<number>) {
+  constructor(fits: readonly BodyFit[], h: number = DEFAULT_STEP, chunkSteps = chunkStepsFor(h), centers?: readonly number[], gm?: ArrayLike<number>, onPath: readonly boolean[] = []) {
     const n = fits.length;
     this.count = n;
     this.h = h;
@@ -241,8 +246,10 @@ export class ChebyshevLayout {
     const start: number[] = [0];
     const moons: number[] = [];
     planets.forEach((p, s) => {
+      // Such a moon's path is about the planet, the others' about the system's barycenter: with both, the planet is not where the path starts.
+      if (moonsOf[s].some((m) => onPath[m]) && !moonsOf[s].every((m) => onPath[m])) throw new Error(`body ${p}: moons of both kinds`);
       for (const m of moonsOf[s]) {
-        this.weight[m] = gm![m] / gm![p];
+        this.weight[m] = onPath[m] ? 0 : gm![m] / gm![p];
         this.systemOf[m] = s;
         moons.push(m);
       }
@@ -282,7 +289,7 @@ export class ChebyshevLayout {
       const samples = Math.min(sampleIntervals(f), segSteps);
       return { segSteps, degree: f.degree, samples };
     });
-    return new ChebyshevLayout(fits, h, chunkSteps, centersOf(bodies), bodies.map((b) => b.gm));
+    return new ChebyshevLayout(fits, h, chunkSteps, centersOf(bodies), bodies.map((b) => b.gm), bodies.map((b) => b.onPath === true));
   }
 
   /** Bytes per Julian century. */
@@ -524,7 +531,7 @@ export class ChebyshevEphemeris implements Ephemeris {
     this.t0 = opts.t0 ?? 0;
     this.source = opts.source ?? null;
     this.layout = opts.fits
-      ? new ChebyshevLayout(opts.fits, h, chunkSteps, opts.centers ?? centersOf(bodies), this.gm)
+      ? new ChebyshevLayout(opts.fits, h, chunkSteps, opts.centers ?? centersOf(bodies), this.gm, bodies.map((b) => b.onPath === true))
       : ChebyshevLayout.forBodies(bodies, h, chunkSteps);
     this.tmpP = new Float64Array(3 * this.count);
     this.tmpV = new Float64Array(3 * this.count);

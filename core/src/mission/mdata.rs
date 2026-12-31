@@ -40,6 +40,14 @@ pub struct BodyInfo {
     pub rotation: Option<String>,
     pub j2: Option<f64>,
     pub j2_radius: Option<f64>,
+    /// A small moon on a given path (small_moons.rs), not one of the massive bodies.
+    pub on_path: bool,
+}
+impl BodyInfo {
+    /// Whether flights of a physics model know it.
+    pub fn in_model(&self, model: u32) -> bool {
+        !self.on_path || model >= crate::small_moons::SMALL_MOONS_MODEL
+    }
 }
 
 /// Earth's RotationModel (earth-rotation.ts EARTH_ROTATION): IAU pole, ERA prime meridian.
@@ -286,6 +294,7 @@ impl MissionData {
                     rotation: b.get("rotation").and_then(|r| r.as_str()).map(|s| s.to_string()),
                     j2: opt_num(b, "j2"),
                     j2_radius: opt_num(b, "j2Radius"),
+                    on_path: b.get("onPath").and_then(|x| x.as_bool()) == Some(true),
                 })
                 .collect(),
             earth_rotation: EarthRotation { ra0: er.num("ra0"), ra1: er.num("ra1"), dec0: er.num("dec0"), dec1: er.num("dec1"), w0: er.num("w0"), w_dot: er.num("wDot"), w1: er.num("w1") },

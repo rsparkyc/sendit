@@ -85,7 +85,7 @@ sooner; finishing late means paying for the rest yourself.
 | Film return | A reentry objective exists; the descent itself is not simulated |
 | Impact on the Moon | Impact ends a flight; needs an objective that counts it as a success |
 | Staying in orbit for weeks and sending data | Needs time, power and data |
-| Ceres, Vesta, Phobos, Deimos | Not among the simulated bodies |
+| Ceres, Vesta | Not among the simulated bodies |
 | Networks of satellites | Needs several flights at once |
 | Landings, crew, docking, stations, aircraft | Need flying, terrain or crew |
 

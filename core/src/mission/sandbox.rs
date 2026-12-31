@@ -14,7 +14,9 @@ pub fn sandbox_spheres(d: &MissionData, state0: &[f64]) -> Vec<(String, f64)> {
     let mut out = Vec::new();
     for (i, b) in d.bodies.iter().enumerate() {
         let p = b.parent;
-        if p < 0 {
+        // A small moon on a given path (small_moons.rs) is not in `state0`. The rule below leaves Mars's out anyway: their
+        // spheres, 7.2 and 8.1 km, are inside Phobos (11.1) and 1.3 radii of Deimos (sandbox-spheres.test.ts).
+        if p < 0 || b.on_path {
             continue;
         }
         let p = p as usize;

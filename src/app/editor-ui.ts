@@ -64,6 +64,7 @@ export function siteSummary(def: MissionDefinition, site: string): string | null
   return `Reference ${fmtDv(o.deltaV)}, ${d(o.time)} · limits ${fmtDv(o.maxDeltaV)}, ${d(o.maxTime)}`;
 }
 import { conformance, craftPerformance, launchOf, LISTED, missionById, MISSIONS, SPACECRAFT_PRESETS, type MissionEntry } from './missions';
+import { noOrbitsText } from './no-orbits';
 import { budget, dvLeft, dvMagnitude, elementsFromState, orbitOf, unbound, nodesOf, nodePrecision, parkedIgnition, propellantLeft, separationOffer, separationRefusal, separationsOf, stageAt, stateFromElements, type OrbitElements, type Vec3 } from './nodes';
 import { stageRows } from './vehicle';
 import { spacecraftLeft } from './readouts';
@@ -596,7 +597,8 @@ export class StartPanel {
         this.epoch.setValue(plan.epoch);
         const b = BODIES[i];
         const e = elementsFromState(b.gm, b.refRadius, b.pole, st.state);
-        setText(this.orbitOut, `Two-body osculating: Pe ${fromSurface(e.periAlt, b.id)}, Ap ${Number.isFinite(e.apoAlt) ? fromSurface(e.apoAlt, b.id) : 'unbound'}, inc ${e.incDeg.toFixed(2)}° to ${b.name}'s equator`);
+        const none = noOrbitsText(b.id) ?? '';
+        setText(this.orbitOut, `Two-body osculating: Pe ${fromSurface(e.periAlt, b.id)}, Ap ${Number.isFinite(e.apoAlt) ? fromSurface(e.apoAlt, b.id) : 'unbound'}, inc ${e.incDeg.toFixed(2)}° to ${b.name}'s equator${none && `. ${none}`}`);
         const els = this.orbitEls = this.elementsOf.get(st.state) ?? orbitOf(b.gm, b.refRadius, b.pole, st.state);
         this.elementsOf.set(st.state, els);
         for (const [k, f] of Object.entries(this.orbitIn) as [keyof OrbitElements, NumberField][]) f.setValue(k === 'apoAlt' && unbound(els, b.refRadius) ? NaN : k === 'periAlt' || k === 'apoAlt' ? els[k] / 1000 : els[k]);

@@ -40,6 +40,17 @@ fn plans(d: &MissionData) -> Vec<(String, Plan)> {
         }
         out.push((format!("low over {body}, model 6"), p));
     }
+    // Model 7, among Mars's moons: nearly in Phobos's orbit, where the steps are held short on the way past it (spacecraft.rs small_step).
+    let mut p = decode_plan(line.split(' ').nth(2).unwrap(), d).unwrap();
+    p.model = sendit_core::small_moons::SMALL_MOONS_MODEL;
+    p.start = Start::State { center: "mars".into(), state: [9.4e6, 0.0, 0.0, 0.0, 1650.0, 1400.0] };
+    p.duration = 2.0 * 86400.0;
+    for (b, start) in p.burns.iter_mut().zip([40e3, 90e3]) {
+        b.start = start;
+        b.duration = 60.0;
+        b.frame = Frame::Orbital("phobos".into());
+    }
+    out.push(("among Mars's moons, model 7".into(), p));
     out
 }
 

@@ -226,6 +226,8 @@ pub struct ChebEphemeris {
     accel_raw: Vec<f64>,
     /// Use the f64x2 evaluation for positions() where available (same per-lane arithmetic).
     pub simd: bool,
+    /// Moons that follow a given path (small_moons.rs), after the bodies of `layout`: in every chunk, if there are any.
+    pub small: Option<crate::small_moons::SmallMoons>,
     /// Builds missing chunks on demand (chunk.rs); None: chunks must be added from outside.
     pub builder: Option<crate::chunk::ChunkBuilder>,
 }
@@ -235,11 +237,11 @@ impl ChebEphemeris {
         let (pair_a, pair_b) = pair_plan(&layout);
         let n = layout.count;
         let ns = layout.sys_planet.len();
-        ChebEphemeris { layout, gm, t0, chunks: Chunks::default(), pair_a, pair_b, tmp_p: vec![0.0; 3 * n], tmp_v: vec![0.0; 3 * n], need: vec![false; n], sys_need: vec![false; ns], accel_span: vec![(f64::NAN, f64::NAN); n], accel_raw: vec![0.0; n], simd: false, builder: None }
+        ChebEphemeris { layout, gm, t0, chunks: Chunks::default(), pair_a, pair_b, tmp_p: vec![0.0; 3 * n], tmp_v: vec![0.0; 3 * n], need: vec![false; n], sys_need: vec![false; ns], accel_span: vec![(f64::NAN, f64::NAN); n], accel_raw: vec![0.0; n], simd: false, small: None, builder: None }
     }
 
     pub fn add_chunk(&mut self, k: i64, coeffs: Vec<f64>) {
-        assert_eq!(coeffs.len(), self.layout.chunk_length, "chunk size does not match layout");
+        assert_eq!(coeffs.len(), self.small.as_ref().map_or(&self.layout, |s| &s.layout).chunk_length, "chunk size does not match layout");
         self.chunks.insert(k, coeffs);
     }
 
@@ -267,7 +269,36 @@ impl ChebEphemeris {
             return;
         }
         let b = self.builder.as_mut().unwrap_or_else(|| panic!("chunk {k} not loaded and no chunk builder"));
-        b.extend_to(k, &mut self.chunks);
+        b.extend_to(k, &mut self.chunks, self.small.as_ref());
+    }
+
+    /// How many bodies there are, the small moons too.
+    pub fn bodies(&self) -> usize {
+        self.layout.count + self.small.as_ref().map_or(0, |s| s.layout.count)
+    }
+
+    /// Where the small moons are from their planets at t: 3 numbers each.
+    #[inline]
+    pub fn small_offsets(&self, t: f64, out: &mut [f64]) {
+        if let Some(s) = &self.small {
+            let (coeffs, local) = self.locate(t);
+            for j in 0..s.layout.count {
+                eval_body(&s.layout, coeffs, j, local, out, 3 * j, None, 0);
+            }
+        }
+    }
+
+    fn small_state(&mut self, j: usize, t: f64, out: &mut [f64]) {
+        let s = self.small.as_ref().expect("a small moon");
+        let (coeffs, local) = self.locate(t);
+        let (mut p, mut v) = ([0.0; 3], [0.0; 3]);
+        eval_body(&s.layout, coeffs, j, local, &mut p, 0, Some(&mut v), 0);
+        let planet = s.planet[j];
+        self.body_state(planet, t, out);
+        for i in 0..3 {
+            out[i] = p[i] + out[i];
+            out[3 + i] = v[i] + out[3 + i];
+        }
     }
 
     /// Build every chunk covering [ta, tb] (ensure()).
@@ -679,6 +710,9 @@ impl ChebEphemeris {
 
     /// Position and velocity of one body into out[0..6].
     pub fn body_state(&mut self, body: usize, t: f64, out: &mut [f64]) {
+        if body >= self.layout.count {
+            return self.small_state(body - self.layout.count, t, out);
+        }
         let mut p = std::mem::take(&mut self.tmp_p);
         let mut v = std::mem::take(&mut self.tmp_v);
         {

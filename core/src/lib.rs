@@ -37,6 +37,7 @@ pub mod parity3;
 pub mod parity4;
 pub mod parity5;
 pub mod simd;
+pub mod small_moons;
 pub mod spacecraft;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;

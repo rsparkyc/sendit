@@ -68,6 +68,7 @@ import { fmtTime, otherTime, parseTime, timeMode, onTimeMode, setTimeMode, nextT
 import { Labels, type LabelItem } from './labels';
 import type { Placed } from './label-layout';
 import { geocentricLatitudeDeg, LAUNCH_SITES, REPLAY_SAMPLE_STRIDE, WORLD_FINGERPRINT, PHYSICS_MODEL, randomSeed, simulationStartOffset, snapSeparationTime, planErrors, errorCount, type EventKind, type MissionPlan } from './mission-layer';
+import { moonShape } from './moon-shapes';
 import { initialPlan, isHistorical, launchOf, loadedPlan, missionById, missionForLoadedPlan, MISSIONS } from './missions';
 import { nodePrecision, nodesOf, separationsOf, stageAt } from './nodes';
 import { orbitAbout, OrbitPanel, type OrbitSource } from './orbit-ui';
@@ -191,10 +192,11 @@ function initialEditor(): Pick<AppState, 'missionId' | 'plan' | 'now' | 'parked'
   return { missionId: m.missionId, plan: open.plan, now: open.now, parked: from.parked, nodeNames: from.names, nodeGround: from.ground ?? [], aims: from.aims ?? [], profile: cleanProfile(from.profile, open.plan), tour: (from.source === 'saved' ? from.tour : link.plan && tourFor({ missionId: link.missionId, plan: link.plan }, saved)) || null, planned: null, plannedState: 'none', selectedPass: null, notice: notes.filter(Boolean).join('\n') || null };
 }
 
+/** The body that the axis of a frame turning with a pair points at, unless chosen: the heaviest that goes around `c` and that `c` feels, else what `c` goes around. */
 function defaultSecondary(c: number): number {
   let best = -1;
   BODIES.forEach((b, i) => {
-    if (meta[i].parent === c && (best < 0 || b.gm > BODIES[best].gm)) best = i;
+    if (meta[i].parent === c && !b.onPath && (best < 0 || b.gm > BODIES[best].gm)) best = i;
   });
   if (best >= 0) return best;
   return meta[c].parent >= 0 ? meta[c].parent : (c + 1) % n;
@@ -4074,7 +4076,7 @@ function tick(now: number): void {
       } else focusPos.set(framePos.subarray(3 * home, 3 * home + 3));
     } else {
       focusPos.set(framePos.subarray(3 * s.focus, 3 * s.focus + 3));
-      minDist = BODIES[s.focus].radius * 1.02;
+      minDist = BODIES[s.focus].radius * 1.02 * (moonShape(BODIES[s.focus].id)?.most ?? 1);
     }
     camera.update(dtReal, focusPos, minDist);
     scene.visuals.setTime(t, fs.axes);

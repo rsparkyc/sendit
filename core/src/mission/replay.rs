@@ -8,7 +8,7 @@ use crate::cheb::ChebEphemeris;
 use crate::dop853::DopError;
 use crate::exact_math::{exact_ln, Hasher};
 use crate::mission::ascent::{compute_ascent, compute_direct_ascent, mass_above, Ascent, AscentOk, DirectOk, Geometry, StageUse};
-use crate::mission::events::{EventFinder, NoStep, StepEnv, TrajectoryEvent, WorldBody};
+use crate::mission::events::{EventFinder, NoStep, SmallBody, StepEnv, TrajectoryEvent, WorldBody};
 use crate::mission::jsfmt::{fixed, num};
 use crate::mission::launch::{direct_injection_state, launch_geometry, launch_site, launch_state, BurnoutState, Circularization, EarthModel, LaunchResult, ParkingOrbitLaunch};
 use crate::mission::mdata::MissionData;
@@ -232,7 +232,7 @@ pub fn plan_burns(plan: &Plan, d: &MissionData) -> Result<Vec<Burn>, String> {
 
 /// plan_burns with the given execution errors (a display sample for the map's error band, or none).
 pub fn plan_burns_with(plan: &Plan, d: &MissionData, mode: crate::mission::dispersion::Dispersion) -> Result<Vec<Burn>, String> {
-    let body_index = |id: &str| d.bodies.iter().position(|b| b.id == id);
+    let body_index = |id: &str| d.bodies.iter().position(|b| b.id == id && b.in_model(plan.model));
     let stages = plan.stages();
     let epoch = plan.epoch;
     let mut burns: Vec<Burn> = Vec::new();
@@ -258,6 +258,17 @@ pub fn replays(model: u32, d: &MissionData) -> bool {
     model == d.physics_model || (model >= crate::mission::dispersion::DISPERSION_MODEL && model < d.physics_model)
 }
 
+/// The bodies the event finder looks at in flights of a physics model.
+pub fn finder_bodies<'a>(d: &'a MissionData, eph: &ChebEphemeris, model: u32) -> Vec<WorldBody<'a>> {
+    let small = |id: &str| {
+        let s = eph.small.as_ref()?;
+        let j = s.paths.iter().position(|p| p.id == id)?;
+        let reach = crate::data::FAR_REACH.iter().find(|(p, _)| *p == s.paths[j].planet)?.1;
+        Some(SmallBody { planet: s.planet[j], reach, period: s.paths[j].period(), accel: s.paths[j].accel_bound() })
+    };
+    d.bodies.iter().filter(|b| b.in_model(model)).map(|b| WorldBody { id: &b.id, radius: b.reference_radius, atmosphere: b.atmosphere, small: if b.on_path { small(&b.id) } else { None } }).collect()
+}
+
 /// Replay `plan`. `on_step(t, t_prev, view)` observes every accepted step
 /// before its events are searched (it must not change anything).
 pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, mut on_start: Option<&mut dyn FnMut(f64, &[f64])>, mut on_step: Option<&mut dyn FnMut(f64, f64, &mut dyn StepEnv)>) -> ReplayResult {
@@ -270,7 +281,7 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
         return fail("version-mismatch", format!("plan made for model {} / data {}; this build is model {} / data {}", plan.model, plan.data, d.physics_model, d.fingerprint));
     }
     world.fm.fly_model(plan.model);
-    let body_index = |id: &str| d.bodies.iter().position(|b| b.id == id);
+    let body_index = |id: &str| d.bodies.iter().position(|b| b.id == id && b.in_model(plan.model));
     let epoch = plan.epoch;
     let mut t0 = epoch + simulation_start_offset(&plan.start, d.default_ascent_time_s);
     let t1 = epoch + plan.duration;
@@ -407,7 +418,7 @@ pub fn replay(plan: &Plan, world: &mut MissionWorld<'_>, opts: &ReplayOptions, m
         Err(m) => return fail("invalid-plan", m),
     };
 
-    let wb: Vec<WorldBody> = d.bodies.iter().map(|b| WorldBody { id: &b.id, radius: b.reference_radius, atmosphere: b.atmosphere }).collect();
+    let wb = finder_bodies(d, &world.eph, plan.model);
     let mut finder = match EventFinder::new(&wb, opts.bodies.as_deref(), &opts.spheres, opts.stop_on_atmosphere.unwrap_or(true)) {
         Ok(f) => f,
         Err(m) => return fail("invalid-plan", m),

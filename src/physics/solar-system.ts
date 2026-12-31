@@ -38,8 +38,11 @@
  *     year (with it: 1.2 and 0.7 km). Its period is shorter than Io's, but at
  *     the 1/32 d step its own error is 2.4 m per year.
  *   Mars: Phobos 1.6e-4 km / 0.011 km/s, Deimos 5e-5 km / 0.006 km/s, and a
- *     7.7 h period that alone would need ~4x the sub-steps of Io: left out;
- *     Mars stays a system barycenter.
+ *     7.7 h period that alone would need ~4x the sub-steps of Io: not
+ *     integrated; Mars stays a system barycenter. From physics model 7 on both
+ *     follow a path fitted to JPL's instead (`onPath`, src/data/mars-moons.json,
+ *     core/src/small_moons.rs, docs/mars-moons.md) and pull on the craft only.
+ *     They come last in the list, after every massive body.
  *   Pluto: Nix, Hydra, Kerberos, Styx (GM < 0.003): left out, and (exterior
  *     to Charon) not lumped into Pluto.
  * Rule: include a moon if it moves its planet by > 0.25 km or can deflect a
@@ -99,6 +102,7 @@
  * min/max, floor, comparisons); the pole model's sin/cos come from dmath.
  */
 import data from '../data/solar-system-j2000.json' with { type: 'json' };
+import marsMoons from '../data/mars-moons.json' with { type: 'json' };
 
 export interface BodyData {
   readonly id: string;
@@ -144,10 +148,17 @@ export interface BodyData {
   readonly fieldTaper?: readonly number[];
   /** For a moon: id of its planet. */
   readonly parent?: string;
+  /**
+   * A moon too small to be one of the massive bodies: it follows a given path about its planet, whose GM includes its own, and
+   * only a craft feels it (core/src/small_moons.rs).
+   */
+  readonly onPath?: boolean;
 }
 
-/** Planets, the Moon and the major moons of the giant planets and Pluto (see header). */
-export const J2000_BODIES: readonly BodyData[] = data.bodies;
+/** The bodies the core integrates: planets, the Moon and the major moons of the giant planets and Pluto (see header). */
+export const MASSIVE_BODIES: readonly BodyData[] = data.bodies;
+/** All bodies: the massive ones, then the small moons on given paths. */
+export const J2000_BODIES: readonly BodyData[] = [...data.bodies, ...marsMoons.bodies];
 
 /** The older 11-body set: as J2000_BODIES without moons and with system barycenters for Jupiter..Pluto. */
 export const BARYCENTER_BODIES: readonly BodyData[] = data.bodies

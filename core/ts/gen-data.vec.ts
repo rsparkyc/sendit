@@ -54,6 +54,8 @@ it('generate core/data', () => {
     bodies: J2000_BODIES.map((b, i) => ({
       id: b.id, parent: meta[i].parent, gm: b.gm, radius: b.radius, referenceRadius: b.referenceRadius, atmosphere: ATMOSPHERE_HEIGHT[b.id] ?? 0,
       pole: b.pole ? [b.pole[0], b.pole[1], b.pole[2]] : null, rotation: rotationOf.get(b.id) ?? null, j2: b.j2 ?? null, j2Radius: b.j2Radius ?? null,
+      // A small moon on a given path (core/src/small_moons.rs), after the massive bodies.
+      ...(b.onPath ? { onPath: true } : {}),
     })),
     earthRotation: { ra0: EARTH_ROTATION.ra0, ra1: EARTH_ROTATION.ra1, dec0: EARTH_ROTATION.dec0, dec1: EARTH_ROTATION.dec1, w0: EARTH_ROTATION.w0, wDot: EARTH_ROTATION.wDot, w1: EARTH_ROTATION.w1 ?? 0 },
     wgs84: { a: WGS84.a, f: WGS84.f },

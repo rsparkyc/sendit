@@ -178,8 +178,8 @@ An error names the file and the field, for example
    mission from every offered site, and writes `campaign-sites.ts`, `test/fixtures/campaign-solutions.json`
    and the core's copy, `core/data/mission-data.json`. Commit them all.
 3. For a new mission or variant, run `scripts/add-frozen.sh` and commit what it adds. The frozen engine and
-   verifier answers (`core/fixtures/frozen/engine-full-model6.json`, `lambda-parity-model6.json`) and the check page's
-   (`src/fixtures/core-check-model6.json`, missions of at most 12 days) cover every mission, so CI fails until the new
+   verifier answers (`core/fixtures/frozen/engine-full-model7.json`, `lambda-parity-model7.json`) and the check page's
+   (`src/fixtures/core-check-model7.json`, missions of at most 12 days) cover every mission, so CI fails until the new
    one has its entries. The command only adds: if an answer already there would change or go, or a mission that
    has some would get more, it says which and writes nothing. That is a bug to find, not something to re-record.
 
@@ -188,7 +188,8 @@ mission data of their own release, and the new answers go in files beside them. 
 model 3 (`engine-full.json`, `lambda-parity.json`, `core-check.json`) are flown on `mission-data-model3.json`
 (`src/fixtures/release3.ts`), those of model 5's release on `mission-data-model5.json` (`release5.ts`, the `-model5` files), those of the
 release after it on `mission-data-high-apogee.json` (`release-high-apogee.ts`, the `-high-apogee` files), those of model 5's last
-release on `mission-data-six-sites.json` (`release-six-sites.ts`, the `-six-sites` files), and the current ones are in the `-model6` files, first recorded with `FREEZE=1` and
+release on `mission-data-six-sites.json` (`release-six-sites.ts`, the `-six-sites` files), those of model 6 on `mission-data-model6.json`
+(`release6.ts`, the `-model6` files), and the current ones are in the `-model7` files, first recorded with `FREEZE=1` and
 `core/ts/engine-full.vec.ts`, `lambda-parity.vec.ts` and `add-core-check.vec.ts`, run as in `core/scripts/test.sh`.
 
 Until step 2 the game does not load: `new.json: id: "new" is not solved: ...; run scripts/solve-campaign.sh

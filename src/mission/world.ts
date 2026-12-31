@@ -12,7 +12,7 @@ import missionData from '../../core/data/mission-data.json' with { type: 'json' 
  * plan is replayed with. Bump by hand whenever code changes could change replay
  * results; data changes are caught by the fingerprint automatically.
  */
-export const PHYSICS_MODEL = 6;
+export const PHYSICS_MODEL = 7;
 /**
  * Event-finder constants of the Rust core (core/src/mission/events.rs), recorded
  * in core/data/mission-data.json ("events") so the core can check them: nodes
@@ -49,6 +49,11 @@ export const BISECT_MAX = 80;
 //     (docs/planet-gravity.md). Jupiter's four large moons have their shape (J2, C22;
 //     core/src/galilean.rs, docs/galilean-gravity.md) instead of being points.
 //     Plans of models 3 to 5 replay bit for bit with the fields they had.
+//  7: Mars's moons, Phobos and Deimos (issue #420; core/src/small_moons.rs,
+//     docs/mars-moons.md), on paths fitted to JPL's ephemeris: they pull on a
+//     craft within 270,000 km of Mars, and can be passed and hit. A flight that
+//     never comes that near to Mars is bit for bit the one model 6 flew. Plans
+//     of models 3 to 6 replay bit for bit, without the two.
 
 /**
  * Atmosphere-top altitudes above the body's reference radius
