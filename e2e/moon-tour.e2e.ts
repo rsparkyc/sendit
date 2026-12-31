@@ -259,7 +259,8 @@ test('a tour of moons: the map enlarged to all the room above the footer, and ba
     // A dot is where it is drawn: pointed at, then clicked. The next ones are then on the map.
     const i = await tour.locator('circle.pl-next-dot:not(.dead)').last().getAttribute('data-next');
     const dot = (await tour.locator(`circle.pl-next-dot[data-next="${i}"]`).boundingBox())!;
-    const at = [dot.x + dot.width / 2, dot.y + dot.height / 2] as const;
+    // (In whole pixels, as a mouse is: WebKit on Linux cuts 56.999998 down to 56, and there is another dot 0.8 px to the left.)
+    const at = [Math.round(dot.x + dot.width / 2), Math.round(dot.y + dot.height / 2)] as const;
     const top = (await pic.boundingBox())!.y;
     await page.mouse.move(...at);
     await expect(text).toContainText('click to go there');
