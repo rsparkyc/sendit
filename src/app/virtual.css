@@ -14,7 +14,7 @@
 .vo-value { position: absolute; left: 0; top: 0; z-index: 8; width: max-content; padding: 4px 8px; font: 12px/1.35 var(--mono); color: #c6ced8; background: rgba(8, 12, 18, 0.9); border-radius: 4px; pointer-events: none; }
 .vo-value > * { display: block; white-space: nowrap; }
 .vo-value > b { font-weight: 600; color: #fff; }
-.vo-value.low > :last-child, .vo-panel .vo-low { color: var(--bad); }
+.vo-value.low > :last-child { color: var(--bad); }
 .vo-bar { position: absolute; z-index: 6; top: 0; left: 0; width: max-content; display: flex; align-items: center; gap: var(--sp-3); padding: 6px 6px 6px 12px; font: var(--fs-text)/1.3 system-ui, sans-serif; color: var(--text); background: rgb(var(--win-rgb) / 0.95); border: 1px solid var(--edge); border-radius: 8px; }
 .vo-bar small { display: block; font-size: var(--fs-small); color: var(--text-2); }
 .vo [hidden], .vo[hidden], .vo-bar[hidden], .vo-value[hidden], .vo-panel [hidden] { display: none; }
@@ -22,12 +22,14 @@
 .vo-panel, .vo-body { display: grid; gap: var(--sp-2); }
 .vo-buttons { display: flex; gap: var(--sp-2); }
 .vo-buttons > .vo-shape { flex: 1; }
-.vo-fields { display: grid; gap: var(--sp-1); }
+.vo-fields { row-gap: var(--sp-1); }
 .vo-row { display: grid; grid-template-columns: 1fr 130px; align-items: center; gap: var(--sp-2); font-size: var(--fs-text); color: var(--text-2); }
 /* (The boxes stand under each other. A longer label takes of its box, whose value is short.) */
-.vo-panel .ui-number > .ui-step-label { flex-basis: 104px; }
-.vo-panel :is(.ui-time, .ui-number:has(> .ui-time-box > .vo-ships)) > .ui-step-label { flex: 0 0 auto; padding-right: 6px; }
-.vo-preset, .vo-choices { display: grid; gap: var(--sp-1); }
+.vo-panel { --label-w: 104px; }
+.vo-choices { --label-w: 112px; }
+.vo-panel .ui-number:has(> .ui-time-box > .vo-ships) > .ui-step-label { flex: 0 0 auto; padding-right: 6px; }
+.vo-preset { display: grid; gap: var(--sp-1); }
+.vo-choices { row-gap: var(--sp-1); }
 
 /* Over one place on the ground: its craft can be dragged along the equator, shaped or not. */
 .vo.slot .vo-handle { cursor: ew-resize; }

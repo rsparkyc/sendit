@@ -4,7 +4,7 @@
  * by group and searchable, each with its value now, to tick or untick; new
  * ones go at the end. The choice is remembered.
  */
-import { checkbox, el, setText } from './dom';
+import { button, checkbox, el, note, setText, unbroken, valueRow } from './dom';
 import { DEFAULT_PICKS, parsePicks, readout, searchReadouts, type ReadoutDef, type ReadoutSource } from './readouts';
 
 const KEY = 'sendit.readouts.v1';
@@ -12,11 +12,11 @@ const KEY = 'sendit.readouts.v1';
 export class ReadoutsPanel {
   readonly root = el('div', { className: 'panel my-readouts' });
   /** Chooses, for the window's title bar. */
-  readonly chooseBtn = el('button', { className: 'ui-btn small mr-choose', type: 'button', textContent: 'Choose' });
+  readonly chooseBtn = button('Choose', null, 'small mr-choose');
   private readonly list = el('div', { className: 'mr-list' });
   private readonly search = el('input', { type: 'search', className: 'ui-input mr-search', placeholder: 'Find a number', spellcheck: false, autocomplete: 'off' });
   private readonly choices = el('div', { className: 'mr-choices' });
-  private readonly reset = el('button', { className: 'ui-btn small', type: 'button', textContent: 'Back to the usual five' });
+  private readonly reset = button('Back to the usual five', () => this.pick([...DEFAULT_PICKS]), 'small');
   private readonly chooser: HTMLElement;
   private picks: string[];
   /** Choosing began or is over: the window's height changed. */
@@ -36,7 +36,6 @@ export class ReadoutsPanel {
       this.choose(!!this.chooser.hidden);
       this.onResize();
     };
-    this.reset.onclick = () => this.pick([...DEFAULT_PICKS]);
     this.chooser = el('div', { className: 'mr-chooser', hidden: true }, this.search, this.choices, this.reset);
     this.root.append(this.list, this.chooser);
     this.choose(false);
@@ -63,11 +62,11 @@ export class ReadoutsPanel {
 
   private build(): void {
     this.rows = [];
-    const value = (def: ReadoutDef) => {
-      const v = el('b');
-      if (def.otherTime) v.dataset.timeOther = '';
-      this.rows.push({ def, value: v });
-      return v;
+    const row = (def: ReadoutDef) => {
+      const r = valueRow(def.name);
+      if (def.otherTime) r.value.dataset.timeOther = '';
+      this.rows.push({ def, ...r });
+      return r;
     };
     if (!this.chooser.hidden) {
       const groups = searchReadouts(this.search.value).map(({ group, items }) => el('fieldset', { className: 'mr-group' },
@@ -79,13 +78,14 @@ export class ReadoutsPanel {
             this.pick(box.checked ? [...this.picks, def.id] : this.picks.filter((x) => x !== def.id));
             this.choices.querySelector<HTMLElement>(`[data-readout="${def.id}"]`)?.focus({ preventScroll: true });
           };
-          return el('label', { className: 'mr-row' }, box, el('span', { textContent: def.name }), value(def));
+          const { label, value } = row(def);
+          return el('label', { className: 'ui-kv mr-pick' }, box, label, value);
         })));
-      this.choices.replaceChildren(...(groups.length ? groups : [el('p', { className: 'hint', textContent: 'Nothing by that name.' })]));
+      this.choices.replaceChildren(...(groups.length ? groups : [note('hint', 'Nothing by that name.')]));
     } else {
       this.list.replaceChildren(...(this.picks.length
-        ? this.picks.map((id) => { const def = readout(id); return el('div', { className: 'mr-row', dataset: { readout: id } }, el('span', { textContent: def.name }), value(def)); })
-        : [el('p', { className: 'hint', textContent: 'Nothing picked. Choose the numbers to keep in view.' })]));
+        ? this.picks.map((id) => { const { root } = row(readout(id)); root.dataset.readout = id; return root; })
+        : [note('hint', 'Nothing picked. Choose the numbers to keep in view.')]));
     }
     this.show();
   }
@@ -104,8 +104,10 @@ export class ReadoutsPanel {
     const x = this.source();
     for (const { def, value } of this.rows) {
       const v = def.value(x);
-      setText(value, v ?? '—');
-      value.className = v === null ? 'none' : def.bad?.(x) ? 'bad' : '';
+      setText(value, unbroken(v ?? '—'));
+      const row = value.parentElement!; // (its row, or the row of the chooser)
+      row.classList.toggle('na', v === null);
+      row.classList.toggle('bad', v !== null && !!def.bad?.(x));
     }
   }
 

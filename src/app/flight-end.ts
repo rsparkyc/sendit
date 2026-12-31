@@ -10,7 +10,7 @@
  * flight that ends before it (an impact) has its scale end there, and the flag then says so.
  */
 import { bestEstimate } from './ahead';
-import { el, setText } from './dom';
+import { button, el, note, setText } from './dom';
 import { DurationField } from './duration-field';
 import { durationWords, showDuration } from './duration-parts';
 import { limitTo, type Limits } from './step';
@@ -73,8 +73,8 @@ export class FlightEnd {
   private readonly box = el('div', { className: 'ui-pop flight-length' });
   private readonly field: DurationField;
   private readonly longest: HTMLButtonElement;
-  private readonly early = el('div', { className: 'flight-length-note early' });
-  private readonly note = el('div', { className: 'flight-length-note' });
+  private readonly early = note('error', '', 'flight-length-note early');
+  private readonly note = note('hint', '', 'flight-length-note');
   private shut: (refocus: boolean) => void = () => {};
   private drag: Drag | null = null;
   /** The press just let go was a drag: the click that follows it is none. */
@@ -90,12 +90,7 @@ export class FlightEnd {
       most: () => this.mostIs(),
       set: (t, dir) => this.set(t, dir ? 'duration' : null),
     });
-    const jump = (text: string, title: string, to: () => number) => {
-      const b = el('button', { className: 'ui-btn small', type: 'button', textContent: text, title });
-      b.setAttribute('aria-label', title);
-      b.onclick = () => this.field.jump(to());
-      return b;
-    };
+    const jump = (text: string, title: string, to: () => number) => button(text, () => this.field.jump(to()), 'small', { title, ariaLabel: title });
     this.longest = jump('Max', 'Flight length: the mission maximum', () => missionMost(store.get()) ?? this.field.value);
     this.box.append(this.field.root,
       el('div', { className: 'dur-row' },

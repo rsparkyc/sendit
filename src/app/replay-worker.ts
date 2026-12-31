@@ -27,7 +27,7 @@
  * posted as a preview (shown as such, not scored), then the full replay runs
  * unless a newer edit has arrived meanwhile.
  *
- * The points sent to draw a flight go where it turns (DRAWN; core/src/mission/sampling.rs): some 210 a revolution
+ * The points sent to draw a flight go where it turns (DRAWN; core/src/mission/sampling.rs): some 110 a revolution
  * in a low orbit, a flyby or a capture, and as many for a whole orbit about the Sun. A flight of very many revolutions
  * gets fewer for each (some 27 at least), so that it does not ship hundreds of thousands.
  *
@@ -53,6 +53,9 @@
  * WHILE A BURN FIRES (issue #216; cut.ts) a run's results are preceded by the coast if the engine shut down now ('cut'), and
  * the page asks for it again as the clock runs; that is answered between two flights of whatever else is being flown.
  *
+ * DRAGGING A BURN'S TIME (burn-way.ts). The burn slides along the coast without it. For the next burn that is the coast above; for a
+ * later one the page asks for it when the burn is selected ('way'), answered between two flights like a cut.
+ *
  * TRACKING (issue #206; tracking.ts). The true flight of the burns flown so far is flown once per history (estimate.ts Tracker) and
  * stays here: it gives the times at which tracking reaches each level and where the flight ends. What is posted is
  * flown with the errors made out at `now`, until every one of them is known: then it is the true flight, the one that is
@@ -62,7 +65,7 @@ import { REPLAY_SAMPLE_STRIDE, type MissionDefinition, type MissionPlan } from '
 import { missionById } from './missions';
 import { BODIES, CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
-import { CoreEngine, STEP_MARK, type Sampling } from './core-engine';
+import { CoreEngine, DRAWN_SAMPLING, STEP_MARK, type Sampling } from './core-engine';
 import { burnsIgnited, firingBurn } from './flight';
 import { flyCut, type CutRails } from './cut';
 import { KNOWN } from './tracking';
@@ -115,10 +118,10 @@ let tracker: Tracker | null = null;
 let busy = false;
 const PREVIEW_ABOVE_MS = 60;
 const PREVIEW_MS = 25;
-/** The points a flight is drawn by: a cubic between two is within a kilometer of the path, some meters in a low orbit. */
-const DRAWN: Sampling = { turn: 0.03, cap: 15_000 };
+/** The points a flight is drawn by: a cubic between two is within some 70 m of the path, a meter in a low orbit. */
+const DRAWN = DRAWN_SAMPLING;
 /** While a handle is dragged: the first revolutions after the burn as finely, but those months on sooner thinned, as they are drawn again several times a second. */
-const DRAGGED: Sampling = { ...DRAWN, cap: 2000 };
+const DRAGGED: Sampling = typeof DRAWN === 'number' ? DRAWN : { ...DRAWN, cap: 2000 };
 /** Chunks the core keeps (each ~1.6 MB: 128 days of every body). */
 const CORE_MAX_CHUNKS = 24;
 /** The latest full replay. */
@@ -518,8 +521,7 @@ async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreE
   last = { ms, duration: plan.duration };
   const k = burnsIgnited(plan);
   if (k < plan.burns.length) {
-    const x = r.result.outcome === 'invalid-plan' ? null : engine.coast(plan, k, plan.epoch + plan.duration, (COAST_POINTS * AHEAD_MAX_SKIP) / AHEAD_PER_STEP, AHEAD_PER_STEP);
-    const coast = x && x.length ? cutSamples(x, -Infinity, Infinity, COAST_POINTS, AHEAD_MAX_SKIP) : null;
+    const coast = r.result.outcome === 'invalid-plan' ? null : coastFrom(engine, plan, k);
     post({ type: 'coast', id: job.id, k, coast }, coast ? [coast.buffer] : []);
   }
   // (The band keeps the flight here.)
@@ -531,6 +533,25 @@ async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreE
   pendingBand = { id: job.id, plan, k, levels: tracking?.levels ?? [], now: t, finalT: r.result.finalT, center: r.samples, marks, encounters: encountersAhead(r.result.events, Math.max(t, unsure ? plan.epoch + unsure.start + unsure.duration : Infinity), plan.epoch + plan.duration) };
   post({ type: 'result', id: job.id, result: r.result, evaluation: r.evaluation, samples, ms, preview: null, tracking }, [samples.buffer]);
   evictCore(engine, ks);
+}
+
+/** The latest full replay's `plan` with no burn from `k` on, from just before that burn. */
+function coastFrom(engine: CoreEngine, plan: MissionPlan, k: number): Float64Array | null {
+  const x = engine.coast(plan, k, plan.epoch + plan.duration, (COAST_POINTS * AHEAD_MAX_SKIP) / AHEAD_PER_STEP, AHEAD_PER_STEP);
+  return x && x.length ? cutSamples(x, -Infinity, Infinity, COAST_POINTS, AHEAD_MAX_SKIP) : null;
+}
+
+/** The page's request for that of a burn after the next one: between two flights of a band, as answerCut. */
+async function answerWay(id: number, burn: number): Promise<void> {
+  const engine = await core;
+  let coast: Float64Array | null = null;
+  try {
+    if (!(engine instanceof Error) && lastFull?.id === id && lastFull.plan.burns[burn]) coast = coastFrom(engine, lastFull.plan, burn);
+  } catch (e) {
+    console.warn('sendit way:', e instanceof Error ? e.message : e);
+  }
+  await heal();
+  post({ type: 'way', id, burn, coast }, coast ? [coast.buffer] : []);
 }
 
 /** While a burn fires, a run's results come with the coast if it shut down now: the page never shows the whole burn's in its place. */
@@ -603,6 +624,8 @@ self.onmessage = (ev: MessageEvent<ToReplay>) => {
     void pump();
   } else if (m.type === 'cut') {
     void answerCut(m.id, m.t, m.until);
+  } else if (m.type === 'way') {
+    void answerWay(m.id, m.burn);
   } else if (m.type === 'exact') {
     exact = m.on;
   } else if (m.type === 'rough') {

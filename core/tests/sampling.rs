@@ -9,7 +9,7 @@ use sendit_core::mission::replay::{MissionWorld, ReplayOptions};
 use sendit_core::mission::sampling::{Sampling, ERROR, MOST_TURN};
 use std::path::PathBuf;
 
-const TURN: f64 = 0.03;
+const TURN: f64 = 0.06;
 const CAP: usize = 15_000;
 const BY_TURN: Sampling = Sampling::ByTurn { turn: TURN, cap: CAP };
 
@@ -156,7 +156,7 @@ fn a_preview_in_slices_draws_the_same_path() {
 fn parses_as_the_page_writes_it() {
     assert_eq!(Sampling::parse("7"), Sampling::PerStep(7));
     assert_eq!(Sampling::parse("0"), Sampling::PerStep(1));
-    assert_eq!(Sampling::parse("turn 0.03 15000"), BY_TURN);
+    assert_eq!(Sampling::parse("turn 0.06 15000"), BY_TURN);
     for bad in ["", "x", "turn", "turn 0 15000", "turn 0.03", "turn 9 15000", "turn 0.03 -1"] {
         assert_eq!(Sampling::parse(bad), Sampling::PerStep(12), "{bad}");
     }

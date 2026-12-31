@@ -15,7 +15,7 @@
  * `Stepper` is what such a row does whatever its value is; `Tuner` is the row for a number, `TimeField` (time-field.ts)
  * the one for a point in time.
  */
-import { el } from './dom';
+import { button, el } from './dom';
 import { DragSteps, levelOf, WheelSteps } from './step';
 
 export type Mods = { shiftKey: boolean; altKey: boolean };
@@ -115,6 +115,12 @@ export interface TunerOptions extends StepperOptions {
   zero?(): void;
 }
 
+/** A step of a thousand or more, which is a power of ten: 10k, 1M. */
+const short = (digits: string): string => {
+  const [n, sign] = ([[1e9, 'G'], [1e6, 'M'], [1e3, 'k']] as const).find(([k]) => Number(digits) >= k)!;
+  return `${Number(digits) / n}${sign}`;
+};
+
 export abstract class Stepper {
   readonly root: HTMLElement;
   readonly input: HTMLInputElement;
@@ -122,6 +128,7 @@ export abstract class Stepper {
   protected readonly inc: HTMLButtonElement;
   private readonly name: string;
   private readonly amount = el('span', { className: 'ui-step-amount' });
+  private stepSaid = '';
   private readonly labelText: HTMLElement;
   /** The value as last set. */
   protected shown = '';
@@ -155,10 +162,11 @@ export abstract class Stepper {
   /** Take what was typed; false when it is not a value. */
   protected abstract take(text: string): boolean;
 
-  /** Say how much a step is. */
+  /** Say how much a step is. In the row there is room for “100M km” and “0.001 m/s” (window.css `.ui-step-amount`): thousands are said short, 10k km. */
   protected sayStep(text: string): void {
-    if (this.amount.textContent === text) return;
-    this.amount.textContent = text;
+    if (this.stepSaid === text) return;
+    this.stepSaid = text;
+    this.amount.textContent = text.replace(/^\d{4,}/, short);
     this.dec.setAttribute('aria-label', `${this.name}: −${text}`);
     this.inc.setAttribute('aria-label', `${this.name}: +${text}`);
   }
@@ -232,7 +240,7 @@ export abstract class Stepper {
   }
 
   private repeatButton(sign: 1 | -1): HTMLButtonElement {
-    const b = el('button', { className: `ui-btn icon ui-step-btn ${sign < 0 ? 'dec' : 'inc'}`, type: 'button', textContent: sign < 0 ? '−' : '+' });
+    const b = button(sign < 0 ? '−' : '+', null, `icon ui-step-btn ${sign < 0 ? 'dec' : 'inc'}`);
     let timer: ReturnType<typeof setTimeout> | null = null;
     let fired = false;
     let open = false;
@@ -356,14 +364,12 @@ export abstract class Stepper {
 export class Tuner extends Stepper {
   constructor(private readonly o: TunerOptions) {
     super(o);
-    this.root.classList.add('tuner');
-    const quiet = (text: string, title: string, f: () => void) => {
-      const b = el('button', { className: 'ui-btn icon', type: 'button', textContent: text, title });
-      b.setAttribute('aria-label', `${o.name ?? o.label}: ${title.toLowerCase()}`);
-      b.onclick = f;
-      return b;
-    };
-    if (o.zero && o.negate) this.input.before(el('span', { className: 'ui-step-quiet' }, quiet('0', 'Set to zero', () => o.zero!()), quiet('±', 'Flip sign', () => o.negate!())));
+    const quiet = (text: string, title: string, f: () => void) => button(text, f, 'icon', { title, ariaLabel: `${o.name ?? o.label}: ${title.toLowerCase()}` });
+    // In the box, before the number, which keeps clear of them.
+    const box = el('span', { className: 'ui-time-box' });
+    this.input.replaceWith(box);
+    if (o.zero && o.negate) box.append(el('span', { className: 'ui-step-quiet' }, quiet('0', 'Set to zero', () => o.zero!()), quiet('±', 'Flip sign', () => o.negate!())));
+    box.append(this.input);
     const sync = () => this.sayStep(o.choice.text);
     o.choice.onChange(sync);
     sync();

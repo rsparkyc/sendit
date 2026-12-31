@@ -5,32 +5,22 @@
 .planner .fw-body { overflow: hidden; }
 .pl-root { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-text); container-type: inline-size; }
 .pl-root * { min-width: 0; }
-.pl-tabs { flex: none; display: flex; padding: 0 var(--sp-1); border-bottom: 1px solid var(--edge); }
-.pl-tab { min-height: 30px; padding: 0 var(--sp-2); font: var(--fs-text) system-ui, sans-serif; white-space: nowrap; color: var(--text-2); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
-.pl-tab:hover { color: var(--text); }
-.pl-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
-.pl-tab:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .pl-body { flex: 1; min-height: 0; display: flex; }
 .pl-pane { flex: 1; display: flex; flex-direction: column; }
+.pl-chain-tab { flex: 1; display: flex; }
+:is(.pl-pane, .pl-chain-tab)[hidden] { display: none; }
 .pl-scroll { flex: 1 1 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
 .pl-scroll > * { flex: none; }
 .pl-foot { flex: none; max-height: 65%; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: 6px; background: var(--surface-1); border-top: 1px solid var(--edge); }
 .pl-foot > .ui-btn { align-self: flex-start; }
 
-.pl-root .hint, .pl-status { font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
 .pl-status:empty, .pl-chain-status:empty { display: none; }
 .pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-2); }
-.pl-days .ui-step-label { flex-basis: 72px; }
-.pl-days > .ui-duration > .ui-step-label { flex-basis: 80px; }
-.pl-days { display: grid; grid-template-columns: minmax(0, 340px); gap: 2px; }
+.pl-days { --label-w: 90px; max-width: 350px; row-gap: 2px; }
 .pl-field { display: grid; gap: 2px; font-size: var(--fs-small); color: var(--text-2); }
 .pl-root .ui-fold > :not(summary) { margin-bottom: var(--sp-2); }
 
-/* Notes: gray unless something is wrong. */
-.pl-ok, .pl-note, .pl-fail, .pl-warn { font-size: var(--fs-text); line-height: 1.4; padding: 5px var(--sp-2); border-radius: var(--radius); background: var(--surface-1); border-left: 2px solid var(--edge-strong); }
-.pl-fail { background: rgba(255, 90, 90, 0.12); border-left-color: var(--bad); color: #ffc0c0; }
-.pl-warn { background: rgba(255, 207, 107, 0.1); border-left-color: var(--warn); color: var(--warn); }
 .pl-root .bad { color: var(--bad); }
 .pl-root .warnc { color: var(--warn); }
 .pl-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow-x: auto; }
@@ -39,7 +29,7 @@
 .pl-result h4 { margin: var(--sp-1) 0; font-size: var(--fs-text); font-weight: 600; }
 /* Worked out for an earlier version of the plan (planner-widgets.ts Stale). */
 .stale > :not(.pl-stale) { opacity: 0.55; }
-.pl-stale { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-text); color: var(--warn); }
+.pl-stale { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .pl-table { border-collapse: collapse; font: var(--fs-small) var(--mono); width: 100%; }
 .pl-table th, .pl-table td { text-align: left; padding: 3px 6px 3px 0; border-bottom: 1px solid var(--edge); vertical-align: top; }
 .pl-table th { color: var(--text-2); font-weight: 500; }
@@ -64,9 +54,6 @@
 .pl-chosen { display: flex; justify-content: space-between; gap: var(--sp-2); color: var(--text-2); }
 .pl-chosen b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .pl-stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--sp-3); margin-top: 2px; }
-.pl-stat > span { display: block; font-size: var(--fs-small); color: var(--text-2); }
-.pl-stat > b { font-size: var(--fs-strong); font-weight: 600; font-variant-numeric: tabular-nums; }
-.pl-stat > small { font-size: var(--fs-small); color: var(--text-2); }
 .pl-lowpass { grid-column: 1 / -1; }
 .pl-refine { display: grid; grid-template-columns: 5.5rem 1fr auto; align-items: end; gap: var(--sp-2); }
 .pl-oplist { display: grid; gap: var(--sp-1); }
@@ -117,6 +104,7 @@
 .pl-stop-date .ui-time-box > .ui-input { flex: 1 0 auto; width: calc(11ch + 2 * var(--sp-1)); }
 /* "1 day", where there is room for all of it: otherwise it wraps to a second line, which is not shown. */
 .pl-stop .ui-step-amount { flex: 0 1 42px; min-width: 0; height: 1.4em; line-height: 1.4; display: flex; flex-wrap: wrap; justify-content: center; overflow: hidden; }
+.pl-stop .ui-step-amount::after { content: none; }
 .pl-stop .ui-step-amount::before { content: ''; flex: 0 0 1px; height: 100%; }
 .pl-stop .pl-rm { order: 1; min-height: 24px; padding: 0; background: none; border-color: transparent; color: var(--text-2); }
 .pl-stop .ui-input { padding-inline: var(--sp-1); }
@@ -156,11 +144,11 @@
 .pl-stop[data-drop="above"]::after { top: -3px; }
 .pl-stop[data-drop="below"]::after { bottom: -3px; }
 .pl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; font-size: var(--fs-small); color: var(--text-2); }
+/* (The planets and their label go on a line of their own when there is little room beside the two buttons.) */
+.pl-chips > .pl-chips { flex: 1 1 260px; }
 .pl-chip { min-height: 22px; padding: 1px 7px; font-size: var(--fs-small); border-radius: 11px; }
 .pl-choice { flex: 1 1 auto; }
-.pl-budget-out { min-width: 5.5em; font-variant-numeric: tabular-nums; color: var(--text); }
-.pl-slider-row { display: flex; gap: var(--sp-2); align-items: center; }
-.pl-range { flex: 1; min-height: 20px; padding: 0; background: none; border: 0; accent-color: var(--text-2); touch-action: none; }
+.pl-budget-out { min-width: 5.5em; }
 /* (One line of one height, whatever it says: it changes while a dot is dragged.) */
 .pl-chain-sum { height: calc(var(--fs-strong) * 1.6); line-height: calc(var(--fs-strong) * 1.6); font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-chain-sum b { line-height: 1; font-size: var(--fs-strong); font-weight: 600; color: var(--text); }
@@ -184,7 +172,7 @@
 /* One leg per row at every width. Beside its plot, or under it in the narrowest windows, the passes at its ends. */
 .pl-legplots { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
 /* A plot is as big as fits in the part that scrolls (the tab's height less the map and the footer). */
-.pl-legplot-card { --plot-w: min(100%, clamp(276px, 65cqh - 62px, 480px)); display: grid; grid-template-columns: minmax(0, var(--plot-w)); gap: 6px; align-content: start; padding-top: 6px; border-top: 1px solid var(--edge); }
+.pl-legplot-card { --plot-w: min(100%, clamp(276px, min(65cqh - 62px, 54cqh + 8px), 480px)); display: grid; grid-template-columns: minmax(0, var(--plot-w)); gap: 6px; align-content: start; padding-top: 6px; border-top: 1px solid var(--edge); }
 .pl-passes { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 240px)); gap: var(--sp-2) var(--sp-3); align-items: start; }
 .pl-leg-head { min-height: var(--ctl-h); display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
 .pl-launch-at { min-height: 51px; line-height: 1.4; }
@@ -197,7 +185,7 @@
 /* A resonant leg's choices are long sentences: one per line. */
 .pl-legplot-card[data-kind="resonant"] .pl-leg-controls select { flex-basis: 100%; }
 .pl-crank-row { min-width: 12rem; flex: 1 1 100%; }
-.pl-crank-out { min-width: 6.5em; font-variant-numeric: tabular-nums; }
+.pl-crank-out { min-width: 6.5em; }
 .pl-flyby-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px var(--sp-2); align-content: start; }
 .pl-flyby-card > .pl-card-title > span { white-space: nowrap; }
 .pl-pass-name { display: none; font-weight: 600; }
@@ -227,8 +215,10 @@
 .pl-chain .pl-apply-rest { flex: 0 1 auto; min-height: 0; }
 .pl-apply-out:not(:empty) ~ .pl-chain-status { display: none; }
 .pl-chain-main { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-.pl-strip { flex: 0 0 clamp(120px, min(35cqh, 100% - 252px), 340px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
-.pl-map { position: relative; flex: 1 1 0; background: #0b0f18; }
+.pl-strip { flex: 0 0 clamp(120px, min(35cqh + 27px, 100% - 252px), 367px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
+/* Three views in one place, as wide in each, and over them their tabs. (27 px in the strip's height is for those; longer words go on two lines.) */
+.pl-views { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; background: #0b0f18; }
+.pl-map { position: relative; flex: 1 1 0; min-height: 0; }
 .pl-map-pic { position: absolute; inset: 0; }
 .pl-map-pic > svg { display: block; }
 .pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; font-size: var(--fs-small); color: var(--text); }
@@ -236,14 +226,18 @@
 .pl-map-btns { position: absolute; right: 5px; bottom: 5px; display: flex; gap: 4px; }
 .pl-map-btns > .ui-btn { white-space: nowrap; }
 .pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
-.pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(120px, min(66cqh, 100% - 170px), 480px); }
+.pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(147px, min(66cqh + 27px, 100% - 170px), 507px); }
 /* Enlarged, it has all there is above the footer. */
 .pl-strip.where.big, .beside .pl-strip.where.big { flex: 1 0 100%; border-bottom: 0; }
 .pl-strip.where.big > .pl-chain-result { display: none; }
 .pl-strip.where.big ~ .pl-scroll { visibility: hidden; }
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
-.beside :is(.pl-where, .pl-routes) { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
-.beside .pl-strip.big > .pl-where { flex: 1 1 0; width: auto; border-right: 0; }
+.beside .pl-views { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
+.beside .pl-strip.big > .pl-views { flex: 1 1 0; width: auto; border-right: 0; }
+/* The tabs and the map's own controls are on one line there, for a taller map: it is as tall as before there were tabs. */
+.pl-strip.big > .pl-views { position: relative; }
+.pl-strip.big .pl-view-tabs { position: absolute; z-index: 2; inset: 0 auto auto 0; width: 20em; border-right: 1px solid var(--edge); }
+.pl-strip.big .pl-where-head { position: sticky; top: 0; z-index: 1; box-sizing: border-box; min-height: 27px; padding: 0 6px 0 calc(20em + var(--sp-2)); font-size: var(--fs-text); background: var(--panel-solid); border-bottom: 1px solid var(--edge); }
 .pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
 :is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 :is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }
@@ -263,8 +257,8 @@
 .pl-routes-head > label { white-space: pre; }
 .pl-routes-head input { width: 4.5em; }
 .pl-routes-head > .pl-routes-c3 { margin-left: -4px; }
-.pl-routes-caveat, .pl-routes-said { flex: none; padding: 2px 6px; font-size: var(--fs-small); line-height: 1.35; color: var(--text-2); }
-.pl-routes-said { color: var(--text); }
+.pl-routes-caveat, .pl-routes-said { flex: none; padding: 2px 6px; }
+.pl-routes-said { font-size: var(--fs-small); line-height: 1.4; }
 .pl-routes-list { display: flex; flex-direction: column; gap: 3px; padding: 2px 6px 6px; }
 .pl-route-row { display: flex; flex-wrap: wrap; align-content: center; justify-content: space-between; gap: 0 var(--sp-3); padding: 3px 8px; text-align: left; font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: normal; }
 .pl-route-row > .pl-route-dv { margin-left: auto; font-size: var(--fs-text); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -297,7 +291,7 @@
 .pl-root svg.pl-flyby-svg .lbl { font-size: 8.5px; }
 /* Beside the plot from the default width on, so that a pass is in view while a dot is dragged; the plot makes room for it. */
 @container (min-width: 440px) {
-  .pl-legplot-card { --plot-w: clamp(276px, 65cqh - 62px, max(276px, 100% - 212px)); grid-template-columns: var(--plot-w) minmax(0, 1fr); column-gap: var(--sp-3); grid-template-rows: repeat(6, auto) 1fr; }
+  .pl-legplot-card { --plot-w: clamp(276px, min(65cqh - 62px, 54cqh + 8px), max(276px, 100% - 212px)); grid-template-columns: var(--plot-w) minmax(0, 1fr); column-gap: var(--sp-3); grid-template-rows: repeat(6, auto) 1fr; }
   .pl-legplot-card > * { grid-column: 1; }
   .pl-legplot-card > .pl-passes { grid-area: 1 / 2 / -1; align-self: start; position: sticky; top: 0; grid-template-columns: minmax(0, 220px); }
   .pl-flyby-card:only-child { grid-template-columns: minmax(0, 1fr); }
@@ -312,7 +306,7 @@
   .two .pl-pass-name { display: block; }
 }
 @container (min-width: 800px) {
-  .pl-legplot-card { --plot-w: clamp(276px, 65cqh - 62px, 480px); }
+  .pl-legplot-card { --plot-w: clamp(276px, min(65cqh - 62px, 54cqh + 8px), 480px); }
   .pl-legplot-card > .pl-passes { grid-template-columns: minmax(0, 420px); }
   /* The picture beside its text: both passes of a leg are as tall as its plot. */
   .pl-flyby-card, .pl-flyby-card:only-child { grid-template-columns: 150px minmax(0, 1fr); }
@@ -335,8 +329,7 @@
 .pl-return small { display: block; contain: inline-size; }
 .pl-result-body td:first-child:not([colspan]) { white-space: nowrap; }
 /* Beside the map (chain-editor.ts arrange): a square at the top left, and the results scroll by themselves if they must. */
-.beside .pl-strip { flex-basis: clamp(120px, min(35cqh, 100% - 252px, 100cqw - 712px), 340px); }
-.beside .pl-map { contain: strict; flex: none; height: 100%; aspect-ratio: 1; border-right: 1px solid var(--edge); }
+.beside .pl-strip { flex-basis: clamp(120px, min(35cqh + 27px, 100% - 252px, 100cqw - 685px), 367px); }
 .beside .pl-chain-result { contain: strict; flex: 1 1 0; align-content: start; padding: 6px var(--sp-3); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 .beside .pl-result-body > .pl-table :is(th, td) { padding-right: 10px; }
 .beside .pl-result-body > .pl-table :is(th, td):not(.pl-legs td:last-child) { white-space: nowrap; }

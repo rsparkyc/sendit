@@ -6,7 +6,7 @@
  * sits on screen is the layout's business (layout.ts).
  */
 import { KeysDialog } from './keys-dialog';
-import { el, fillBodySelect, section, setSummary } from './dom';
+import { button, el, esc, fillBodySelect, note, noteHtml, section, setSummary, valueRowHtml } from './dom';
 import { fmtTime, otherTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL } from './timefmt';
 import { frameLabel, frameExplain, type FrameSpec } from './frames';
 import { hasSurfaceFrame } from './orientation';
@@ -68,13 +68,13 @@ export class Hud {
   private readonly chip = el('button', { className: 'chip', type: 'button', title: 'How the flight ends: open Results' });
   private readonly key = el('span', { className: 'tb-key' });
   private readonly warp = el('span', { className: 'warp' });
-  private readonly pauseBtn = el('button', { className: 'btn tb-btn', type: 'button' });
-  private readonly undoBtn = el('button', { className: 'btn tb-btn', type: 'button', textContent: '↶', title: 'Undo the last plan edit (Ctrl or ⌘ Z)', ariaLabel: 'Undo the last plan edit' });
-  private readonly redoBtn = el('button', { className: 'btn tb-btn', type: 'button', textContent: '↷', title: 'Redo (Shift Ctrl or ⌘ Z)', ariaLabel: 'Redo the edit' });
+  private readonly pauseBtn = button('', () => this.actions.togglePlay(), 'tb-btn');
+  private readonly undoBtn = button('↶', () => this.actions.edits.undo(), 'tb-btn', { title: 'Undo the last plan edit (Ctrl or ⌘ Z)', ariaLabel: 'Undo the last plan edit' });
+  private readonly redoBtn = button('↷', () => this.actions.edits.redo(), 'tb-btn', { title: 'Redo (Shift Ctrl or ⌘ Z)', ariaLabel: 'Redo the edit' });
   private readonly focusSel = el('select', { title: 'Focus' });
   private readonly kindSel = el('select', { title: 'Frame type', className: 'frame-kind' });
   private readonly centerSel = el('select', { title: 'Frame center' });
-  private readonly frameNote = el('p', { className: 'hint frame-note' });
+  private readonly frameNote = note('hint', '', 'frame-note');
   private readonly secondarySel = el('select', { title: 'Body held fixed on the frame x axis' });
   private readonly readouts = el('div', { className: 'readouts' });
   private readonly perf = el('div', { className: 'perf' });
@@ -88,16 +88,10 @@ export class Hud {
     private readonly bodies: readonly HudBody[],
     private readonly actions: HudActions,
   ) {
-    const slower = el('button', { className: 'btn tb-btn', type: 'button', textContent: '«', title: 'Slower time warp (Shift+J or ,)', ariaLabel: 'Slower time warp' });
-    const faster = el('button', { className: 'btn tb-btn', type: 'button', textContent: '»', title: 'Faster time warp (Shift+K or .)', ariaLabel: 'Faster time warp' });
-    slower.onclick = () => this.stepWarp(-1);
-    faster.onclick = () => this.stepWarp(1);
-    this.pauseBtn.onclick = () => actions.togglePlay();
-    const help = el('button', { className: 'btn tb-btn tb-help', type: 'button', textContent: '?', title: 'Help: how to fly, shortcuts, gestures (?)', ariaLabel: 'Help and shortcuts' });
-    help.onclick = () => this.showKeys(help);
+    const slower = button('«', () => this.stepWarp(-1), 'tb-btn', { title: 'Slower time warp (Shift+J or ,)', ariaLabel: 'Slower time warp' });
+    const faster = button('»', () => this.stepWarp(1), 'tb-btn', { title: 'Faster time warp (Shift+K or .)', ariaLabel: 'Faster time warp' });
+    const help = button('?', () => this.showKeys(help), 'tb-btn tb-help', { title: 'Help: how to fly, shortcuts, gestures (?)', ariaLabel: 'Help and shortcuts' });
     const { edits } = actions;
-    this.undoBtn.onclick = () => edits.undo();
-    this.redoBtn.onclick = () => edits.redo();
     const syncHistory = () => {
       this.undoBtn.disabled = !edits.history.canUndo;
       this.redoBtn.disabled = !edits.history.canRedo;
@@ -122,9 +116,7 @@ export class Hud {
     });
     const presets = el('div', { className: 'presets' });
     for (const p of actions.presets) {
-      const b = el('button', { className: 'btn small', type: 'button', textContent: p.label });
-      b.onclick = () => actions.jumpTo(p.t);
-      presets.append(b);
+      presets.append(button(p.label, () => actions.jumpTo(p.t), 'small'));
     }
     this.timePanel = section('Time cursor', 'time', this.cursor.root, presets);
 
@@ -258,9 +250,9 @@ export class Hud {
           `<div class="ro"><div class="ro-title">${esc(r.title)}</div>` +
           (Number.isFinite(r.distance)
             ? distanceKv(r) +
-              `<div class="kv"><span>Speed rel. ${esc(r.relativeTo)}</span><b>${formatSpeed(r.speed)}</b></div>`
+              valueRowHtml(`Speed rel. ${esc(r.relativeTo)}`, formatSpeed(r.speed))
             : '') +
-          (r.extra ? `<div class="kv extra">${esc(r.extra)}</div>` : '') +
+          (r.extra ? noteHtml('hint', esc(r.extra)) : '') +
           `</div>`,
       )
       .join('');
@@ -280,9 +272,5 @@ export class Hud {
 
 function distanceKv(r: Readout): string {
   const [label, value] = distanceRow(r.distance, r.relativeId ?? null, r.relativeTo);
-  return `<div class="kv"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
-}
-
-function esc(s: string): string {
-  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  return valueRowHtml(esc(label), esc(value));
 }

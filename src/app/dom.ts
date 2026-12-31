@@ -159,9 +159,9 @@ export function setSummary(panel: HTMLElement, text: string): void {
   setText(summaryOf(panel), text);
 }
 
-/** The one button (window.css `ui-btn`); `cls`: `primary`, `small`, `icon`. */
-export function button(text: string, onClick: () => void, cls = ''): HTMLButtonElement {
-  const b = el('button', { className: `ui-btn ${cls}`, textContent: text, type: 'button' });
+/** The one button (window.css `ui-btn`); `cls`: `primary`, `small`, `icon`; `props`: its title, aria-label and so on. */
+export function button(text: string, onClick: ((e: MouseEvent) => void) | null, cls = '', props: Partial<Omit<HTMLButtonElement, 'dataset'>> = {}): HTMLButtonElement {
+  const b = el('button', { className: `ui-btn ${cls}`.trim(), textContent: text, type: 'button', ...props });
   b.onclick = onClick;
   return b;
 }
@@ -175,6 +175,21 @@ export function checkbox(props: Partial<Omit<HTMLInputElement, 'dataset'>> = {})
 export function checkRow(box: HTMLInputElement, text: string, title = ''): HTMLLabelElement {
   return el('label', { className: 'ui-check-row', title }, box, el('span', { textContent: text }));
 }
+
+/** The one slider (window.css `ui-range`), for how something looks or an amount found by eye; `small`, in `className`: for a title bar. */
+export function slider(props: Partial<Omit<HTMLInputElement, 'dataset'>> = {}): HTMLInputElement {
+  const { className = '', min, max, step, value, ...rest } = props;
+  const s = el('input', { type: 'range', className: `ui-range ${className}`.trim(), ...rest });
+  // (In this order: a value is held to the limits and the step there are when it is set.)
+  for (const [k, v] of Object.entries({ min, max, step, value })) if (v !== undefined) s[k as 'min'] = v;
+  return s;
+}
+
+/** A slider with what it stands at beside it, in words. */
+export const sliderRow = (s: HTMLInputElement, value: HTMLElement): HTMLElement => {
+  value.classList.add('ui-range-value');
+  return el('div', { className: 'ui-range-row' }, s, value);
+};
 
 /** A part folded away behind its title; `foldNote` says in a few words what is in it. */
 export function fold(title: string, ...children: HTMLElement[]): HTMLDetailsElement {
@@ -196,4 +211,108 @@ export function fact(label: string): { root: HTMLElement; set(value: string, tit
       root.title = title;
     },
   };
+}
+
+/** `text` with each number kept on one line with its unit (also in HTML). */
+export const unbroken = (text: string): string => text.replace(/(\d) (?=(?:km²\/s²|km\/s|m\/s|kg\/s|km|m|kg|t|kN|AU|s|min|h|d)(?![\w²/]))/g, '$1\u00a0');
+
+export interface ValueRow {
+  root: HTMLElement;
+  label: HTMLElement;
+  value: HTMLElement;
+  /** Another value; `title`: said of it in full, where it can be cut off. */
+  set(value: string, title?: string): void;
+}
+/**
+ * The one row of a list of names and values (window.css `ui-kv`): the name on the left, the value on the right. `cls`, on
+ * the row: `warn`, `bad`, or `na` for a value there is none of. A line never ends between a number and its unit.
+ */
+export function valueRow(name: string, value: string | (string | Node)[] = '', cls = ''): ValueRow {
+  const label = el('span', { textContent: name }), b = el('b', {}, ...(typeof value === 'string' ? [value] : value).map((x) => (typeof x === 'string' ? unbroken(x) : x)));
+  return {
+    root: el('div', { className: `ui-kv ${cls}`.trim() }, label, b), label, value: b,
+    set(v, title = '') {
+      setText(b, unbroken(v));
+      b.title = title;
+    },
+  };
+}
+const titled = (title: string) => (title ? ` title="${esc(title)}"` : '');
+/** The same as HTML, for a panel that writes itself anew: `name` and `value` are HTML already. */
+export const valueRowHtml = (name: string, value: string, cls = '', title = ''): string =>
+  `<div class="${`ui-kv ${cls}`.trim()}"${titled(title)}><span>${name}</span><b>${unbroken(value)}</b></div>`;
+
+/** How much a note matters: `hint` explains, `note` says how something went or stands, `warn` is to be looked at, `error` is wrong or refused. */
+export type NoteLevel = 'hint' | 'note' | 'warn' | 'error';
+const NOTE: Record<NoteLevel, string> = { hint: 'hint', note: 'ui-note', warn: 'ui-note warn', error: 'ui-note error' };
+const noteClass = (level: NoteLevel, cls: string) => `${NOTE[level]} ${cls}`.trim();
+/** The one note (window.css `hint`, `ui-note`): a line of gray text for a hint, a box with a bar in its level's color for the others. Empty, a box is not there. */
+export function note(level: NoteLevel, text: string | (string | Node)[] = '', cls = '', props: Partial<Omit<HTMLDivElement, 'dataset'>> = {}): HTMLDivElement {
+  return el('div', { className: noteClass(level, cls), ...props }, ...(typeof text === 'string' ? [text] : text));
+}
+/** The same as HTML: `html` is HTML already, `attrs` more attributes. */
+export const noteHtml = (level: NoteLevel, html: string, cls = '', attrs = ''): string => `<div class="${noteClass(level, cls)}"${attrs && ` ${attrs}`}>${html}</div>`;
+/** Make a note one of another level. */
+export function setLevel(e: HTMLElement, level: NoteLevel): void {
+  for (const c of ['hint', 'ui-note', 'warn', 'error']) e.classList.toggle(c, NOTE[level].split(' ').includes(c));
+}
+
+/** The one tag (window.css `ui-tag`): a few letters that say which or what, never pressed. With a `color` of the flight it is filled with it, without one it is gray. */
+export function tag(text: string, color = '', title = ''): HTMLElement {
+  const t = el('span', { className: 'ui-tag', textContent: text, title });
+  if (color) t.style.setProperty('--tag', color);
+  return t;
+}
+
+export interface TabStrip<K extends string> {
+  /** The tabs alone: put it over the panels, or wherever it fits. */
+  root: HTMLElement;
+  /** Show this tab's panel and hide the others; with `focus`, go to its tab. */
+  show(key: K, focus?: boolean): void;
+}
+let strips = 0;
+/**
+ * The one tab strip (window.css `ui-tabs`): a tab for each panel, of which one shows, `first` or the first there is to begin with
+ * (`shown` is not told of that one). A click, the arrow keys, Home and End show another. `shown` is told after each change, `show`
+ * included; `name` says what the tabs are of; `cls` places the strip. Tabs may share a panel, which `shown` then fills.
+ *
+ * Two levels: `main` for the tabs of a whole window (words with a line under the one shown), and without it for views inside one
+ * of those (the one shown is filled). They differ in looks alone.
+ */
+export function tabStrip<K extends string>(name: string, tabs: Record<K, { text: string; title?: string; panel: HTMLElement }>, shown: (key: K) => void = () => {}, cls = '', { main = false, first }: { main?: boolean; first?: K } = {}): TabStrip<K> {
+  const id = `ui-tabs-${++strips}`;
+  const keys = Object.keys(tabs) as K[];
+  const buttons = keys.map((key, i) => {
+    const { text, title = '', panel } = tabs[key];
+    const b = el('button', { type: 'button', id: `${id}-${key}`, role: 'tab', textContent: text, title });
+    panel.id ||= `${id}-${key}-panel`;
+    panel.role = 'tabpanel';
+    b.setAttribute('aria-controls', panel.id);
+    b.onclick = () => show(key);
+    b.onkeydown = (e) => {
+      const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: keys.length - 1 }[e.key];
+      if (to === undefined || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      show(keys[(to + keys.length) % keys.length], true);
+    };
+    return b;
+  });
+  const mark = (key: K) => {
+    const { panel } = tabs[key];
+    keys.forEach((k, i) => {
+      tabs[k].panel.hidden = tabs[k].panel !== panel;
+      if (tabs[k].panel !== panel) tabs[k].panel.setAttribute('aria-labelledby', buttons[i].id);
+      buttons[i].ariaSelected = String(k === key);
+      buttons[i].tabIndex = k === key ? 0 : -1;
+    });
+    panel.setAttribute('aria-labelledby', buttons[keys.indexOf(key)].id);
+  };
+  const show = (key: K, focus = false) => {
+    mark(key);
+    shown(key);
+    if (focus) buttons[keys.indexOf(key)].focus();
+  };
+  mark(first ?? keys[0]);
+  return { root: el('div', { className: `ui-tabs${main ? ' main' : ''} ${cls}`.trim(), role: 'tablist', ariaLabel: name }, ...buttons), show };
 }

@@ -31,7 +31,7 @@ const EXTEND = 'If none fits, extend the shared one, and show what is new in src
 export const INSTEAD: Record<Kind, string> = {
   button: 'button(text, onClick, cls) in src/app/dom.ts; a few choices side by side: a .ui-seg, as StepChoice in src/app/tuner.ts',
   checkbox: 'checkbox({ … }) and checkRow(box, text) in src/app/dom.ts',
-  slider: 'NumberField in src/app/number-field.ts where a number will do. There is no shared slider() yet: rather than one more slider of its own, put one in src/app/dom.ts and window.css',
+  slider: 'slider() in src/app/dom.ts, with sliderRow() where its value stands beside it; NumberField in src/app/number-field.ts where the exact number matters',
   number: 'new NumberField({ … }) in src/app/number-field.ts (compact: true for its box alone)',
   date: 'new TimeField({ … }) in src/app/time-field.ts for a point in time, new DurationField({ … }) in src/app/duration-field.ts for a length of time',
   text: "for words, el('input', { type: 'text', className: 'ui-input' }) (or type 'search'); for a number NumberField (src/app/number-field.ts), for a time TimeField or DurationField",

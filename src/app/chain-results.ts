@@ -4,7 +4,7 @@
  * the same frame as the map (chain-editor.ts drawings), and nothing in them moves while a dot is dragged: the columns
  * have room for the usual numbers, and only what changed is written.
  */
-import { el, esc } from './dom';
+import { el, esc, note, setLevel } from './dom';
 import { writer } from './chain-views';
 import { keptFold } from './folds';
 import { flybyDv, fmtDv, fmtFlybyChange, fmtFlybyDv } from './numfmt';
@@ -83,8 +83,8 @@ export function flybysTable(r: Pick<ChainResult, 'legs' | 'flybys'>, names: read
 }
 
 export class ChainResults {
-  private readonly error = el('div', { className: 'pl-fail', hidden: true });
-  private readonly sum = el('div', { className: 'pl-ok pl-ends', textContent: 'Loading planet positions…' });
+  private readonly error = note('error', '', '', { hidden: true });
+  private readonly sum = note('note', 'Loading planet positions…', 'pl-ends');
   private readonly legs = el('table', { className: 'pl-table pl-legs' });
   private readonly burns = el('table', { className: 'pl-table pl-burns' });
   private readonly flybys = el('table', { className: 'pl-table pl-flybys' });
@@ -93,7 +93,7 @@ export class ChainResults {
 
   constructor(private readonly view: SystemView = systemView()) {
     const body = el('div', { className: 'pl-result-body' }, this.sum, this.legs, this.burns, this.flybys,
-      keptFold('chain-notes', 'What these numbers mean', false, ...notes(view).map((textContent) => el('div', { className: 'hint', textContent }))));
+      keptFold('chain-notes', 'What these numbers mean', false, ...notes(view).map((textContent) => note('hint', textContent))));
     this.root = el('div', { className: 'pl-result pl-chain-result', role: 'region', ariaLabel: 'The chain in numbers' }, this.error, body);
   }
 
@@ -101,8 +101,7 @@ export class ChainResults {
   update(r: ChainResult | null, names: readonly string[], cap: number, into: string | null = null): void {
     this.root.classList.toggle('waiting', !r);
     if (!r) return;
-    this.sum.classList.toggle('pl-ok', r.ok);
-    this.sum.classList.toggle('pl-fail', !r.ok);
+    setLevel(this.sum, r.ok ? 'note' : 'error');
     [
       `${r.ok ? '' : 'No transfer for these dates. '}Departure C3 ${Number.isFinite(r.c3) ? `${(r.c3 / 1e6).toFixed(2)} km²/s²` : '—'}, arrival v∞ ${kms(r.arrivalVInf)}`,
       LEGS + r.legs.map((l, i) => `<tr data-leg="${i + 1}"><td>Leg ${i + 1}</td><td>${esc(names[i])} → ${esc(names[i + 1])}</td><td>${this.view.date(l.t0)} → ${this.view.date(l.t1)}</td><td>${this.view.short(l.t1 - l.t0)}</td><td>${legKind(l)}</td></tr>${returnNumbers(l)}`).join(''),

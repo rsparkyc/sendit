@@ -8,9 +8,9 @@ import { withAim } from './aims';
 import { arrivalOrbit, type CaptureOrbit } from './capture-orbit';
 import { chainLegSteps, declinationDeg, legSpecs } from './chain-apply';
 import { lowestPass } from './lowest-pass';
-import { findSite, geocentricLatitudeDeg, planAscent, simulationStartOffset, vehicleStages, type MissionPlan } from './mission-layer';
+import { findSite, geocentricLatitudeDeg, planAscent, simulationStartOffset, type MissionPlan } from './mission-layer';
 import { launchOf, missionById, siteRemoved, withLaunch, withLaunchRule } from './missions';
-import { addSeparation, dvMagnitude, firstStage, G0, nodesOf, stageAt, stageCutoffMass } from './nodes';
+import { addSeparation, dvMagnitude, firstStage, G0, nodesOf, stageAt, stageDv } from './nodes';
 import { BODIES, BODY_DATA } from './physics';
 import { memberOf, systemOf, type ChainResult, type LegSpec } from './planning-layer';
 import type { FromPlanner, ToPlanner } from './protocol';
@@ -122,9 +122,9 @@ const name = (id: string) => BODIES.find((b) => b.id === id)?.name ?? id;
 export const FIRST_COAST = 50;
 
 /** What the stage that fires burn i has for it, m/s. */
-function dvLeft(plan: MissionPlan, i: number): number {
+function dvFor(plan: MissionPlan, i: number): number {
   const x = nodesOf(plan)[i];
-  return vehicleStages(plan)[x.stage].engines[0].isp * G0 * Math.log(x.m0 / stageCutoffMass(plan, i));
+  return stageDv(plan, x, x.m0, 0);
 }
 
 /** This part of a departure is not worth starting on a stage. */
@@ -255,7 +255,7 @@ export async function flyChain(chain: ChainToFly, start: MissionPlan, host: Chai
   const shared = (p: MissionPlan, dv: number) => {
     const rest = finishing(plan0, node0.stage, dv, flybys);
     const last = rest !== null && rest.stage === (p.lowerStages?.length ?? 0);
-    const short: Shortage = { part: 'departure', needs: dv, has: dvLeft(p, dep.index), stage: node0.stage, ...(rest ? { next: { stage: rest.stage, has: rest.has, after: last ? flybys : 0, length: rest.length } } : {}) };
+    const short: Shortage = { part: 'departure', needs: dv, has: dvFor(p, dep.index), stage: node0.stage, ...(rest ? { next: { stage: rest.stage, has: rest.has, after: last ? flybys : 0, length: rest.length } } : {}) };
     return { short, may: rest?.ok ?? false };
   };
   /** The plan a departure shared by two stages was worked out from (null: one stage flies it). */

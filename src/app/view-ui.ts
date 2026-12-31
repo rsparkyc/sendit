@@ -5,7 +5,7 @@
  * geometry; each group a fold that says on its line what is set. Display
  * settings persist (view-settings.ts).
  */
-import { checkbox, checkRow, el, groupParent, section, setText, setValue } from './dom';
+import { button, checkbox, checkRow, el, groupParent, note, section, setText, setValue, slider, sliderRow } from './dom';
 import { DurationField } from './duration-field';
 import { keptFold } from './folds';
 import { foldNote } from './planner-widgets';
@@ -27,8 +27,8 @@ export class ViewOptions {
   private readonly drawn: DurationField;
   /** What the reference plane is for: with a target set, the node markers are against its plane, not this one. */
   private readonly planeName = el('span');
-  private readonly planeNote = el('div', { className: 'hint plane-note' });
-  private readonly nodeSummary = el('div', { className: 'hint node-summary' });
+  private readonly planeNote = note('hint', '', 'plane-note');
+  private readonly nodeSummary = note('hint', '', 'node-summary');
 
   constructor(
     private readonly store: Store<AppState>,
@@ -111,20 +111,22 @@ export class ViewOptions {
       };
       return checkRow(c, text);
     };
-    const radius = el('input', { type: 'range', min: '1.05', max: '15', step: '0.05', className: 'disc-radius', title: 'Equator disc radius, body radii' });
+    const radius = slider({ min: '1.05', max: '15', step: '0.05', className: 'disc-radius', title: 'Equator disc radius, body radii' });
     radius.value = String(s.discRadius || 8);
-    const radiusText = el('span', { className: 'hint' });
     radius.oninput = () => {
       s.discRadius = Number(radius.value);
       commit();
     };
-    const opacity = el('input', { type: 'range', min: '0.05', max: '0.8', step: '0.05', className: 'disc-opacity', title: 'Disc opacity' });
+    const opacity = slider({ min: '0.05', max: '0.8', step: '0.05', className: 'disc-opacity', title: 'Disc opacity' });
     opacity.value = String(s.discOpacity);
+    const opacityText = el('span', { className: 'disc-value' });
+    const showOpacity = () => setText(opacityText, `${Math.round(s.discOpacity * 100)}%`);
+    showOpacity();
     opacity.oninput = () => {
       s.discOpacity = Number(opacity.value);
+      showOpacity();
       commit();
     };
-    this.radiusText = radiusText;
     this.radiusInput = radius;
     const dist = el('select', { className: 'dist-sel', title: 'How distances to bodies are shown everywhere (objectives, markers, events, readouts)' });
     dist.append(el('option', { value: 'alt', textContent: 'Altitude above the surface' }), el('option', { value: 'radius', textContent: 'Radius from the center' }));
@@ -160,7 +162,7 @@ export class ViewOptions {
         chk('show-axis', 'showAxis', 'Rotation axis (red north, blue south)'),
         chk('show-equator', 'showEquator', 'Equatorial plane'),
         chk('show-target-plane', 'showTargetPlane', 'Node plane disc (when it is an orbital plane)'),
-        row('Radius', radius), radiusText, row('Opacity', opacity)),
+        row('Radius', sliderRow(radius, this.radiusText)), this.radiusNote, row('Opacity', sliderRow(opacity, opacityText))),
     };
     const { units, path, points, geometry } = this.folds;
     this.root = section('Map display', 'traj-view', units, path, this.buildPathList(commit, checkRow(this.animate, 'Animate orbits', 'A soft glow travels along each orbit in the direction of motion, slower on longer orbits (display only)')), points, geometry);
@@ -188,7 +190,9 @@ export class ViewOptions {
   }
 
   private readonly folds: Record<'units' | 'path' | 'points' | 'geometry', HTMLDetailsElement>;
-  private readonly radiusText: HTMLElement;
+  /** The disc's radius, beside its slider, and in km under it. */
+  private readonly radiusText = el('span', { className: 'disc-value' });
+  private readonly radiusNote = note('hint');
   private readonly pathRows: { id: string; name: string; state: HTMLElement; select: HTMLSelectElement }[] = [];
   private pathFold!: HTMLDetailsElement;
   /** The list in parts: the Sun's own, then each planet's moons. */
@@ -200,7 +204,7 @@ export class ViewOptions {
     const modes = this.settings.pathModes;
     const parts = new Map<number, { list: HTMLElement; rows: number[] }>();
     BODIES.forEach((bd, i) => {
-      const state = el('span', { className: 'path-state hint' });
+      const state = el('span', { className: 'hint path-state' }); // (a word beside the name, not a note of its own)
       const select = el('select', { ariaLabel: `${bd.name}'s orbit line` }, ...PATH_MODES.map(([value, textContent]) => el('option', { value, textContent })));
       select.onchange = () => {
         const m = select.value as PathMode;
@@ -221,12 +225,11 @@ export class ViewOptions {
       this.pathGroups.push({ fold: f, rows });
       return f;
     });
-    const reset = el('button', { type: 'button', className: 'btn small path-reset', textContent: 'All to Auto', title: 'Clear every orbit-line override' });
-    reset.onclick = () => {
+    const reset = button('All to Auto', () => {
       for (const k of Object.keys(modes)) delete modes[k];
       commit();
       this.syncPaths();
-    };
+    }, 'small path-reset', { title: 'Clear every orbit-line override' });
     this.pathFold = keptFold('map-orbits', 'Orbit lines', false, animate, ...groups, reset);
     this.pathFold.classList.add('path-lines');
     this.syncPaths();
@@ -264,11 +267,12 @@ export class ViewOptions {
   /** Disc radius in body radii and its km readout (the caller knows the body). */
   showRadius(radii: number, km: number): void {
     setValue(this.radiusInput, String(radii));
-    setText(this.radiusText, `${radii.toFixed(2)} radii · ${Math.round(km).toLocaleString('en-US')} km from the center`);
+    setText(this.radiusText, `${radii.toFixed(2)} radii`);
+    setText(this.radiusNote, `${Math.round(km).toLocaleString('en-US')} km from the center`);
   }
 
   private spanSel!: HTMLSelectElement;
-  private readonly spanNote = el('div', { className: 'hint span-note' });
+  private readonly spanNote = note('hint', '', 'span-note');
 
   /**
    * Tell the span control whether the flight ends on a closed orbit (period in s, NaN if not).

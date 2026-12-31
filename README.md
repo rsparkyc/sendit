@@ -755,7 +755,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     resonant changes length.
   - The tab opens with Earth, Venus, Earth on the first dates after the mission's start on which that can be flown
     (`opening-chain.ts`: five launch windows that come back every 8 years less 2.4 days; looked at over 1950 to 2100, every one can be flown).
-  - "Where next?" on the pinned map (`pass-map.ts`, drawn by `pass-map-view.ts`, math in `src/planning/tisserand.ts`)
+  - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and "Where next?". "Suggest routes" and "Where next?" before
+    the planets under "Add a stop" open the last two. "Enlarge" is for "Where next?" only: another view has its usual size, and "Where next?" is as large as it was on the way back. Enlarged, the tabs share a line with its own controls.
+  - "Where next?", over the pinned map (`pass-map.ts`, drawn by `pass-map-view.ts`, math in `src/planning/tisserand.ts`)
     puts a map of orbits in its place: closest to the Sun across, farthest up (a Tisserand graph). Every planet from Mercury to Pluto has its
     lines there, in its color: all orbits on one line meet that planet at the same v∞, the number on it. The planets of the chain, and those the pass can
     reach, are clear, the others faint. The axes go by orbital speed (−1/√r), so that the inner planets get two thirds of the map and Pluto is still on it,
@@ -782,7 +784,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     - Tours are searched and flown in a planner worker of their own, so that another planner job does not end one that takes minutes.
     - A flown tour is kept beside the plan (`kept-tour.ts`), undone and saved with it, but is never in the plan or a link: its burns are one line in the burn list and one band on the timeline. The plan it makes is also saved as the flight as planned (`profile.ts`). What counts as coming by a body, and as the same pass at another time, goes by the body's own orbit (`pass-scale.ts`): moons come round in days. One not flown yet is kept in the browser for that flight.
     - Radiation is not modeled.
-  - "Suggest routes", beside "Where next?" on the pinned map, lists whole sequences in the map's place (`route-list.ts`), each on real
+  - "Suggest routes", the Routes tab beside "Where next?", lists whole sequences in the map's place (`route-list.ts`), each on real
     dates. It works in two steps:
     1. Which sequences to try (`src/planning/routes.ts`: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). This knows no dates:
        planets move on circles in one plane, a pass turns no more than the lowest safe altitude allows, and same-planet
@@ -1148,7 +1150,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - Maneuver gizmo (`gizmo.ts`): on the selected node, six 44 px handles in three color pairs (palette.ts `GIZMO`;
   filled = plus, ring = minus, each labeled: PRO/RET, NRM/ANT, OUT/IN, or ±X/±Y/±Z for an inertial node). Dragging a
   handle changes that delta-v component at a rate set by how far it is pulled (fine near rest, coarse further out);
-  dragging the dashed center grip moves the node along the trajectory (burn time). Each drag is one undo step. The
+  dragging the dashed center grip moves the burn in time, along the flight without it (`burn-way.ts`): the flight up to its
+  ignition, then the coast it leaves (purple, drawn for the drag), since a burn that is moved does not happen where it was.
+  The way stays the same during the drag, for any burn, and ends where the burns before and after it do not let it on. The
+  next burn's coast comes with every replay; a later one's is asked for when that burn is selected, and until it is there
+  the grip goes back but not on. A coast is sent some 130 low orbits far, and grows from the burn's new time as the grip
+  gets on. Whether the way is seen does not matter: behind a body the grip goes on, dimmed (`path-drag.ts`). Where the two halves of
+  an orbit are drawn together, at the limb or edge-on, it goes on the way it was going, so a pointer that turns back there takes
+  it around. The text under the grip says when the burn ignites and where the ship is then. Each drag is one undo step. The
   handles are DOM elements over the canvas: a touch that starts on one edits, any other touch moves the camera.
   Each handle pair lies along its burn axis as the camera sees it (the node's frame at the node: prograde, normal,
   radial out from the spacecraft state relative to the reference body, built as the physics builds the thrust
@@ -1172,6 +1181,8 @@ The Burns window is for exact values (`editor-ui.ts` NodesPanel, `nodes.css`): a
 each for the time and the three components. Type a value; press − or + by the step size chosen for the Δv rows (0.001, 0.01, 0.1, 1 or 10 m/s; for one click Shift takes the next larger, Alt the next smaller), or for the time by the part picked in it ("Setting a time" above); drag a
 row's label sideways; or use Arrow Up / Down or the mouse wheel in the field that has the focus. The steps below 0.1 m/s tune the projection, where 0.01 m/s before a
 flyby can move the next pass by 100,000 km and more; the burn is still flown only as closely as its engine allows ("Release: burn execution errors"), as their tooltips say. The name, engine and the remaining numbers are under Details.
+Always in view are the burn's Δv, its length and *Δv left* (`dvLeft` in `nodes.ts`): what the stage that fires it still has after this burn, on the same engine and with all above it as payload
+(the kilograms are in its tooltip and under Details). The readout *Δv left at end* in My readouts is another number: the spacecraft's, after every burn in the plan.
 "Aim for a flyby…" there (`aim-tool.ts`) adjusts the selected burn, one that has not fired yet, so the flight passes a body at the height and on the side asked for. It
 opens under the burn, needs no planner window, and runs the same corrector as the planner's Refine (`corrector.ts`). A result stays with the burn it is for, also when
 another is selected while it is worked out. For a burn that has fired the window offers "Correct course…" instead: a new burn for what the fired one missed by.
@@ -1214,9 +1225,13 @@ above the wanted one about five seconds after they stop being wanted. Tiers wide
 browser reports at least 4 GB of memory, and even then take 8192 only when the body is more than
 1400 CSS px in radius on screen; devices reporting under 2 GB stay on the bundled tiers. Sources and
 licenses: `src/assets/planets/CREDITS.md` (also served as `/credits.html`, linked from the app). Most maps
-are public-domain mission mosaics; the Sun, Venus, Saturn, Uranus and Neptune, which have none, use
+are public-domain mission mosaics; the Sun, Venus, Saturn and Neptune, which have none, use
 Solar System Scope maps under CC BY 4.0 (credited there). The Sun's single 1024 tier goes on its unlit
-material once the page is idle. Only the five small Uranian moons stay flat-colored.
+material once the page is idle. Every body has a map
+(`planet-texture-files.test.ts` checks). Two sets are made here from mission images first: Uranus from
+Hubble's OPAL maps (`scripts/make-uranus-map.py`) and its five moons from Voyager 2 images
+(`scripts/make-uranian-moon-maps.py`, needs SPICE). Voyager 2 saw only their southern hemispheres; the
+rest of each is one flat tone, and that is the side in sunlight from 2007 to 2050.
 
 **Sky** (`src/app/sky.ts`). Real stars (8,849, to magnitude 6.5, from NASA's SKY2000 catalog) and the Milky
 Way's glow (from a NASA star map), about 190 kB together, stored in ICRF directions and turned by the

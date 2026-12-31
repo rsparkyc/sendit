@@ -157,7 +157,8 @@ test('on is light, and turning something on or off moves nothing', async ({ page
   expect(new Set([light, dark, primary]).size).toBe(3);
   const seg = item(page, 'Segmented choice').getByRole('button', { name: 'Medium' });
   const alone = page.getByRole('checkbox', { name: 'Burn 1 enabled' }), row = page.getByRole('checkbox', { name: 'Rotation axis' });
-  for (const c of [toggle, second, seg, alone, row]) {
+  const tab = item(page, 'Tab strip').getByRole('tab', { name: 'Routes' });
+  for (const c of [toggle, second, seg, tab, alone, row]) {
     const [at, was] = [await box(c), await look(c)];
     await c.click();
     await page.mouse.move(0, 0);
@@ -190,6 +191,19 @@ test('buttons, choices, texts, folds, questions and windows work, and the player
   const seg = item(page, 'Segmented choice');
   await seg.getByRole('button', { name: 'High' }).click();
   await expect(seg.locator('.cx-holds b')).toHaveText('High');
+  const tabs = item(page, 'Tab strip'), tab = (name: string) => tabs.getByRole('tab', { name, exact: true });
+  await expect(tabs.getByRole('tabpanel', { name: 'Chain' })).toBeVisible();
+  await tab('Routes').click();
+  await expect(tabs.locator('.cx-holds b')).toHaveText('Routes');
+  await tab('Routes').press('ArrowRight');
+  await expect(tab('Where next?')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(tab('Chain')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('End');
+  // One panel shows, named by its tab, and one tab is a stop of the Tab key.
+  await expect(tabs.getByRole('tabpanel')).toHaveCount(1);
+  await expect(tabs.getByRole('tabpanel', { name: 'Where next?' })).toHaveText('Where the next pass can go.');
+  await expect(tabs.locator('[role="tab"][tabindex="0"]')).toHaveText('Where next?');
   const select = page.getByRole('combobox', { name: 'Body', exact: true });
   await select.selectOption({ label: 'Mars' });
   await expect(holds(page, select)).toHaveText('Mars');
@@ -203,8 +217,9 @@ test('buttons, choices, texts, folds, questions and windows work, and the player
   await name.fill('Venus');
   await expect(holds(page, name)).toHaveText('Venus');
   const slider = item(page, 'Slider');
-  await slider.getByRole('slider').press('ArrowRight');
-  await expect(slider.locator('.cx-holds b')).toHaveText('0.4');
+  await slider.getByRole('slider', { name: 'Opacity', exact: true }).press('ArrowRight');
+  await expect(slider.locator('.cx-holds b').first()).toHaveText('0.4');
+  await expect(slider.locator('.ui-range-value').first()).toHaveText('40%');
   const fold = item(page, 'Fold');
   await fold.getByText('Nodes and passes').click();
   await expect(fold.locator('.cx-holds b').first()).toHaveText('true');

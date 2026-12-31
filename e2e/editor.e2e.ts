@@ -133,7 +133,7 @@ test('launch from a site: inclination follows azimuth, range safety is enforced'
   const azField = page.locator('input[title^="Inertial launch azimuth"]');
   await enter(page, 'input[title^="Inertial launch azimuth"]', '200');
   await expect(page.locator('section.start .ui-number-said:visible')).toContainText('Azimuth kept within');
-  expect(await page.locator('section.start .error').allTextContents(), 'no refusal').not.toContainEqual(expect.stringContaining('outside'));
+  expect(await page.locator('section.start .ui-note.error').allTextContents(), 'no refusal').not.toContainEqual(expect.stringContaining('outside'));
   const kept = await page.evaluate(() => (window as any).sendit.store.get().plan.start.params[1] as number);
   expect(kept).toBeLessThan(200);
   expect(kept).toBeGreaterThan(90);
@@ -148,7 +148,7 @@ test('launch from a site: inclination follows azimuth, range safety is enforced'
     plan.start.params[1] = 200;
     w.store.set({ plan });
   });
-  await expect(page.locator('.launch-box .error', { hasText: 'outside' })).toBeVisible();
+  await expect(page.locator('.launch-box .ui-note.error', { hasText: 'outside' })).toBeVisible();
   const flown = await page.evaluate(() => {
     const s = (window as any).sendit.store.get();
     return { replayIsCurrent: s.replay?.plan === s.plan, status: s.replayStatus, az: s.plan.start.params[1] };
@@ -230,7 +230,7 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   const stages = await solveGeo(page);
   const L = await page.evaluate(() => (window as any).sendit.store.get().plan.lowerStages.length);
   expect(stages).toEqual([L - 1, L, L, L]);
-  await expect(page.locator('.node-row .nstage')).toHaveText(['S3', 'SC', 'SC', 'SC']);
+  await expect(page.locator('.node-row .ui-tag')).toHaveText(['S3', 'SC', 'SC', 'SC']);
   await openWindow(page, 'results');
   await openWindow(page, 'mission');
   // Not flown yet: nothing is complete. Flown, with the errors its trims were solved against, it is.

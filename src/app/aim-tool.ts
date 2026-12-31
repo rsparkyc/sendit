@@ -6,7 +6,7 @@
  * can be selected while one is being worked out: a line then says which, and leads back to it.
  */
 import type { Corrector } from './corrector';
-import { el, fillBodySelect } from './dom';
+import { el, fillBodySelect, note } from './dom';
 import { burnsIgnited } from './flight';
 import type { MissionPlan } from './mission-layer';
 import { burnLabel } from './node-names';
@@ -20,7 +20,7 @@ import { hydrateTimes, timeHtml } from './time-el';
 
 export class AimTool {
   /** Opens and closes the form. */
-  readonly button = el('button', { className: 'ui-btn small', type: 'button', textContent: 'Aim for a flyby…', title: 'Adjust this burn, which has not fired yet, so the flight passes a body at the height you choose' });
+  readonly button = button('Aim for a flyby…', null, 'small', { title: 'Adjust this burn, which has not fired yet, so the flight passes a body at the height you choose' });
   readonly root = el('div', { className: 'aim-tool' });
   private readonly body = el('select', { className: 'ui-input', title: 'Flyby body' });
   private readonly alt = new FlybyDistance(300, () => this.body.value);
@@ -48,7 +48,7 @@ export class AimTool {
     this.root.append(
       el('div', { className: 'aim-form' }, field2('Body', this.body), this.alt.root, field2('Pass', this.side.select), this.go, this.side.angleField),
       this.alt.low, this.elsewhere, this.progress.root, this.out,
-      fold('How this works', el('div', { className: 'hint', textContent: 'Changes this burn (direction, duration, start time) so the real N-body trajectory passes the body at the altitude you ask for. Earlier burns are not touched; later burns are ignored while aiming, so aim for an encounter before the next burn. It is for a burn that has not fired yet. No burn goes exactly as planned: once it has fired, Correct course plans a new burn for what it missed by.' })));
+      fold('How this works', note('hint', 'Changes this burn (direction, duration, start time) so the real N-body trajectory passes the body at the altitude you ask for. Earlier burns are not touched; later burns are ignored while aiming, so aim for an encounter before the next burn. It is for a burn that has not fired yet. No burn goes exactly as planned: once it has fired, Correct course plans a new burn for what it missed by.')));
     this.button.onclick = () => {
       this.open = !this.open;
       this.sync();

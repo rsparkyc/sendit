@@ -89,15 +89,14 @@ export class PassMap {
   private stale = false;
   private size = { w: 0, h: 0 };
 
-  /** `back`: the button to the top-down map. */
-  constructor(private readonly host: PassMapHost, back: HTMLElement) {
+  constructor(private readonly host: PassMapHost) {
     const { noun } = host.view;
     this.pic.ariaLabel = `Orbit after the pass: arrow keys move along the line, with Shift to the next return or ${noun}; Page Up and Page Down go to where two ${noun}s’ lines cross, and from there the arrow keys go anywhere; Enter adds the pass, or chooses the orbit`;
     this.room = roomFor(host.view);
     // (Its room from the start: the picture would change its size once it has been drawn.)
     this.say(['']);
     this.root = el('div', { className: 'pl-where', hidden: true },
-      el('div', { className: 'pl-where-head' }, el('label', {}, 'Leaving ', this.stopSel), this.big.btn, back),
+      el('div', { className: 'pl-where-head' }, el('label', {}, 'Leaving ', this.stopSel), this.big.btn),
       this.pic, this.text, el('div', { className: 'pl-where-leg' }, this.legSel, this.planBtn), this.note);
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };

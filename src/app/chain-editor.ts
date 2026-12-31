@@ -35,7 +35,7 @@ import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Pre
 import { freeLine, snapToFree } from './free-flyby';
 import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
 import type { PlotPicture } from './porkchop-view';
-import { el, esc } from './dom';
+import { button, el, esc, slider, sliderRow, tabStrip, type TabStrip } from './dom';
 import { ChainMap, PassView } from './chain-views';
 import { leftForCapture, remedyButton, type Remedy } from './chain-remedy';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
@@ -156,10 +156,8 @@ function unsnapped(t: number[], { at, by }: { at: number; by: number }): number[
   const set = t.findIndex((x, i) => i > at && isMidnight(x));
   return t.map((x, i) => (i >= at && (set < 0 || i < set) ? x - by : x));
 }
-function btn(text: string, onClick: () => void, cls = '', title = ''): HTMLButtonElement {
-  const b = el('button', { className: `ui-btn ${cls}`, textContent: text, type: 'button', title: title || text, ariaLabel: title || text });
-  b.onclick = onClick;
-  return b;
+function btn(text: string, onClick: (e: MouseEvent) => void, cls = '', title = ''): HTMLButtonElement {
+  return button(text, onClick, cls, { title: title || text, ariaLabel: title || text });
 }
 
 interface Cover { ta: number; tb: number; release: () => void }
@@ -184,6 +182,9 @@ interface LegPlot {
   job: { key: string; run: GridJob } | null;
 }
 
+/** What the panel at the top left shows: the chain from above, suggested routes, or where the next pass can go. */
+type InPlace = 'map' | 'routes' | 'where';
+
 /** One leg's panel: its plot, or a resonant leg's lines (no plot), and the passes at its ends. */
 interface Panel {
   root: HTMLElement;
@@ -196,7 +197,11 @@ export class ChainEditor {
   private readonly results: ChainResults;
   /** What stays over the part that scrolls: the map, and beside it, in a wide window, the results. */
   private readonly strip = el('div', { className: 'pl-strip' });
-  private readonly map: ChainMap;
+  /** The tabs of the three views in one place. */
+  private readonly views: TabStrip<InPlace>;
+  private readonly map = new ChainMap();
+  /** "Where next?" is enlarged: it stays so while another view, which never is, is looked at. */
+  private enlarged = false;
   private readonly where: PassMap;
   private readonly routes: RouteList;
   /** The flybys' close-ups, by stop (0-based), and where leg 1 starts: the launch. */
@@ -204,7 +209,7 @@ export class ChainEditor {
   private readonly launch = el('div', { className: 'pl-launch-at' });
   private readonly list = el('div', { className: 'pl-stops' });
   private readonly status = el('div', { className: 'hint pl-chain-status', role: 'status' });
-  private readonly budget = el('input', { type: 'range', className: 'pl-range', title: 'Δv budget, km/s' });
+  private readonly budget = slider({ title: 'Δv budget, km/s' });
   private readonly budgetOut = el('span', { className: 'pl-budget-out' });
   /** How far either way of the departure Search dates looks, in `view.range`'s unit: years about the Sun. */
   private searchYears: number;
@@ -297,9 +302,6 @@ export class ChainEditor {
     const { speed, noun, range, about, system } = view;
     this.results = new ChainResults(view);
     this.look = system.root ? {} : { plane: planeOf(system.pole), color: bodyColor(view.central), bar: null };
-    this.map = new ChainMap(el('div', { className: 'pl-map-btns' },
-      btn('Suggest routes', () => this.showInPlace('routes'), 'small pl-routes-btn', 'Suggest routes: whole sequences of flybys that could get there with a small launch'),
-      btn('Where next?', () => this.showInPlace('where'), 'small pl-where-btn', `Where next? Every ${view.noun}’s lines of equal v∞, and which orbits the next pass can give, in place of the top-down map`)));
     this.where = new PassMap({
       view,
       ratios: RETURNS,
@@ -307,10 +309,11 @@ export class ChainEditor {
       go: (stop, id) => this.addNext(stop, id),
       plan: (leg, orbit) => this.planLeg(leg, orbit),
       enlarge: (on) => {
+        this.enlarged = on;
         this.strip.classList.toggle('big', on);
         this.draw();
       },
-    }, btn('Back', () => this.showInPlace('map'), 'small', 'Back to the top-down map'));
+    });
     this.routes = new RouteList({
       view,
       ratios: RETURNS,
@@ -323,7 +326,14 @@ export class ChainEditor {
         return `${this.view.date(from)} to ${this.view.date(to)}`;
       },
       use: (route, found) => this.useRoute(route, found),
-    }, btn('Back', () => this.showInPlace('map'), 'small', 'Back to the top-down map'));
+    });
+    const wheres = `Every ${view.noun}’s lines of equal v∞, and which orbits the next pass can give`;
+    const routes = 'Whole sequences of flybys that could get there with a small launch';
+    this.views = tabStrip('View', {
+      map: { text: 'Chain', title: 'The chain from above', panel: this.map.root },
+      routes: { text: 'Routes', title: routes, panel: this.routes.root },
+      where: { text: 'Where next?', title: wheres, panel: this.where.root },
+    }, (what) => this.inPlace(what), 'pl-view-tabs');
     this.win = new NumberField({
       label: 'Search range ±', name: `Search range, ${view.range.unit} either way`, unit: view.range.unit, digits: [1, 1], step: 0,
       limits: () => [view.range.least, view.range.most],
@@ -352,12 +362,18 @@ export class ChainEditor {
       this.syncCapture();
       this.draw();
     });
-    const chips = el('div', { className: 'pl-chips', role: 'group', ariaLabel: 'Add a stop' },
+    const opens = (what: InPlace, text: string, title: string) => btn(text, (e) => {
+      // (From the keyboard: on to the view. The mouse leaves the focus to the window.)
+      this.views.show(what, e.detail === 0);
+      this.strip.scrollIntoView({ block: 'nearest' });
+    }, `pl-${what}-btn`, `${text}${text.endsWith('?') ? '' : ':'} ${title}`);
+    const planets = el('div', { className: 'pl-chips', role: 'group', ariaLabel: 'Add a stop' },
       el('span', { className: 'pl-chips-label', textContent: 'Add a stop:' }),
       ...view.picks.map((b) => {
         const c = btn(b.name, () => this.addStop(b.id), 'pl-chip', `Add ${b.name} to the end of the chain`);
         return c;
       }));
+    const chips = el('div', { className: 'pl-chips' }, opens('routes', 'Suggest routes', routes), opens('where', 'Where next?', wheres), planets);
     this.budget.oninput = () => {
       this.syncBudget();
       this.draw();
@@ -392,7 +408,7 @@ export class ChainEditor {
     this.renderStops();
     this.renderKey();
     this.settings.append(
-      el('label', { className: 'pl-field' }, el('span', { textContent: 'Δv budget (whole chain)' }), el('div', { className: 'pl-slider-row' }, this.budget, this.budgetOut)),
+      el('label', { className: 'pl-field' }, el('span', { textContent: 'Δv budget (whole chain)' }), sliderRow(this.budget, this.budgetOut)),
       el('div', { className: 'pl-row' }, mode.box, zoom.box),
       el('div', { className: 'pl-days' }, this.win.root, el('div', { className: 'hint', textContent: 'Either way of the departure date (not before the mission starts, if the chain leaves after that). Flight times are tried from a third of each leg’s Hohmann time to two and a half times it.' })),
       el('div', { className: 'pl-row' },
@@ -410,9 +426,9 @@ export class ChainEditor {
       fold('How this works',
         el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then move the dot in each leg's plot. Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. The pink line marks free flybys: speed in and out of the flyby are the same, so it needs no burn. Close to the line the dot snaps onto it, to a part of a day, so you can slide along it and choose by altitude or departure cost; the arrow keys go by whole days. The line is about the flyby its leg leaves from (in leg 1, the one it goes to). Where it is faint the flyby would be too low. ${PLOT_HELP} A plot zoomed away from its dot comes back to it when the dot moves. The Zoom buttons under “Budget, colors and search” set all plots at once.` }),
         el('div', { className: 'hint', textContent: `“Search dates” looks at every departure in the search range, and at flight times from a third of each leg’s Hohmann time to ${view.range.unit === 'years' ? 'two years' : view.long(730 * view.tick)} or more beyond it, in steps of ${view.tick === DAY ? 'a few days' : 'part of an orbit'}, and then works out the best exactly. It finds the least burns with every flyby high enough. The crank angle of a resonant return is searched too. When nothing in the range can be flown, or nothing comes near the v∞ asked for on the map, it looks farther once, and says so. In a mission with a time limit the last arrival is within it. It never makes a chain that can be flown worse.` }),
-        el('div', { className: 'hint', textContent: `“Where next?” on the map shows every orbit about ${about} as a point: how close to ${about} it comes across, how far out it goes up. Each ${noun} has lines in its color: all orbits on one line meet that ${noun} at the same v∞, the number on it, in km/s. The ${noun}s this chain can use are clear, the others faint. Where the lines of two ${noun}s cross, one orbit meets both, at those two speeds. Click there, or anywhere else: under the map you choose which leg that orbit is to be, and “Plan this leg” puts it in the chain and looks for the dates that come closest to those speeds. What was asked and what was found are then shown together. The numbered points are the legs of this chain as flown.` }),
+        el('div', { className: 'hint', textContent: `“Where next?”, a tab over the map, shows every orbit about ${about} as a point: how close to ${about} it comes across, how far out it goes up. Each ${noun} has lines in its color: all orbits on one line meet that ${noun} at the same v∞, the number on it, in km/s. The ${noun}s this chain can use are clear, the others faint. Where the lines of two ${noun}s cross, one orbit meets both, at those two speeds. Click there, or anywhere else: under the map you choose which leg that orbit is to be, and “Plan this leg” puts it in the chain and looks for the dates that come closest to those speeds. What was asked and what was found are then shown together. The numbered points are the legs of this chain as flown.` }),
         el('div', { className: 'hint', textContent: `A pass keeps v∞ and turns it, so it can only move the orbit along one line, drawn thick as far as one pass at the lowest safe altitude gets; more passes of the same ${noun} go farther along it. Leaving the first stop, the line is what the launch can give, in any direction. White dots are orbits that come back to that ${noun} (3:4 is 3 of its years, 4 times around for you), where the next pass can take over: click one to add it. Diamonds are the other ${noun}s the line reaches, each where it meets that ${noun} slowest; a dark one takes more than one pass. Click one to go there next. All of this takes the ${noun}s’ orbits as circles in one plane and knows no dates, so real speeds differ${memberOf(system, 'mercury') ? ', most at Mercury, whose orbit is stretched and tilted' : ''}. The search and the plots use the real ${noun}s.${view.bodies.some((b) => !b.lines) ? ` A ${noun} that hardly turns a ship, or whose orbit is far out of the others’ plane, has no lines.` : ''}` }),
-        el('div', { className: 'hint', textContent: `“Suggest routes”, also on the map, looks for whole sequences and their dates: from the first stop to a ${noun} you choose, with a limit on the departure v∞ and on the number of flybys. It follows the same lines from ${noun} to ${noun}, turning no more at each pass than the lowest safe altitude allows, with ${noun}s on circles in one plane. It does know that a ${noun} passed twice must have come around in time, but not where the ${noun}s are on any date: a route is a candidate, not a trajectory. The best have a small launch and a slow arrival, take less time, and need fewer ${noun}s in the right place. So each is then searched for dates, as “Search dates” does, around the chain’s departure (or after the mission starts, if that is later), and the list goes by what those dates take: every number in it is of real dates. Click one to make it the chain on those dates. Another departure date, search range or capture searches them all again; if nothing good comes up, change those. Tours that need a burn between ${noun}s are not found.` }),
+        el('div', { className: 'hint', textContent: `“Suggest routes”, the Routes tab over the map, looks for whole sequences and their dates: from the first stop to a ${noun} you choose, with a limit on the departure v∞ and on the number of flybys. It follows the same lines from ${noun} to ${noun}, turning no more at each pass than the lowest safe altitude allows, with ${noun}s on circles in one plane. It does know that a ${noun} passed twice must have come around in time, but not where the ${noun}s are on any date: a route is a candidate, not a trajectory. The best have a small launch and a slow arrival, take less time, and need fewer ${noun}s in the right place. So each is then searched for dates, as “Search dates” does, around the chain’s departure (or after the mission starts, if that is later), and the list goes by what those dates take: every number in it is of real dates. Click one to make it the chain on those dates. Another departure date, search range or capture searches them all again; if nothing good comes up, change those. Tours that need a burn between ${noun}s are not found.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then for each later leg the smallest burn that gives its next pass, at the time after the flyby when it takes the least (or at the flyby, where the chain has a burn), and with a capture the burn into its orbit at the last closest approach. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
         el('div', { className: 'hint', textContent: `Plausibility check only: ${noun}-center to ${noun}-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burns window.` })),
     ], [this.useOut, this.status, this.sum,
@@ -423,7 +439,8 @@ export class ChainEditor {
     const body = this.root.firstElementChild!;
     const main = el('div', { className: 'pl-chain-main' });
     body.replaceWith(main);
-    this.strip.append(this.map.root, this.where.root, this.routes.root);
+    this.strip.append(el('div', { className: 'pl-views' }, this.views.root, this.map.root, this.routes.root, this.where.root));
+    this.views.show('map');
     main.append(this.strip, body);
     const after = this.results.root.nextElementSibling!;
     new ResizeObserver(([e]) => {
@@ -756,13 +773,10 @@ export class ChainEditor {
     return this.capture && captureAt(id, this.capture, soiOf(id));
   }
 
-  /** What takes the map's place: the top-down map, where the next pass can go, or suggested routes. */
-  private showInPlace(what: 'map' | 'where' | 'routes'): void {
-    const focus = this.strip.contains(document.activeElement) || document.activeElement?.classList.contains('pl-routes-btn');
+  /** What is in the map's place now: the top-down map, suggested routes, or where the next pass can go. */
+  private inPlace(what: InPlace): void {
     this.strip.classList.toggle('where', what !== 'map');
-    const all = { map: this.map.root, where: this.where.root, routes: this.routes.root };
-    for (const [k, root] of Object.entries(all)) root.hidden = k !== what;
-    if (focus) all[what].querySelector<HTMLElement>('.ui-btn')!.focus();
+    this.strip.classList.toggle('big', what === 'where' && this.enlarged);
     this.draw();
   }
 
@@ -1225,8 +1239,8 @@ export class ChainEditor {
         };
         controls.push(side);
       } else {
-        const crank = el('input', { type: 'range', className: 'pl-range pl-crank', min: '-180', max: '180', step: '1', value: String(Math.round(((leg.crank ?? 0) * 180) / Math.PI)), title: `Leg ${i} crank angle` });
-        const out = el('span', { className: 'pl-crank-out', textContent: `crank ${crank.value}°` });
+        const crank = slider({ className: 'pl-crank', min: '-180', max: '180', step: '1', value: String(Math.round(((leg.crank ?? 0) * 180) / Math.PI)), title: `Leg ${i} crank angle` });
+        const out = el('span', { className: 'ui-range-value pl-crank-out', textContent: `crank ${crank.value}°` });
         let turning = false;
         crank.oninput = () => {
           if (!turning) this.remember();
@@ -1238,7 +1252,7 @@ export class ChainEditor {
         crank.onchange = () => {
           turning = false;
         };
-        controls.push(el('div', { className: 'pl-slider-row pl-crank-row' }, crank, out));
+        controls.push(el('div', { className: 'ui-range-row pl-crank-row' }, crank, out));
       }
     } else {
       const revs = el('select', { className: 'ui-input', title: `Leg ${i} revolutions` });

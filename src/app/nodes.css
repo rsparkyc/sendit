@@ -6,8 +6,6 @@
  * width, not its content's (minmax(0, 1fr)): a long line would widen all of them (#117).
  */
 .nodes .sec-body { container-type: inline-size; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); color: var(--text); font-size: var(--fs-text); }
-.nodes .error { font-size: var(--fs-text); }
-.nodes .error:empty { display: none; }
 .burn-bar { display: flex; align-items: center; gap: var(--sp-1); }
 
 /* The list: one line per burn or separation, its cells in shared columns. */
@@ -31,7 +29,7 @@
 .nstate { grid-column: 7; font-size: var(--fs-small); }
 .ndel { grid-column: 8; }
 .nidx, .nmet, .nstate { color: var(--text-2); }
-.ndv.stale, .node-readout .kv.stale b, .ground-box .kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
+.ndv.stale, .node-readout .ui-kv.stale b, .ground-box .ui-kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
 .nerr { grid-column: 2 / -1; padding-bottom: 3px; font-size: var(--fs-small); color: var(--bad); white-space: pre-wrap; }
 .nact-btn.ui-btn.icon { min-width: 20px; min-height: 20px; font-size: var(--fs-small); }
 .nact-btn { opacity: 0.6; }
@@ -53,7 +51,7 @@
 .sep-offer.empty { color: var(--sep); border-color: var(--sep); }
 
 /* The selected burn or separation. */
-.node-detail, .sep-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding-top: var(--sp-1); border-top: 1px solid var(--edge); }
+.node-detail, .sep-detail { --label-w: 74px; row-gap: 2px; padding-top: var(--sp-1); border-top: 1px solid var(--edge); }
 .burn-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 24px; }
 .burn-head > .ui-input { flex: 1; min-height: 22px; padding-block: 1px; }
 .burn-head-title { flex: 1; padding-left: 4px; color: var(--text-2); }
@@ -68,22 +66,20 @@
 .aim-form { --ctl-h: 24px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--sp-1) var(--sp-2); }
 .aim-form :is(.ui-input, .ui-btn) { padding-block: 1px; }
 .aim-tool .pl-progress { padding: 0; background: none; border: 0; }
-.aim-tool .hint { font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
 .aim-tool .bad { color: var(--bad); }
 .aim-tool .ui-fold { border-top: 0; }
 .aim-tool .ui-fold > summary { min-height: 22px; font-size: var(--fs-small); color: var(--text-2); }
 .aim-tool .ui-fold > :not(summary) { margin-bottom: var(--sp-1); }
 .aim-elsewhere { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--text-2); }
-.ground-note { font-size: var(--fs-small); color: var(--text-2); }
 .nodes .ui-fold { margin-top: 2px; }
 .nodes .ui-fold > .frow { margin-bottom: 2px; }
 .nodes .ui-fold .ui-input { min-height: 24px; padding-block: 1px; }
 .node-readout, .ground-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
-.nodes .kv > span { flex: none; }
-.nodes .kv b { min-width: 0; font: 500 var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nodes .ui-kv > span { flex: none; }
+.nodes .ui-kv > b { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Two calendar times don't fit beside their label: the second goes under the first. */
-.node-readout .kv.span-time b { white-space: normal; overflow: visible; }
-.node-readout .kv.span-time b > span { white-space: nowrap; }
+.node-readout .ui-kv.span-time b { white-space: normal; overflow: visible; }
+.node-readout .ui-kv.span-time b > span { white-space: nowrap; }
 
 @container (max-width: 350px) {
   .if-room { display: none; }
@@ -92,5 +88,4 @@
   .node-list { grid-template-columns: 18px auto auto minmax(0, 1fr) auto auto auto 16px; column-gap: 3px; }
   .nact-btn.ui-btn.icon { min-width: 16px; }
   .sep-row .nname { visibility: hidden; } /* (a letter of it at best; the row's tooltip says what is dropped) */
-  .ui-step-label { flex-basis: 72px; }
 }

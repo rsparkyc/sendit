@@ -3,7 +3,7 @@
  * what it holds. What the fields hold is in this file's closures; nothing is kept.
  */
 import { ask, showShareLink } from '../app/ask-dialog';
-import { button, checkbox, checkRow, el, fact, fillBodySelect, fold, foldNote, section, setSummary, setText } from '../app/dom';
+import { button, checkbox, checkRow, el, fact, fillBodySelect, fold, foldNote, note, section, setSummary, setText, slider, sliderRow, tabStrip, tag, valueRow } from '../app/dom';
 import { DurationField } from '../app/duration-field';
 import { keptFold, panelFold } from '../app/folds';
 import { aboveZero, NumberField, type NumberFieldOptions } from '../app/number-field';
@@ -166,12 +166,12 @@ function together(): HTMLElement[] {
   const az = number({ label: 'Azimuth', name: 'Azimuth, degrees', buttons: 'Azimuth', unit: '°', digits: [1, 2], step: 0, wraps: true }, 90);
   const alt = number({ label: 'Parking alt', name: 'Parking altitude, km', buttons: 'Parking altitude', unit: 'km', digits: [0, 3], step: 0, limits: () => [100, 2000] }, 185);
   const len = duration({ label: 'Length', name: 'Flight length, with the others', precision: 'minute', part: 'day', ...mostLength }, 12.5 * DAY);
-  const box = el('div', { className: 'launch-box' }, row('Site', site), t.f.root, az.f.root, alt.f.root, len.f.root);
+  const box = el('div', { className: 'launch-box ui-rows' }, row('Site', site), t.f.root, az.f.root, alt.f.root, len.f.root);
   const holds = el('div', { className: 'cx-holds cx-rows' }, t.holds, az.holds, alt.holds, len.holds);
   return [item({
-    name: 'Rows in a window', code: 'window.css .ui-step, style.css .frow',
+    name: 'Rows in a window', code: '.ui-rows around them, --label-w on it · window.css .ui-step, style.css .frow',
     use: 'One value to a row: label, box, −, the step, +. The buttons line up from row to row.',
-    notes: ['Click a part or a digit in the box: that is the step.', 'Arrow keys, the wheel and a sideways drag of the label step it. Shift: ten at a time.', 'Or type a value. Enter takes it, Escape takes it back.', 'In .launch-box and .orbit-box a number leaves room at its end for a time’s calendar. A length does not yet.'],
+    notes: ['Click a part or a digit in the box: that is the step.', 'Arrow keys, the wheel and a sideways drag of the label step it. Shift: ten at a time.', 'Or type a value. Enter takes it, Escape takes it back.', '.ui-rows: boxes, − and + are under each other, also where one row is a time with its calendar. --label-w is the width of the labels.'],
     lines: [{ body: section('Rows', 'start', box), holds }],
   })];
 }
@@ -318,12 +318,12 @@ function buttons(): HTMLElement[] {
   offOn.setAttribute('aria-pressed', 'true');
   offOn.disabled = true;
   return [item({
-    name: 'Button', code: 'button(text, onClick, \'primary\') · src/app/dom.ts, .ui-btn',
+    name: 'Button', code: 'button(text, onClick, \'primary\', { title, ariaLabel }) · src/app/dom.ts, .ui-btn',
     use: 'Buttons are dark, and light when they are on. The bold one with a brighter edge does what the window is for; a part of a window has at most one.',
     notes: ['aria-pressed: "true" is on, "false" is off. Light means on, never “press me”.', 'primary: the main action.', 'small: beside a field, in a table or a title bar.', 'icon: quiet, for a sign alone. Give it an aria-label and a title.'],
     lines: [
       { caption: 'Primary and normal', body: group(press('Insert burn', 'primary'), press('Refine')), holds: last.root },
-      { caption: 'Small', body: group(press('Small primary', 'primary small'), press('Small', 'small')) },
+      { caption: 'Small', body: group(press('Small primary', 'primary small'), press('Small', 'small'), press('Small, disabled', 'small', true)) },
       { caption: 'Icon', body: group(cross) },
       { caption: 'On, off, and beside them a primary and a normal one', body: group(toggle, second, press('Insert burn', 'primary'), press('Refine')), holds: toggled.root },
       { caption: 'Disabled', body: group(press('Insert burn', 'primary', true), press('Refine', '', true), offOn, press('✕', 'icon', true)) },
@@ -369,6 +369,24 @@ function choices(): HTMLElement[] {
     h.set(String(checked));
     return { c, h: h.root };
   };
+  const tab = held('shown');
+  const view = (textContent: string) => el('p', { textContent });
+  const views = {
+    chain: { text: 'Chain', title: 'The chain from above', panel: view('The whole chain from above.') },
+    routes: { text: 'Routes', title: 'Whole sequences of flybys', panel: view('Sequences that could get there.') },
+    where: { text: 'Where next?', title: 'Where the next pass can go', panel: view('Where the next pass can go.') },
+  };
+  const strip = tabStrip('View (example)', views, (key) => tab.set(views[key].text));
+  strip.show('chain');
+  const mainTab = held('shown');
+  const tabs = {
+    transfer: { text: 'Transfer', panel: view('One transfer, from here to there.') },
+    chain: { text: 'Flyby chain', panel: view('Several, by way of other bodies.') },
+    course: { text: 'Correct course', panel: view('Back to the pass aimed for.') },
+  };
+  const mainStrip = tabStrip('Window (example)', tabs, (key) => mainTab.set(tabs[key].text), '', { main: true });
+  mainStrip.show('transfer');
+
   const nodes = check(true), axis = check(false), alone = check(true, 'Burn 1 enabled'), offs = [check(true), check(false)];
   for (const o of offs) o.c.disabled = true;
   return [
@@ -376,6 +394,18 @@ function choices(): HTMLElement[] {
       name: 'Segmented choice', code: '.ui-seg, aria-pressed on the one that is on',
       use: 'Two to five short choices, all in view. The one picked is light.',
       lines: [{ body: group(el('div', { className: 'ui-seg', role: 'group', ariaLabel: 'Detail' }, ...btns)), holds: seg.root }],
+    }),
+    item({
+      name: 'Tab strip', code: 'tabStrip(name, { key: { text, title, panel }, … }, shown, cls) · src/app/dom.ts, .ui-tabs',
+      use: 'Two to four views that take the same place, one at a time. To set a value, a segmented choice.',
+      notes: ['It goes along the top of its views. Give them one size, so that going from tab to tab moves nothing.', 'Left, right, Home and End go from tab to tab; Tab goes on into the view.', 'show(key, focus) shows one from elsewhere, as a button that opens a view does.', 'cls only places it.'],
+      lines: [{ body: el('div', {}, strip.root, ...Object.values(views).map((v) => v.panel)), holds: tab.root }],
+    }),
+    item({
+      name: 'Main tabs', code: 'tabStrip(name, tabs, shown, cls, { main: true, first }) · src/app/dom.ts, .ui-tabs.main',
+      use: 'The parts of a whole window, at its top: words, with a line under the one shown. The views inside one of them are a tab strip.',
+      notes: ['The same control as the tab strip, with the same keys.', 'first: the tab shown to begin with. Tabs may share one panel.'],
+      lines: [{ body: el('div', {}, mainStrip.root, ...Object.values(tabs).map((v) => v.panel)), holds: mainTab.root }],
     }),
     item({
       name: 'Dropdown', code: '<select class="ui-input">, and no more · the list: src/app/select-list.ts, .ui-list',
@@ -417,10 +447,18 @@ function texts(): HTMLElement[] {
   const find = input('ui-input', 'Find a number', '');
   find.i.type = 'search';
   find.i.placeholder = 'Find a number';
-  const slider = el('input', { type: 'range', min: '0.05', max: '0.8', step: '0.05', value: '0.35', ariaLabel: 'Opacity' });
-  const at = held('');
-  slider.oninput = () => at.set(slider.value);
-  at.set(slider.value);
+  const range = (name: string, className = '', disabled = false) => {
+    const s = slider({ min: '0.05', max: '0.8', step: '0.05', value: '0.35', ariaLabel: name, className, disabled });
+    const h = held(''), said = el('span');
+    s.oninput = () => {
+      h.set(s.value);
+      setText(said, `${Math.round(Number(s.value) * 100)}%`);
+    };
+    s.dispatchEvent(new Event('input'));
+    return { s, said, h: h.root };
+  };
+  const shown = range('Opacity'), alone = range('Opacity, no value'), tiny = range('Opacity, small', 'small'), still = range('Opacity, disabled', '', true);
+  tiny.s.style.width = '36px';
   return [
     item({
       name: 'Text input', code: '<input class="ui-input">',
@@ -434,9 +472,15 @@ function texts(): HTMLElement[] {
       ],
     }),
     item({
-      name: 'Slider', code: '<input type="range"> in .frow · style.css',
-      use: 'How something looks, where the exact number does not matter. It has no ui- class yet.',
-      lines: [{ body: row('Opacity', slider), holds: at.root }],
+      name: 'Slider', code: 'slider({ … }), sliderRow(slider, value) · src/app/dom.ts, .ui-range',
+      use: 'How something looks, or an amount found by eye. For an exact number use a NumberField.',
+      notes: ['sliderRow: with what it stands at beside it.', 'small: for a window’s title bar.', 'Arrow keys step it; Home and End go to its ends.', 'The timeline has none: its playhead is dragged on its ruler (timeline.ts).'],
+      lines: [
+        { caption: 'With its value', body: row('Opacity', sliderRow(shown.s, shown.said)), holds: shown.h },
+        { caption: 'Alone', body: row('Opacity', alone.s), holds: alone.h },
+        { caption: 'Small', body: group(tiny.s), holds: tiny.h },
+        { caption: 'Disabled', body: row('Opacity', sliderRow(still.s, still.said)), holds: still.h },
+      ],
     }),
   ];
 }
@@ -464,13 +508,13 @@ function folds(): HTMLElement[] {
 }
 
 function facts(): HTMLElement[] {
-  const shown = ([['Δv', '3,120.5 m/s'], ['Burn', '4 min 12 s'], ['Propellant left', '−120 kg']] as const).map(([name, value]) => {
+  const shown = ([['Δv', '3,120.5 m/s'], ['Burn', '4 min 12 s'], ['Δv left', '0 m/s']] as const).map(([name, value]) => {
     const f = fact(name);
     f.set(value);
     return f.root;
   });
   shown[2].classList.add('warn');
-  const kv = (name: string, value: string, cls = '') => el('div', { className: `kv ${cls}` }, el('span', { textContent: name }), el('b', { textContent: value }));
+  const kv = (name: string, value: string, cls = '') => valueRow(name, value, cls).root;
   const chip = (text: string, tone: string) => el('button', { type: 'button', className: `chip tone-${tone}`, textContent: text });
   return [
     item({
@@ -479,25 +523,29 @@ function facts(): HTMLElement[] {
       lines: [{ body: el('div', { className: 'ui-facts' }, ...shown) }],
     }),
     item({
-      name: 'Value rows', code: '<div class="kv"><span>…</span><b>…</b></div> · style.css',
+      name: 'Value rows', code: 'valueRow(name, value, cls), valueRowHtml() · src/app/dom.ts, .ui-kv',
       use: 'A longer list, a name and a value to a line. Numbers about the flight come from readouts.ts.',
-      lines: [{ body: el('div', {}, kv('Periapsis', '185 km'), kv('Apoapsis', '35,786 km'), kv('Inclination', '28.5°'), kv('Ascent', 'cannot reach orbit', 'bad')) }],
+      notes: ['cls says how it stands: warn, bad, or na where there is no value.', 'valueRowHtml: the same as a string, for a panel that writes itself anew.'],
+      lines: [{ body: el('div', {}, kv('Periapsis', '185 km'), kv('Apoapsis', '35,786 km'), kv('Inclination', '28.5°'), kv('Actual Δv', '2,870 m/s', 'warn'), kv('Ascent', 'cannot reach orbit', 'bad'), kv('Next apoapsis', '—', 'na')) }],
     }),
     item({
-      name: 'Badges', code: 'stageChip() · src/app/palette.ts, .chip.tone-* · style.css',
-      use: 'The stage that flies a burn, in its color and always with its name; and how the flight ends, in the status bar.',
+      name: 'Badges', code: 'tag(text, color, title) · src/app/dom.ts, .ui-tag · stageChip() · src/app/palette.ts · .chip.tone-* · style.css',
+      use: 'A tag says which or what: the stage that flies a burn, in its color and always with its name, or a word in gray. Not to press. The status bar says how the flight ends in a chip, which is a button.',
       lines: [
         { caption: 'Stages', body: group(...[0, 1, 2, 3].map((i) => stageChip(i, false, `S${i + 1}`)), stageChip(4, true, 'SC')) },
+        { caption: 'Words', body: group(tag('At cursor'), tag('reaches orbit', 'var(--accent)')) },
         { caption: 'Status', body: group(chip('Success', 'ok'), chip('Impact', 'fail'), chip('Replaying…', 'busy'), chip('Preview', 'info')) },
       ],
     }),
     item({
-      name: 'Notes', code: '.hint, .notice, .error · style.css',
-      use: 'A line of explanation, something to know before going on, and what went wrong.',
+      name: 'Notes', code: 'note(level, text, cls), noteHtml(), setLevel() · src/app/dom.ts, .hint, .ui-note',
+      use: 'hint: a line of explanation. note: how something went or stands. warn: something to know before going on. error: what is wrong, or was refused.',
+      notes: ['The box is there only while it says something.'],
       lines: [
-        { body: el('div', { className: 'hint', textContent: 'Early is cheap but inaccurate; late is accurate but dear.' }) },
-        { body: el('div', { className: 'notice', textContent: 'This plan was made for an older version of the mission.' }) },
-        { body: el('div', { className: 'error', textContent: 'The burn begins before the one before it has ended.' }) },
+        { body: note('hint', 'Early is cheap but inaccurate; late is accurate but dear.') },
+        { body: note('note', 'Burn designed: the exact flight passes Mars at 300 km.') },
+        { body: note('warn', 'This plan was made for an older version of the mission.') },
+        { body: note('error', 'The burn begins before the one before it has ended.') },
       ],
     }),
   ];

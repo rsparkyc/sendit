@@ -112,7 +112,7 @@ async function collect(page: Page): Promise<string[]> {
       if (p?.closest('table')?.querySelector('th')?.parentElement?.textContent?.includes('B-plane miss')) continue;
       // The step of a number field ("1 km") is an amount, not a distance to a body.
       if (p?.closest('.ui-step-amount')) continue;
-      if (p && !['SCRIPT', 'STYLE'].includes(p.tagName)) rows.add(p.closest('.kv, tr, li, .event-row, .obj, label, .label, .row, .hint') ?? p);
+      if (p && !['SCRIPT', 'STYLE'].includes(p.tagName)) rows.add(p.closest('.ui-kv, tr, li, .event-row, .obj, label, .label, .row, .hint, .ui-note') ?? p);
     }
     const join = (e: Element) => {
       const parts: string[] = [];
@@ -168,7 +168,7 @@ async function audit(page: Page, name: string, tm: number | null): Promise<strin
     // Planner tabs (the overlay is built at start; open it so its live text is current).
     await page.evaluate(() => (window as any).sendit.planner.open?.());
     for (const tab of ['Transfer', 'Flyby chain']) {
-      const b = page.locator('.pl-tab', { hasText: tab });
+      const b = page.locator('.planner').getByRole('tab', { name: tab, exact: true });
       if (!(await b.isVisible())) continue;
       await b.click();
       all.push(...(await collect(page)));
@@ -291,9 +291,9 @@ test.describe('distance convention audit', () => {
     const ro = page.locator('.readouts');
     await unfold(await openWindow(page, 'map'), 'In this frame');
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ frame: { kind: 'inertial', center: w.bodies.indexOf('sun') }, focus: w.bodies.indexOf('mars') }); });
-    await expect(ro).toContainText(/Distance from Sun’s center\s*1\.\d{4} AU/);
+    await expect(ro).toContainText(/Distance from Sun’s center\s*1\.\d{4}\sAU/);
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ frame: { kind: 'barycentric' } }); });
-    await expect(ro).toContainText(/Distance from barycenter\s*1\.\d{4} AU/);
+    await expect(ro).toContainText(/Distance from barycenter\s*1\.\d{4}\sAU/);
   });
 
   test('plane change: readout, hover, status and apsis rows agree, and all switch together', async ({ page }) => {
@@ -311,7 +311,7 @@ test.describe('distance convention audit', () => {
       const rows = async (k: string) => (await page.locator(`.event-row.k-${k}`).filter({ hasText: 'Earth' }).locator('.eval').allTextContents()).map((s) => n(new RegExp(`([\\d,]+) km ${word}`).exec(s)![1]));
       const pe = await rows('periapsis');
       const ap = await rows('apoapsis');
-      const roText = await page.locator('.readouts').innerText();
+      const roText = (await page.locator('.readouts').innerText()).replace(/\u00a0/g, ' '); // (a number in a row is held to its unit)
       const label = word === 'alt' ? 'Altitude above Earth' : 'Radius from Earth’s center';
       const ro = n(new RegExp(`${label}\\s*([\\d,]+) km`).exec(roText)![1]);
       const extra = new RegExp(`Earth ([\\d,]+) km ${word}`).exec(roText);

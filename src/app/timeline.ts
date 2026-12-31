@@ -178,12 +178,7 @@ export class Timeline {
   private pinching = false;
 
   constructor(private readonly store: Store<AppState>, private readonly marks: TimelineMarks, editor: EndEditor) {
-    const b = (text: string, title: string, f: () => void, cls = '') => {
-      const x = el('button', { className: `btn small ${cls}`, textContent: text, title, type: 'button' });
-      x.setAttribute('aria-label', title);
-      x.onclick = f;
-      return x;
-    };
+    const b = (text: string, title: string, f: () => void, cls = '') => button(text, f, `small ${cls}`, { title, ariaLabel: title });
     const start = b('⏮', 'Look at the flight’s start (moves the time cursor only)', () => {
       const [a] = this.span();
       store.set({ t: a, paused: true, loadingTarget: a });
