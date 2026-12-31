@@ -280,7 +280,8 @@
 .pl-explore-foot > .ui-btn, .pl-explore-trail > * { flex: none; white-space: nowrap; }
 .pl-explore-trail { display: flex; align-items: center; gap: 3px; overflow: auto hidden; scrollbar-width: none; }
 :is(.pl-where-head > label, .pl-where-leg, .pl-explore-foot)[hidden] { display: none; }
-.pl-where-head > .ui-btn + .ui-btn { margin-left: 0; }
+/* ("Explore" is beside the choice, the others at the end of the row.) */
+.pl-where-head > .ui-btn:has(+ .pl-plot-zoom) { margin-left: 0; }
 /* Suggested routes (route-list.ts), in the same place. */
 .pl-routes-from { flex: none; white-space: pre; }
 .pl-routes-head > label { white-space: pre; }
