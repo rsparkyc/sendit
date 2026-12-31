@@ -51,12 +51,20 @@ async function setup(page: Page, touch: boolean): Promise<void> {
     return n && !n.occluded;
   }, null, { timeout: 30_000 });
   await expect(page.getByTestId('gizmo-time')).toBeHidden();
-  // Select it as a tap on its marker does (labelPick; the spacecraft shares the spot, so the real tap first fans out the cluster).
-  await expect.poll(() => page.evaluate(() => {
+  // Select it as taps on its marker do (labelPick). The spacecraft shares the spot, so the marker leads a cluster: the
+  // first tap fans it out and selects nothing, the next one, on the fanned-out marker as drawn, selects the node.
+  // Two taps, with a drawn frame between them, and no deadline: on a slow runner one frame and one tap took longer than
+  // the 5 s that a poll repeating the tap had (#410).
+  const taps = await page.evaluate(async () => {
     const w = (window as any).sendit;
-    w.pickLabel('node:0');
-    return w.store.get().selectedNode;
-  })).toBe(0);
+    const tap = () => { w.pickLabel('node:0'); return { selected: w.store.get().selectedNode, fanned: w.labelState().expanded === 'node:0' }; };
+    const first = tap();
+    if (first.selected !== null || !first.fanned) return [first];
+    const drawn = w.renders();
+    while (w.renders() === drawn) await new Promise((r) => requestAnimationFrame(r));
+    return [first, tap()];
+  });
+  expect(taps.at(-1)!.selected, `a tap selects the node, or fans out its cluster and the next one does: ${JSON.stringify(taps)}`).toBe(0);
   await expect(page.getByTestId('gizmo-time')).toBeVisible();
 }
 
