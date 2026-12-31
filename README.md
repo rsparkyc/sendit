@@ -1243,14 +1243,24 @@ rotating frame the sky turns, as it should. Strength presets (`subtle`, `medium`
 licenses: `src/assets/sky/CREDITS.md`.
 
 **Orbit animation** (`src/app/orbit-glow.ts`; "Animate orbits" in View, on unless the system asks for reduced
-motion, an explicit choice wins). A soft glow sweeps along each body's orbit line and the trajectory in the
-direction of motion, then pauses for 3 s. A sweep lasts the true orbital period, compressed: `1.5 s * (period /
-90 min)^0.15`, the same in every frame; within it the glow moves evenly in orbital time. A body's line that
-closes is swept from the body once around; one that doesn't, from its start to its end. The trajectory pulses
-once per revolution, all in step; arcs that complete no revolution (transfers, escapes) are swept once, with
-their own duration as the period. The constants are at the top of the file. Phases are per-vertex attributes
-built with the path; between full frames only a uniform changes and the scene is redrawn (about 60 fps for
-sweeps under 2.5 s, else 30; nothing while every line pauses). Browser specs run with it off (`e2e/test.ts`).
+motion, an explicit choice wins). A head with a crisp front runs along each orbit line in the direction of motion, and
+what it has passed fades slowly; then 3 s without it. Within an orbit it moves evenly in orbital time.
+- *A body's orbit* is swept from the body once around (a line that doesn't close: from its start to its end), the tail
+  a quarter of a lap. A sweep lasts the true orbital period, compressed: `1.5 s * (period / 90 min)^0.15`, the same in
+  every frame.
+- *The trajectory* has one head that runs the whole flight in order, `0.3 s * (period / 90 min)^0.15` per orbit, with a
+  tail over the 10 orbits behind it, so the lit bundle moves with the precession. An arc that completes no revolution (a
+  transfer, an escape), or a stretch of so few orbits that they would flash by, takes a body's sweep in all, with its own
+  duration as the period. On long flights another head follows every 30 s (100 low orbits), so a pass is never longer.
+- While it runs, the flight's lines are drawn at 4/9 of their opacity, all alike (burn arcs and the bodies' lines are
+  not): a lit orbit would be lost among its neighbors otherwise. Turned off, they are as they were.
+- The faint revolutions are drawn once per pixel, so an unlit one could keep a lit one off its pixels: their glow is drawn over
+  them on its own, only the pieces of the line that can be lit.
+
+The constants are at the top of the file. Every vertex carries the time the head gets there, its pace and how long it
+fades, built with the path from its own part of the flight and those before, so a drag keeps the numbers of what it does not change;
+between full frames only a uniform changes and the scene is redrawn (about 60 fps while a head takes under 2.5 s per orbit,
+else 30; nothing while every line pauses). `glowAt` and the shader are the same formula. Browser specs run with it off (`e2e/test.ts`).
 
 **Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
 from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm
