@@ -395,12 +395,15 @@ test('a tour of moons: the map says what an orbit on it is, a stop is looked at 
     await page.keyboard.press('Shift+ArrowRight');
     return false;
   }).toBe(true);
-  const waits = page.evaluate(() => new Promise<string>((done) => {
-    const where = document.querySelector('.pl-moons .pl-where')!;
-    new MutationObserver(() => { if (where.classList.contains('waiting')) done(where.querySelector('.pl-map-note')!.textContent!); }).observe(where, { attributes: true, subtree: true, childList: true });
-  }));
+  // (All that it says while it waits, from before the key on: that can be over in some tens of milliseconds.)
+  await page.evaluate(() => {
+    const where = document.querySelector('.pl-moons .pl-where')!, said: string[] = (window as any).waits = [];
+    const look = () => { if (where.classList.contains('waiting')) said.push(where.querySelector('.pl-map-note')!.textContent!); };
+    new MutationObserver(look).observe(where, { attributes: true, subtree: true, childList: true });
+    look();
+  });
   await page.keyboard.press('Enter');
-  expect(await waits).toContain('Looking for the passes that can come next');
+  await expect.poll(() => page.evaluate(() => (window as any).waits.join()), { message: 'the map waits, and says for what, once a pass is taken with Enter', timeout: 10_000 }).toContain('Looking for the passes that can come next');
   await expect(rows).toHaveCount(3);
   await idle(page);
   await expect(tour.locator('.pl-where')).not.toHaveClass(/waiting/);
