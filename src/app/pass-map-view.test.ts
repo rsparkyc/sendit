@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { passLayers } from './pass-map';
-import { badgesOver, graph, graphSvg, mapFrame, mapScale, meets, onMap, orbitSize, overlaySvg, passInfo, passScene, pointed, reachOf, speedsText, spotOf, type MapBody, type MapPoint, type PassMapData, type Spot } from './pass-map-view';
-import { arrivalLeast, type ChainResult, type Orbit } from './planning-layer';
+import { badgesOver, bodyLine, graph, graphSvg, mapFrame, mapScale, meets, onMap, orbitSize, overlaySvg, passInfo, passScene, pointed, reachOf, speedsText, spotOf, type MapBody, type MapPoint, type PassMapData, type Spot } from './pass-map-view';
+import { arrivalLeast, vInfAt, type ChainResult, type Orbit } from './planning-layer';
+import { tourLook } from './moon-view';
 import { systemView } from './system-view';
 
 const MU = 1.32712440018e20;
@@ -31,7 +32,7 @@ const WORDS = systemView();
 const layers = (d: PassMapData, chosen: Orbit | null = null) => passLayers(passScene(d), d, WORDS, chosen && { orbit: chosen });
 const draw = (d: PassMapData, f: ReturnType<typeof mapFrame>, at: Spot | null, chosen: Orbit | null = null) => overlaySvg(layers(d, chosen), { ...WORDS, mu: MU, bodies: [...d.bodies] }, f, at);
 
-describe('Where next? map', () => {
+describe('Tisserand Graph', () => {
   const d = chain(8e3, 1.4);
   const s = passScene(d);
   const f = mapFrame(290, 240);
@@ -172,6 +173,73 @@ describe('Where next? map', () => {
     expect(reachOf(p, venus(on), on, MU).passes).toBe(1);
     const off = g.crosses.find((c) => c.ids.includes('venus') && c.levels[c.ids.indexOf('venus')] === 3)!.orbit;
     expect(reachOf(p, venus(off), off, MU)).toEqual({ need: expect.closeTo(3e3, 0), passes: null });
+  });
+
+  /** The lines through an orbit near the left edge, that meets the outer planets faster than they go, at a few sizes of the map; each line's points, px. */
+  const through = () => {
+    const o = { rp: 0.24 * AU, ra: 30.6 * AU };
+    return [[290, 240], [1290, 700], [2400, 1300]].flatMap(([w, h]) => {
+      const q = mapFrame(w, h);
+      const { x, y } = mapScale(q);
+      const svg = overlaySvg({ alt: '', strong: new Set(), points: [], passes: [], chosen: o }, { ...WORDS, mu: MU, bodies: ALL }, q, null);
+      const lines = [...svg.matchAll(/class="pl-like" d="M([^"]+)"[^>]* data-body="(\w+)"/g)].map(([, d, id]) => ({ id, pts: d.split('L').map((p) => p.split(',').map(Number)) }));
+      expect(lines.map((l) => l.id)).toEqual(['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']);
+      const on = ([px, py]: number[]) => px >= q.l && px <= q.r && py >= q.t && py <= q.b;
+      return lines.map(({ id, pts }) => ({ at: `${id}, ${w} × ${h}`, pts, on, here: [x(o.rp), y(o.ra)] }));
+    });
+  };
+
+  it('the lines through the orbit pointed at rise to the right all the way: no orbit that goes around backward is on them', () => {
+    for (const { at, pts } of through()) {
+      // From the top right down to the left: never back up. (To a tenth of a px, as they are written.)
+      for (let i = 1; i < pts.length; i++) {
+        expect(pts[i][0], at).toBeLessThanOrEqual(pts[i - 1][0]);
+        expect(pts[i][1], at).toBeGreaterThanOrEqual(pts[i - 1][1]);
+      }
+    }
+  });
+
+  it('so do the lines that are always there, about the Sun and in a tour of moons', () => {
+    for (const center of ['sun', 'jupiter', 'saturn', 'uranus', 'neptune']) for (const [w, h] of [[290, 240], [1290, 700]]) {
+      const v = systemView(center), look = center === 'sun' ? v.look : tourLook(center);
+      for (const { id, lines } of graph(v.bodies, v.mu, mapFrame(w, h, look)).planets) for (const { level, pts } of lines) {
+        const at = `${center}: ${id}, ${level} km/s`;
+        expect(pts.length, at).toBeGreaterThan(10);
+        for (let i = 1; i < pts.length; i++) {
+          expect(pts[i].rp / pts[i - 1].rp, at).toBeLessThan(1 + 1e-9);
+          expect(pts[i].ra / pts[i - 1].ra, at).toBeLessThan(1 + 1e-9);
+        }
+      }
+    }
+  });
+
+  it('those lines go through that orbit, smooth at any size, with few points', () => {
+    for (const { at, pts, on, here } of through()) {
+      expect(pts.length, at).toBeLessThan(300);
+      expect(pts.flat().every(Number.isFinite), at).toBe(true);
+      const near = Math.min(...pts.slice(1).map((b, i) => {
+        const a = pts[i], [dx, dy] = [b[0] - a[0], b[1] - a[1]], t = Math.max(0, Math.min(1, ((here[0] - a[0]) * dx + (here[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(a[0] + t * dx - here[0], a[1] + t * dy - here[1]);
+      }));
+      expect(near, at).toBeLessThan(0.5);
+      // No corner that can be seen: between two pieces of some length the direction changes little.
+      for (let i = 2; i < pts.length; i++) {
+        const [a, b, c] = [pts[i - 2], pts[i - 1], pts[i]];
+        const [u, v] = [[b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]];
+        if (!on(b) || Math.hypot(...u) < 4 || Math.hypot(...v) < 4) continue;
+        expect(Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) * 180 / Math.PI, at).toBeLessThan(12);
+      }
+    }
+  });
+
+  it('a body\'s line has only orbits that go around as it does: each is met at that v∞, at any speed', () => {
+    for (const a of [0.387, 1, 5.203, 30.1]) for (const k of [0.1, 0.5, 0.99, 1.01, 1.43, 1.7]) {
+      const w = k * vc(a);
+      const line = bodyLine(a * AU, w, MU, mapFrame(1290, 700));
+      expect(line.length).toBeGreaterThan(10);
+      for (const o of line) if (o.rp < a * AU * (1 - 1e-9) && o.ra > a * AU * (1 + 1e-9)) expect(vInfAt(o, a * AU, MU)! / w, `${a} AU, ${k}`).toBeCloseTo(1, 4);
+    }
+    expect(bodyLine(AU, 1.74 * vc(1), MU, f)).toEqual([]);
   });
 
   it('every label is in the picture, and an orbit chosen has the line of each planet it meets', () => {

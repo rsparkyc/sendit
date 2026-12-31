@@ -1,5 +1,5 @@
 /**
- * The work behind "Suggest routes" (route-list.ts), in workers of its own (route-worker.ts), so that it never waits for or
+ * The work behind the Routes tab (route-list.ts), in workers of its own (route-worker.ts), so that it never waits for or
  * cancels the planner's jobs: the search for sequences of planets, and then a search for dates for each. The planet
  * positions come from the page's pool of chunks, built once for all of them; each worker gets a copy of those its job takes.
  */
@@ -36,7 +36,7 @@ export type RouteAnswer = { routes: Route[] } | { dates: Omit<FoundDates, 'at'> 
 export type ToRouteWorker = { chunks: { k: number; coeffs: Float64Array }[]; task: RouteTask };
 export type FromRouteWorker = RouteAnswer | { error: string };
 
-/** More of them than this gain little (README, "Suggest routes"). */
+/** More of them than this gain little (README, "The Routes tab"). */
 const MOST_WORKERS = 4;
 /** How many workers look for dates: cores are left for the page, the planner and the flight's replay. */
 export const routeWorkers = (cores: number | undefined): number => Math.max(1, Math.min(MOST_WORKERS, (cores || 2) - 3));

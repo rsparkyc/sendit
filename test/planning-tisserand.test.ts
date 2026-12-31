@@ -4,7 +4,7 @@ import { J2000_BODIES } from '../src/physics/solar-system';
 import { findBody, utcToTdb } from '../src/planning/bodies';
 import { evaluateChain } from '../src/planning/flyby';
 import { cross, keplerPropagate, norm, type Vec3 } from '../src/planning/kepler';
-import { arrivalLeast, circular, curve, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, orbitThrough, passesNeeded, pumpAt, resonancePumps, vInfAt } from '../src/planning/tisserand';
+import { arrivalLeast, circular, curve, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, orbitThrough, passesNeeded, progradePumps, pumpAt, resonancePumps, vInfAt } from '../src/planning/tisserand';
 import { realEphemeris } from './helpers/real-world';
 
 const DAY = 86400;
@@ -103,6 +103,21 @@ describe('Tisserand graph, against values worked out apart from it', () => {
       expect(pumpAt(o, VENUS, MU)).toBeCloseTo(o.pump, 5);
     }
     expect(vInfAt({ rp: 0.8 * AU, ra: AU }, VENUS, MU)).toBeNull();
+  });
+
+  it('pump angles of closed orbits that go around as the planet does: from an escape to a fall into the Sun', () => {
+    const at = circular(VENUS, MU), vP = at.v[1];
+    const across = (w: number, pump: number) => vP + w * Math.cos(pump);
+    for (const k of [0.2, 0.5, 0.9, 1.2, 1.5, 1.72]) {
+      const w = k * vP, [lo, hi] = progradePumps(vP, w)!;
+      expect(lo).toBeLessThan(hi);
+      expect(orbitAt(at, w, lo + 1e-4, 0, MU)).not.toBeNull();
+      if (lo > 0) expect(orbitAt(at, w, lo - 1e-4, 0, MU)).toBeNull();
+      expect(across(w, hi - 1e-4)).toBeGreaterThan(0);
+      if (k > 1) expect(across(w, hi + 1e-4)).toBeLessThan(0);
+      else expect(hi).toBe(Math.PI);
+    }
+    expect(progradePumps(vP, 1.74 * vP)).toBeNull();
   });
 
   it('an eccentric planet is slowest to meet where it moves most like the spacecraft', () => {

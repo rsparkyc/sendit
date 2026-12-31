@@ -131,12 +131,12 @@
   .pl-capture > select, .pl-capture-fields { flex: 1 0 100%; }
 }
 .pl-stop.dragging { z-index: 2; background: rgb(var(--win-rgb)); box-shadow: 0 0 0 1px var(--edge-strong); opacity: 0.85; }
-.pl-stop[data-drop]::after { content: ''; position: absolute; z-index: 3; background: var(--text); border-radius: 2px; inset: auto 0; height: 3px; }
-.pl-stop[data-drop="above"]::after { top: -3px; }
-.pl-stop[data-drop="below"]::after { bottom: -3px; }
+/* (It goes by the stop's row: the last card has the arrival under that.) */
+.pl-stop[data-drop] > .pl-stop-row { position: relative; }
+.pl-stop[data-drop] > .pl-stop-row::after { content: ''; position: absolute; z-index: 3; background: var(--text); border-radius: 2px; inset: auto 0; height: 3px; }
+.pl-stop[data-drop="above"] > .pl-stop-row::after { top: -3px; }
+.pl-stop[data-drop="below"] > .pl-stop-row::after { bottom: -3px; }
 .pl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; font-size: var(--fs-small); color: var(--text-2); }
-/* (The planets and their label go on a line of their own when there is little room beside the two buttons.) */
-.pl-chips > .pl-chips { flex: 1 1 260px; }
 .pl-chip { min-height: 22px; padding: 1px 7px; font-size: var(--fs-small); border-radius: 11px; }
 .pl-choice { flex: 1 1 auto; }
 .pl-budget-out { min-width: 5.5em; }
@@ -213,20 +213,22 @@
 .pl-map-pic { position: absolute; inset: 0; }
 .pl-map-pic > svg { display: block; }
 .pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; color: var(--text); }
-/* A map of orbits (pass-map.ts), where the next pass can go or a tour of moons: a picture, and under it room for its longest texts. Where next? is in the map's place, taller and just as wide, so that the results beside it stay as they are. */
+/* A map of orbits (pass-map.ts), where the next pass can go or a tour of moons: a picture, and under it room for its longest texts. The Tisserand Graph is in the map's place, taller and just as wide, so that the results beside it stay as they are. */
 .pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
 .pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(147px, min(66cqh + 27px, 100% - 170px), 507px); }
-/* Enlarged, it has all there is above the footer. */
-.pl-strip.where.big, .beside .pl-strip.where.big { flex: 1 0 100%; border-bottom: 0; }
-.pl-strip.where.big > .pl-chain-result { display: none; }
-.pl-strip.where.big ~ .pl-scroll { visibility: hidden; }
+/* Enlarged, it has all there is above the footer but for the first stop, which says that there is more: the map scrolls away with the rest, and the results are there too (chain-editor.ts arrange). */
+.pl-chain-main:has(> .pl-strip.big) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.pl-chain-main > .pl-strip.where.big { flex: none; min-height: calc(100% - 44px); }
+.pl-chain-main > .pl-strip.big ~ .pl-scroll { flex: none; overflow: visible; }
+.pl-strip.big > .pl-views > .pl-where { flex: 1 0 auto; overflow: visible; }
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
 .beside .pl-views { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
-.beside .pl-strip.big > .pl-views { flex: 1 1 0; width: auto; border-right: 0; }
+/* A name of two words stays on one line, small and enlarged. */
+.pl-view-tabs > button { white-space: nowrap; }
 /* The tabs and the map's own controls are on one line there, for a taller map: it is as tall as before there were tabs. */
 .pl-strip.big > .pl-views { position: relative; }
 .pl-strip.big .pl-view-tabs { position: absolute; z-index: 2; inset: 0 auto auto 0; width: 20em; border-right: 1px solid var(--edge); }
-.pl-strip.big > .pl-views .pl-where-head { position: sticky; top: 0; z-index: 1; box-sizing: border-box; min-height: 27px; padding: 0 6px 0 calc(20em + var(--sp-2)); font-size: var(--fs-text); background: var(--panel-solid); border-bottom: 1px solid var(--edge); }
+.pl-strip.big > .pl-views .pl-where-head { box-sizing: border-box; min-height: 27px; padding: 0 6px 0 calc(20em + var(--sp-2)); font-size: var(--fs-text); background: var(--panel-solid); border-bottom: 1px solid var(--edge); }
 .pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
 :is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 :is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }
@@ -371,8 +373,9 @@
 .pl-moons.beside .pl-strip.where { flex-basis: clamp(200px, min(62cqh, 100% - 150px), 620px); }
 .pl-moons.beside .pl-where { contain: strict; flex: 1 1 0; width: auto; border-right: 0; }
 .pl-moons.beside .pl-tour-found { flex: 0 0 clamp(396px, 44cqw, 560px); align-content: start; padding: var(--sp-2) var(--sp-3); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; border-left: 1px solid var(--edge); }
-/* Enlarged as in the Flyby chain tab: all there is above the footer. What is beside it keeps its width and stays where it is scrolled to. */
-.pl-moons .pl-strip.where.big { flex: 1 0 100%; }
+/* Enlarged, it has all there is above the footer. What is beside it keeps its width and stays where it is scrolled to. */
+.pl-moons .pl-strip.where.big { flex: 1 0 100%; border-bottom: 0; }
+.pl-moons .pl-strip.big ~ .pl-scroll { visibility: hidden; }
 .pl-strip.big ~ .pl-tour-close { display: none; }
 .pl-moons.beside .pl-chain-main { position: relative; }
 .pl-tour-column:has(> .pl-strip.big) + .pl-tour-found { position: absolute; inset: 0 0 0 auto; width: clamp(396px, 44cqw, 560px); visibility: hidden; }
