@@ -1326,9 +1326,10 @@ capacity; `scripts/test-lease.sh` tests the mechanism. `scripts/when-idle.sh` is
 | `unit` | `pnpm typecheck`, `pnpm test` | |
 | `build` | `pnpm build` (uploaded as the artifact `site-dist`), `pnpm build:leaderboard` | |
 | `engines` (×3) | `PW_SUITE=engines` on Chromium, Firefox and WebKit, one job per engine, against `site-dist` | `build` |
-| `ui` (×11) | `PW_SUITE=ui` (every UI suite, including `smoke` and `mobile`) on Chromium in 5 shards and on WebKit in 6, against `site-dist` | `build` |
+| `plan` | which test runs in which `ui` job ("Browser shards" below) | |
+| `ui` (×11) | `PW_SUITE=ui` (every UI suite, including `smoke` and `mobile`) on Chromium and WebKit, one job per shard of the plan, against `site-dist` | `build`, `plan` |
 | `firefox` | `e2e/smoke.e2e.ts` on Firefox, `PW_FIREFOX_HEADED=1 xvfb-run -a` (headless Linux Firefox has no WebGL) | `build` |
-| `report` | merges every browser job's blob report into one HTML report and writes the run summary | `engines`, `ui`, `firefox` |
+| `report` | merges every browser job's blob report into one HTML report, writes the run summary, and fails when a planned test has no result | `plan`, `engines`, `ui`, `firefox` |
 | `deploy` | `.github/workflows/deploy.yml` (below); pushes to main only | all of the above |
 
 Dependencies come from the pnpm store cache (`actions/setup-node`), browsers from a cache per
@@ -1339,6 +1340,31 @@ would mark a flaky pass separately if retries were ever turned on).
 `.github/workflows/leap-table.yml` runs apart from this, every Monday (and on demand): it fails when fewer than 120
 days are left of the leap second table, and says how to update it (`node scripts/leap-table-check.mjs [YYYY-MM-DD]`).
 It blocks no merge and no deploy.
+
+### Browser shards
+
+`scripts/ci-shards.mjs` splits the UI tests over 11 jobs by how long each test takes, so that the jobs end at about the
+same time. Nobody tunes it, and a new spec needs no change to `ci.yml`. How the 11 are divided between Chromium and WebKit
+follows from the times too. (Playwright's own `--shard` counts tests, and most of WebKit's are skipped.)
+
+- **Times.** On `main`, once its browser jobs are green, `report` saves how long each test took in the Actions cache
+  (`browser-timings-v1-…`), which pull requests can read. A test is weighed by the median of its last 5 runs, since the
+  same test varies by up to 1.7 times between runners. A new test weighs as much as the average of its file, in a new
+  file as the engine's average, and a skipped one next to nothing.
+- **Without recorded times** (none saved yet, or a damaged file) the averages of each file in `scripts/ci-shards-seed.json`
+  are used. They need no upkeep: a wrong time makes a shard longer, it never drops a test.
+- **Serial files stay whole.** A spec with `mode: 'serial'` runs on one worker in one shard, so it can never take less
+  than all its tests together. Leave `serial` out unless the tests need each other, and say in the file why they do.
+- **No test is lost.** `plan` fails unless each listed test is in exactly one shard, and `report` fails when a planned
+  test has no result (skipped is one). That second check matters: Playwright passes when a test list matches nothing.
+  A test's title cannot contain `›`, which separates the names in those lists.
+- **Balance.** The run's Summary page has the planned and the actual time of each shard, and warns when the slowest is far above the
+  mean, or when one test or serial file takes longer than an even shard. It never fails for that.
+
+To see the plan for the tests as they are:
+`PW_SUITE=ui PLAYWRIGHT_JSON_OUTPUT_FILE=tests.json pnpm test:browsers --list --reporter=json --project=chromium --project=webkit`,
+then `node scripts/ci-shards.mjs plan tests.json shard-plan`. To run one CI shard's tests, download the run's artifact
+`shard-plan` and use `PW_SUITE=ui pnpm test:browsers --project=webkit --test-list=shard-plan/webkit-1.txt`.
 
 ### Shared controls
 
@@ -1367,15 +1393,6 @@ Finding a failure: the run's Summary page lists every failed test with its file 
 the artifact that holds it. Each failing browser job uploads `playwright-report-engines-<engine>`
 or `playwright-report-ui-<engine>-<shard>` / `playwright-report-firefox-smoke` (HTML report, traces); the merged report of all jobs is
 `playwright-report`. Failures are also annotated on the commit by Playwright's `github` reporter.
-
-Timings. The old single job took about 13 minutes, most of it the browser suite run
-serially. Measured locally (12-core laptop, heavily loaded by other work, so pessimistic):
-unit tests 43-150 s (depending on that load), typecheck 4 s, build 1 s, each engine's determinism files 7-8 s (4 tests), UI shards
-1-4: 171, 131, 139, 69 s with 2 workers (18, 21, 18, 13 tests; 70 UI tests, all passing). Expected on GitHub's 4-vCPU runners (not measured there): about
-1 minute of setup per job (checkout, pnpm install from cache, browser cache restore and
-`install-deps`), `unit` 3-5 min, `build` 1 min, `engines` 2-3 min, each `ui` shard 4-5 min,
-so about 6-7 minutes from push to green, bounded by `build` plus the slowest UI shard and
-by `unit`. More shards would shave the UI path further at the cost of more setup minutes.
 
 The `rust` jobs run `core/scripts/test.sh` on x86_64 and arm64: the native and WebAssembly
 parity suites against the frozen fixtures, the frozen TypeScript results in V8

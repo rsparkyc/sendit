@@ -18,7 +18,6 @@ const MOBILE = false as boolean;
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
 test.use({ windows: ['burn', 'mission'] });
-test.describe.configure({ mode: 'serial' });
 
 const errors: string[] = [];
 function watch(page: Page): void {
@@ -62,6 +61,14 @@ async function fresh(page: Page, exact = true): Promise<void> {
 
 /** Miss (m) the last correction promised in 95 % of flights. */
 let promised = Infinity;
+
+// The tests run in any order, on any worker (this file is too long for one). What a test leaves in `errors` after its
+// own last look fails that test.
+test.beforeEach(() => {
+  errors.length = 0;
+  promised = Infinity;
+});
+test.afterEach(() => expect(errors).toEqual([]));
 
 /**
  * The last burn is on target as planned. Fly it (errors come from fixed seeds), see it miss, and correct the course as a

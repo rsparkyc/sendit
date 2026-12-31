@@ -17,7 +17,6 @@ const YEAR = 365.25 * 86400;
 const YEAR_WARP = 10;
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
-test.describe.configure({ mode: 'serial' });
 
 const errors: string[] = [];
 
