@@ -61,7 +61,39 @@ A chunk of the ephemeris (128 days) takes 5 ms more to make and holds 18 % more 
 The verifier's worst case stays the one low over the Moon, about 26 s of its 45 s: at most 21 chunks take 0.1 s more here, some 0.3 s on the slower machine it runs on. The same budget of 100,000 steps
 spent low over Mars takes about a tenth to a sixth longer than before and takes about half of what it does over the Moon.
 
-## Moons nothing orbits
+## Keeping near them
+
+Neither moon has ordinary orbits, but a craft can stay with both, and does in the core. On an orbit around Mars much like the moon's own it goes around the moon, backwards as seen from it: a *quasi-satellite*, which JAXA's
+MMX is to be at Phobos. 30-day flights in model 7 (`core/tests/near_small_moons.rs`, `STUDY=1`), begun where the moon is nearest to Mars, that far outward of it, at the backward speed that keeps the
+craft nearest (found by flying). Speeds are from the moon, in axes that do not turn. From three dates between 2027 and 2034; distances are from the moon's center, over all three.
+
+| Start | Speed | 30 days |
+| --- | --- | --- |
+| Phobos, 13 km | 8.02 to 8.10 m/s | stays, 12.3 to 15.5 km |
+| Phobos, 15 km | 7.43 to 7.77 m/s | stays, 11.1 to 18.4 km |
+| Phobos, 20 km | 7.59 to 7.64 m/s | stays, 17.7 to 28.4 km |
+| Phobos, 30 km | 8.45 to 8.52 m/s | stays, 29.0 to 49.7 km, if exact: 0.1 m/s off, it hits or leaves within 4 to 18 days |
+| Phobos, 50 km | 12.13 to 12.14 m/s | stays, 50 to 95 km; also 0.3 m/s off (44 to 126 km) |
+| Phobos, 100 km | 23.16 to 23.17 m/s | stays, 100 to 200 km; also 0.3 m/s off |
+| Phobos, 13 to 16 km, circular speed, forwards | 6.6 to 7.4 m/s | hits after 2 h, or is 1,000 km away after 11 to 13 h |
+| Phobos, 13 to 16 km, circular speed, backwards | 6.6 to 7.4 m/s | hits after 0.9 to 1.3 h |
+| Deimos, 8 / 15 / 30 km | 3.50 / 2.71 / 2.52 m/s | stays, 7.8 to 8.3 / 14.7 to 16.9 / 29.6 to 44.1 km |
+| Deimos, 50 / 100 km | 3.20 / 5.83 m/s | stays, 50 to 91 / 100 to 197 km |
+| Deimos, 7.3 to 9 km, circular speed, either way | 3.3 to 3.6 m/s | stays, 6.7 to 9.9 km: real, if uneven, orbits |
+
+(At 15 and 30 km from Phobos, one date needed a search over all 30 days; the best start for 10 days hit after 22 and 17 days.)
+
+Phobos's gravity matters at 50 km: from the same start without it (model 6) the craft goes through where Phobos is after 17 hours. Wide paths are Mars's doing, though: without the moon's gravity a start of
+their own, 11.52 m/s, stays at 50 to 101 km too, but once around takes as long as Phobos's own turn, where its gravity makes it 7 % shorter.
+
+Mimas is alike: 20 and 40 km up, circular speed forwards hits within 2 hours, and backwards stays 30 days.
+
+The moons are points and spheres here. Below some 20 km the real, uneven gravity would matter, and the real ground of Phobos reaches 13.9 km from its center, higher than the lowest of these paths (#439). The app has no way to start on one yet (#445).
+
+Constants and Mars's field are those of the Principia mod for KSP, near enough that the same flights should do the same there: GM of Phobos and Deimos as ours, which are written to ten digits, the same mean radii,
+and a field of Mars from JPL's MRO120D to degree 10, where ours is MRO120G to degree 18 (to degree 10 no coefficient differs by more than 1.2e-9). Not flown there.
+
+## Moons without ordinary orbits
 
 Mars's pull takes over 7 km from the center of Phobos, inside it, and 8 km from Deimos's, 2 km above the ground. Like Mimas, neither has a sphere of influence (`core/src/mission/sandbox.rs`), and the app goes by
 that, not by name:
@@ -69,7 +101,7 @@ that, not by name:
 - **Aiming a flyby** works. Where other bodies are aimed at from the edge of their sphere, these are aimed at 1/50 and 1/500 of their own turn before the pass (`transfer.ts` `stagingOffsets`).
 - **On the map** they are named like other moons, but where they would be within 12 pixels of their planet they make way for it (unless in focus or targeted).
 - **Passes, targets and impacts** are found and shown as for other bodies.
-- **Virtual orbits, and starts in orbit** say why nothing stays in orbit there (`no-orbits.ts`). A virtual orbit stays around the planet.
+- **Virtual orbits, and starts in orbit** say why no ellipse there lasts, and that a craft can still keep near (`no-orbits.ts`). A virtual orbit stays around the planet.
 - **Capture, moon tours and flyby chains** leave them out: they bend no path that a craft would notice.
 
 ## What is drawn

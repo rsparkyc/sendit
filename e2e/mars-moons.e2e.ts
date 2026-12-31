@@ -60,7 +60,7 @@ for (const [id, dist] of [['phobos', 6.6e4], ['deimos', 3.8e4]] as const) {
   });
 }
 
-test('a virtual orbit does not go to a moon that holds none, and says why', async ({ page }) => {
+test('a virtual orbit does not go to a moon without ordinary orbits, and says why', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, 't=2027-01-01T12:00:00&frame=in:mars&focus=mars&dist=8e7');
   await openWindow(page, 'target');
@@ -72,7 +72,7 @@ test('a virtual orbit does not go to a moon that holds none, and says why', asyn
   const mars = await orbit();
   expect(mars.body).toBe('mars');
   await about.selectOption('phobos');
-  await expect(none).toHaveText(/^Nothing stays in orbit around Phobos: .* even at its surface\.$/);
+  await expect(none).toHaveText(/^No ellipse around Phobos lasts: .* even at its surface\. A craft can still keep near it as both circle Mars\.$/);
   await expect(about).toHaveValue('mars');
   expect(await orbit()).toEqual(mars);
   await page.screenshot({ path: `${SHOTS}/no-orbit.png` });

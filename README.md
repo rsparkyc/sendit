@@ -86,7 +86,7 @@ Uranus rotates retrograde, so only its even zonals are used.
 - **Mars's moons, Phobos and Deimos** (from model 7 on, `small_moons.rs`), are not integrated: each goes along a path fitted to JPL's mar099, 0.08 km from it on average and at most
   0.22 km from 1900 to 2150, and pulls only on the craft. The massive bodies and their checkpoints are what they were, bit for bit. Before each step the
   integrator is held to half the time in which the craft could reach either moon, so it steps over neither.
-  A flight that stays more than 270,000 km from Mars is model 6's to the last bit. The path, its error and what the app says of moons nothing can orbit: `docs/mars-moons.md`.
+  A flight that stays more than 270,000 km from Mars is model 6's to the last bit. Neither has ordinary orbits, but a craft can keep near them. The path, its error and those flights: `docs/mars-moons.md`.
 
 Left out on purpose:
 
@@ -2018,7 +2018,7 @@ with, so model 5's would fly the older field.
 
 #### Release: Mars's moons (physics model 7; mission versions unchanged)
 
-Issue #420. Phobos and Deimos are in the game: on the map with their real shapes, pulling on a craft near Mars, passed, aimed at and hit ("Force model" above; paths, errors, costs and limits in
+Issue #420. Phobos and Deimos are in the game: on the map with their real shapes, pulling on a craft near Mars, passed, aimed at, kept near and hit ("Force model" above; paths, errors, costs and limits in
 `docs/mars-moons.md`). They go along given paths and pull on the craft alone, so the planets and moons there were move as before, to the last bit.
 
 - **Campaign.** All 71 references complete their missions as they were, with the same delta-v and time as they score. No mission was solved again: pars, limits and versions stay.

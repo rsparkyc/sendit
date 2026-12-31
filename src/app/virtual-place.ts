@@ -29,7 +29,7 @@ export interface PlaceWorld {
   reach(i: number): number;
 }
 
-/** The body a new virtual orbit is around: the craft's at the cursor, else the one the flight starts at; not a moon nothing stays in orbit around, but its planet. */
+/** The body a new virtual orbit is around: the craft's at the cursor, else the one the flight starts at; not a moon without ordinary orbits (no-orbits.ts), but its planet. */
 export function placeBody(w: PlaceWorld): number {
   const i = w.craft?.about ?? bodyIndex(startOrbit(w.plan).about.id);
   return w.reach(i) > 0 || meta[i].parent < 0 ? i : meta[i].parent;

@@ -1,5 +1,5 @@
 /**
- * What the app's tools do with moons nothing stays in orbit around: Mars's two, whose spheres of influence are inside them or
+ * What the app's tools do with moons that have no ordinary orbits: Mars's two, whose spheres of influence are inside them or
  * hardly larger (issue #420), and Mimas, which was the first. On the Rust core.
  */
 import { describe, expect, it } from 'vitest';
@@ -15,10 +15,10 @@ const engine = await loadTestCore();
 engine?.setExact(true);
 
 describe.skipIf(!engine)('moons without a sphere of influence of their own', () => {
-  it('says why nothing stays in orbit around them, and of no other body', () => {
+  it('says why no ellipse around them lasts, and of no other body', () => {
     const said = BODIES.map((b) => [b.id, noOrbitsText(b.id)] as const).filter(([, s]) => s !== null);
     expect(said.map(([id]) => id).sort()).toEqual(['deimos', 'mimas', 'phobos']);
-    expect(noOrbitsText('phobos')).toMatch(/^Nothing stays in orbit around Phobos: it is so light that Mars's pull outweighs its own even at its surface\.$/);
+    expect(noOrbitsText('phobos')).toMatch(/^No ellipse around Phobos lasts: it is so light that Mars's pull outweighs its own even at its surface\. A craft can still keep near it as both circle Mars\.$/);
     for (const [, s] of said) expect(s).not.toMatch(/NaN|undefined|Infinity/);
   });
 

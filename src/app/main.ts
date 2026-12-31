@@ -4112,7 +4112,7 @@ function tick(now: number): void {
       const px = scene.pixelRadius(BODIES[i].radius, d);
       if (on && px > 4) discs.push({ x: proj.x, y: proj.y, r: px });
       if (on && i === aimed) targetMark.update({ x: proj.x, y: proj.y, r: px, behind: behindBody(framePos, 3 * i, i) });
-      // A moon nothing orbits (virtualReach) makes way for its planet where its whole orbit is a few pixels across.
+      // A moon without ordinary orbits (virtualReach) makes way for its planet where its whole orbit is a few pixels across.
       const about = meta[i].parent;
       if (about >= 0 && i !== s.focus && i !== aimed && virtualReach(i) === 0 && scene.pixelRadius(Math.hypot(...[0, 1, 2].map((k) => framePos[3 * i + k] - framePos[3 * about + k])), d) < 12) continue;
       items.push({ key: String(i), text: BODIES[i].name, color: meta[i].color, title: i === aimed ? 'The target. Click to focus, right-click to clear it.' : 'Click to focus, right-click to set it as the target.', priority: (i === s.focus ? 1000 : i === aimed ? 900 : 0) + Math.log10(BODIES[i].gm), x: proj.x, y: proj.y, marker: px < 3, offset: px < 3 ? (i === aimed ? 7 : 0) : px, onScreen: on, ...(i === sunBody && scene.sunFx.state.flare > 0.3 ? { className: 'star' } : {}) });
