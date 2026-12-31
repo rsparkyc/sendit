@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { chromiumLaunch } from './chromium-launch.mjs';
 
 // Cross-engine browser tests. Kept apart from the vitest unit tests: files here
 // are named *.e2e.ts so vitest's default *.test/*.spec glob never picks them up.
@@ -31,7 +32,8 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }], ['blob']] : [['list']],
   use: { trace: 'retain-on-failure' },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // On a Mac outside CI: WebGL on the GPU (SENDIT_SOFTWARE_GL=1 for SwiftShader, as on CI).
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], ...(chromiumLaunch.args ? { launchOptions: chromiumLaunch } : {}) } },
     // Headless Firefox on Linux has no WebGL whatever the prefs (webgl.force-enabled etc. still end in
     // FEATURE_FAILURE_WEBGL_EXHAUSTED_DRIVERS); headed Firefox under Xvfb gets Mesa llvmpipe. So on Linux CI run
     // `PW_FIREFOX_HEADED=1 xvfb-run -a pnpm test:browsers` to give Firefox the full smoke set; without it only the

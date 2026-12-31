@@ -12,6 +12,7 @@
 import { expect, test, type Page } from './test';
 import { holdResults, installHold, releaseOne, releaseResults } from './hold-results';
 import { gesture, line } from './touch';
+import { settleCamera } from './view';
 
 const BASE = 'http://localhost:4173';
 
@@ -239,6 +240,8 @@ async function cameraTurn(page: Page, touch: boolean): Promise<void> {
     });
     // The view redraws on its own schedule (an idle map renders on a slow heartbeat): wait for the moved handles, then for them to hold still.
     await page.waitForFunction((a0) => JSON.stringify((window as any).sendit.gizmoSpots().map((q: any) => [q.x.toFixed(1), q.y.toFixed(1)])) !== a0, JSON.stringify(a.map((q) => [q.x.toFixed(1), q.y.toFixed(1)])), { timeout: 30_000 });
+    // The camera glides on for about a second after that, too slowly for steadySpots to see, and the grip with it.
+    await settleCamera(page);
     const b = await steadySpots(page);
     const turned = [0, 2, 4].map((i) => Math.abs(Math.atan2(a[i].x * b[i].y - a[i].y * b[i].x, a[i].x * b[i].x + a[i].y * b[i].y)));
     expect(Math.max(...turned), 'some axis turned on screen').toBeGreaterThan(0.1);

@@ -27,7 +27,7 @@ Headed Firefox under Xvfb gets Mesa llvmpipe with no prefs at all. So in CI run
 `PW_FIREFOX_HEADED=1 xvfb-run -a pnpm test:browsers` and Firefox gets the full smoke set; without it only the
 load test (the "could not create a WebGL context" message) runs there. CI also sets `REQUIRE_WEBGL=1`, which makes a missing WebGL fail
 the smoke tests instead of skipping them. WebKit and Chromium have WebGL headless
-on Linux (WebKit: yes; Chromium: SwiftShader).
+on Linux (WebKit: yes; Chromium: SwiftShader). On a Mac, local Chromium runs draw on the GPU (`e2e/chromium-launch.mjs`).
 
 ## What Playwright's WebKit is not
 
