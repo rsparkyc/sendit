@@ -91,7 +91,7 @@ import { MapLegend } from './legend';
 import { VehiclePanel, ascentMetrics } from './vehicle-ui';
 import { nearestSample, pathBlocks, type PathBlocks } from './path-pick';
 import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArcs, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
-import { LineSegments, sameVertices, sharedSamples, sharing, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
+import { isEven, LineSegments, sameVertices, sharedSamples, sharing, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
 import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
@@ -2243,6 +2243,13 @@ const SMOOTH_POINTS = 13_500;
 const SMOOTH_WORK_DRAG = 1500;
 const SMOOTH_POINTS_CUT = 4000;
 const SMOOTH_POINTS_COAST = 8000;
+/**
+ * Points for the whole line besides, so that no revolution shows corners next to the smooth ones, for the flight and for the purple coast
+ * (some 9 days of a low orbit). They are added over the frames after a line is first drawn, not while a flight is dragged. A flight that would
+ * take more than this has none: a low orbit for more than some 3 months.
+ */
+const EVEN_POINTS = 40_000;
+const EVEN_POINTS_COAST = 30_000;
 const smoothDrag = (): boolean => !!grab || dragPreview.burn !== null;
 const smoothOptions = () => ({ seeds: smoothSeeds(), budget: SMOOTH_POINTS, ...(smoothDrag() ? { work: SMOOTH_WORK_DRAG } : {}) });
 const smoothSeeds = (): number[] => { const s = store.get(); return [...new Set([s.t, nowT(s)])]; };
@@ -2252,7 +2259,7 @@ const SMOOTH_EVERY_MS = 250;
 /** What a frame spends on it, ms (sliceMs): less than on a new line (SLICE_MS), as the cursor is on the move. Once made it is drawn in a frame of its own. */
 const SMOOTH_SLICE_MS = 5;
 let smoothedAt = -Infinity;
-const lineSegments = new LineSegments();
+const lineSegments = new LineSegments(), coastSegments = new LineSegments();
 /** The trajectory's glow by orbital period (craftGlow), as last worked out, and the purple coast past the next burn. */
 let craftParts: GlowPart[] | null = null;
 let coastDrawn: { bright: AnchoredSegment[]; faint: AnchoredSegment[]; end: number } = { bright: [], faint: [], end: -Infinity };
@@ -2269,7 +2276,7 @@ let burnGone = false;
 let linesHeld: 'path' | 'nodes' | null = null;
 /** The path, or the plane crossings on it, are being worked out. Its smooth part may still be (linesPending): that moves no crossing. */
 const crossingsPending = (): boolean => trajectoryDirty || pathJob !== null || crossingsDirty || crossingWork !== null;
-const linesPending = (): boolean => crossingsPending() || smoothJob !== null || smoothDue(store.get().frame);
+const linesPending = (): boolean => crossingsPending() || smoothJob !== null || smoothDue(store.get().frame) || coastDue(store.get().frame);
 let markersDirty = true;
 
 interface Marker {
@@ -2544,22 +2551,68 @@ function lineBefore(next: PathSource): SmoothPath | null {
   return path?.base && x?.trajectory && x.frame === next.frame && x.epoch === next.epoch && x.coverage === next.coverage ? (path as SmoothPath) : null;
 }
 /** The purple coast past the next burn, as last made: a drag of that burn leaves it as it is. */
-let coastPath: { of: Float64Array; frame: FrameSpec; epoch: number; tBurn: number; coverage: number; path: SmoothPath } | null = null;
-function coastLine(c: Float64Array, tr: Trajectory, frame: FrameSpec, tBurn: number): SmoothPath {
+interface Coast { of: Float64Array; tr: Trajectory; frame: FrameSpec; epoch: number; tBurn: number; coverage: number; path: SmoothPath }
+let coastPath: Coast | null = null;
+/** The points for all of it (EVEN_POINTS_COAST) on their way. */
+let coastJob: { of: Coast; job: SlicedJob<SmoothPath> } | null = null;
+function coastLine(c: Float64Array, frame: FrameSpec, tBurn: number): SmoothPath | null {
   const { epoch } = store.get().plan;
-  const x = coastPath, same = x && x.of === c && x.frame === frame && x.epoch === epoch && x.coverage === coverageVersion;
-  if (same && x.tBurn === tBurn && !(x.path.short && !smoothDrag())) return x.path;
-  const path = smoothPath(ctx, frame, tr, { seeds: [tBurn], budget: SMOOTH_POINTS_COAST, before: same ? x.path : null, ...(smoothDrag() ? { work: SMOOTH_WORK_DRAG } : {}) });
-  coastPath = { of: c, frame, epoch, tBurn, coverage: coverageVersion, path };
+  const x = coastPath, same = x && x.of === c && x.frame === frame && x.epoch === epoch && x.coverage === coverageVersion ? x : null;
+  // (Smooth well past the burn still: a drag moves it by seconds.)
+  if (same && !smoothStale(same.path, [tBurn], SMOOTH_POINTS_COAST, smoothDrag())) {
+    same.tBurn = tBurn;
+    return same.path;
+  }
+  const tr = same?.tr ?? flightLine(c);
+  if (tr.n < 2) return null;
+  const path = smoothTrajectoryJob(ctx, frame, tr, { seeds: [tBurn], budget: SMOOTH_POINTS_COAST, before: same?.path, ...(smoothDrag() ? { work: SMOOTH_WORK_DRAG } : {}) }, same?.path.base).step(Infinity)!;
+  coastPath = { of: c, tr, frame, epoch, tBurn, coverage: coverageVersion, path };
   return path;
 }
-/** Whether the time cursor or now has left the stretch where the line is smooth. */
+/** Cut the coast's line into its bright and its faint part. */
+function splitCoast(p: SmoothPath, tBurn: number): void {
+  const z = p.times.length - 1;
+  const bright: AnchoredSegment[] = [], faint: AnchoredSegment[] = [];
+  coastDrawn = { bright, faint, end: -Infinity };
+  if (!(z > 0)) return;
+  const span = drawnEnd(viewSettings, tBurn, periodAt(tBurn), p.times[z]);
+  coastDrawn.end = span.t;
+  const b = span.t >= p.times[z] ? z : vertexAt(p.times, span.t) + 1;
+  // (The same line again, in a drag: all its segments are there.)
+  coastSegments.begin(coastShown?.base === p.base, coastShown === p ? Infinity : 0);
+  coastShown = p;
+  brightAndFaint(p, vertexAt(p.times, tBurn + 1e-6), b, span.faintRest ? z : b, bright, faint, undefined, coastSegments);
+}
+/** The line coastSegments has the segments of. */
+let coastShown: SmoothPath | null = null;
+/**
+ * Whether the coast on the map is to be made again: it lacks the points for all of it, or it was last drawn in a drag, with few points
+ * after the burn (`short`). Nothing else draws it anew once the drag is over: the last flight may come while the grab still lasts.
+ */
+const coastDue = (frame: FrameSpec): boolean => coastDrawn.end > -Infinity && !!coastPath && coastPath.frame === frame && coastPath.of === store.get().ahead?.coast && !smoothDrag() && (!isEven(coastPath.path, EVEN_POINTS_COAST) || smoothStale(coastPath.path, [coastPath.tBurn], SMOOTH_POINTS_COAST));
+/** Make the coast smooth, all of it, once that is due: a bit each frame. */
+function evenCoast(frame: FrameSpec): void {
+  if (!coastDue(frame) || linesHeld === 'path') {
+    coastJob = null;
+    return;
+  }
+  const of = coastPath!;
+  if (coastJob?.of !== of) coastJob = { of, job: smoothTrajectoryJob(ctx, frame, of.tr, { seeds: [of.tBurn], budget: SMOOTH_POINTS_COAST, before: of.path, even: EVEN_POINTS_COAST }, of.path.base) };
+  const path = coastJob.job.step(performance.now() + sliceMs(SMOOTH_SLICE_MS, metrics.frameIntervalMs));
+  viewDirty = true;
+  if (!path) return;
+  coastJob = null;
+  coastPath = { ...of, path };
+  splitCoast(path, of.tBurn);
+  scene.setCoast(coastDrawn.bright, coastDrawn.faint);
+}
+/** Whether the time cursor or now has left the stretch where the line is smooth, or the line lacks the points for all of it. */
 function smoothDue(frame: FrameSpec): boolean {
   const at = smoothable(frame);
-  return !!at && smoothStale(at.path, smoothSeeds(), SMOOTH_POINTS, smoothDrag());
+  return !!at && (smoothStale(at.path, smoothSeeds(), SMOOTH_POINTS, smoothDrag()) || (!smoothDrag() && !isEven(at.path, EVEN_POINTS)));
 }
 
-/** Once the time cursor or now has left the stretch where the line is smooth, make it smooth there: a bit each frame, the line as it is staying up meanwhile. */
+/** Once that is due (smoothDue), make the line smooth there: a bit each frame, the line as it is staying up meanwhile. */
 function smoothAround(frame: FrameSpec, now: number): void {
   const at = smoothable(frame), r = bestEstimate(store.get());
   if (!r || !at || linesHeld === 'path') return;
@@ -2571,7 +2624,7 @@ function smoothAround(frame: FrameSpec, now: number): void {
       return;
     }
     const pole = (b: number, out: Float64Array) => displayPole(b, source.epoch, out);
-    smoothJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, at.trajectory, { ...smoothOptions(), before: lineBefore({ ...source, coverage: coverageVersion }) }, path.base), path: null };
+    smoothJob = { job: smoothTrajectoryJob({ ...ctx, pole }, frame, at.trajectory, { ...smoothOptions(), ...(smoothDrag() ? {} : { even: EVEN_POINTS }), before: lineBefore({ ...source, coverage: coverageVersion }) }, path.base), path: null };
   }
   const next = smoothJob.path;
   if (!next) {
@@ -2640,17 +2693,8 @@ function drawTrajectory(frame: FrameSpec, path: FramePath & Partial<SmoothPath>,
       if (fresh < e) brightAndFaint(path, Math.max(a, fresh + 1), b, e, plannedOld, plannedFaint, glow?.data, lineSegments);
     });
     const c = firing || again ? null : s.ahead?.coast;
-    const tr = c && trajectory.data[(trajectory.n - 1) * SAMPLE_STRIDE] > tBurn ? flightLine(c) : null;
-    if (tr && tr.n >= 2) {
-      const p = coastLine(c!, tr, frame, tBurn);
-      const z = p.times.length - 1;
-      if (z > 0) {
-        const span = drawnEnd(viewSettings, tBurn, periodAt(tBurn), p.times[z]);
-        coastDrawn.end = span.t;
-        const b = span.t >= p.times[z] ? z : vertexAt(p.times, span.t) + 1;
-        brightAndFaint(p, vertexAt(p.times, tBurn + 1e-6), b, span.faintRest ? z : b, coastDrawn.bright, coastDrawn.faint);
-      }
-    }
+    const p = c && trajectory.data[(trajectory.n - 1) * SAMPLE_STRIDE] > tBurn ? coastLine(c, frame, tBurn) : null;
+    if (p) splitCoast(p, tBurn);
   }
   // The band around the purple line: as far as that is drawn bright, and at least the next revolutions from now.
   const tNow = nowT(s);
@@ -3957,7 +4001,7 @@ function tick(now: number): void {
   // Render only when something can have changed: time running, the view or store touched,
   // camera moving, new ephemeris coverage, paths or trajectory pending. A slow heartbeat
   // picks up anything else (textures arriving). requestAnimationFrame already stops in hidden tabs.
-  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || smoothJob !== null || crossingWork !== null || profileMap.pending;
+  const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || smoothJob !== null || coastJob !== null || crossingWork !== null || profileMap.pending;
   if (!busy && now - lastRender < 1000) {
     if (glowOn) glowTick(now, t);
     sunTick(now);
@@ -3991,7 +4035,10 @@ function tick(now: number): void {
       const r = bestEstimate(store.get());
       if (stepTrajectory(sliceEnd(sliceMs(SLICE_MS, metrics.frameIntervalMs))) && r) metrics.redrawLatencyMs = r.latencyMs + (performance.now() - t0);
     }
-    if (!started && !pathJob) smoothAround(frame, now);
+    if (!started && !pathJob) {
+      smoothAround(frame, now);
+      if (!smoothJob) evenCoast(frame);
+    }
     if (burnToShow !== null) showPlannedBurn();
     if (!pathJob) updateBand(frame); // around the line drawn, not the one on its way
     drawCut(frame);

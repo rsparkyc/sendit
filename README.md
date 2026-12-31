@@ -1067,6 +1067,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   Where the line goes over from one edit's flight to another's (`seams.ts`) the stretch between the two samples is left out: not drawn, not smoothed, and no place read or picked there.
   AN / DN marks, the Events list and the timeline follow a few times a second; the error band is off until the release. After it the last
   edit's flight is drawn to its end in one go before the full replay, which is what is scored, takes its place.
+- **The line between its samples** (`smooth-path.ts`): a long flight has as few as 26 samples a revolution of a low orbit, so the page adds
+  points between them, by the same interpolation that places the spacecraft. Around the time cursor and now they leave corners of 0.9
+  degrees, up to a cap of 13,500 points. The rest of the line gets points of its own, as fine in every revolution: 1.7 to 6.9 degrees, the
+  finest that takes no more than 40,000 of them (30,000 for the purple coast past the next burn). They come over the frames after the line is
+  first drawn, and not during a drag. A low orbit of more than some three months would take more, and past the cursor's part keeps its corners of 14 degrees.
 - **What a drag changes** (`drag-change.ts`): while a gizmo handle is held, the apoapsis and periapsis after the burn (and locked ones from there
   on) also say how much they have changed since the grab, "Apoapsis 6,197 km alt +485 km", and one revolution of the orbit as it was then
   stays as a faint gray line. When the periapsis goes below the surface or into an atmosphere that ends the flight, the red mark

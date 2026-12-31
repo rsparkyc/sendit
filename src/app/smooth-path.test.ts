@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FrameSpec, Orientation } from './frames';
 import { trajectoryPath, type FrameContext, type FramePath } from './paths';
-import { LineSegments, sameVertices, sharedSamples, smoothPath, smoothStale, smoothTrajectoryJob, SMOOTH_TURN, type SmoothPath } from './smooth-path';
+import { EVEN_TURNS, isEven, LineSegments, sameVertices, sharedSamples, smoothPath, smoothStale, smoothTrajectoryJob, SMOOTH_TURN, type SmoothPath } from './smooth-path';
 import { SAMPLE_STRIDE, stateAt, trajectoryFrom, type Trajectory } from './trajectory';
 
 /** A planet going round a far Sun at 30 km/s, and a craft in a low circular orbit about it (LEO's numbers). */
@@ -90,6 +90,69 @@ describe('the drawn line between samples', () => {
     // More are allowed (a drag is over): made again, unless all of the flight is smooth.
     expect(smoothStale(p, [now], 30_000)).toBe(true);
     expect(smoothStale(smoothPath(ctx, INERTIAL, flight(3), { seeds: [0], budget: 3000 }), [1e9], 30_000)).toBe(false);
+  });
+
+  it('has no corners far from the cursor either, when the points for all of it are allowed', () => {
+    // 150 revolutions of 30 samples, of which the points around the cursor cover some 20: the coast past the next burn, of 9 days in a low orbit.
+    const tr = flight(150);
+    for (const spec of FRAMES) {
+      const opts = { seeds: [0], budget: 8000 }, bare = smoothPath(ctx, spec, tr, opts), p = smoothPath(ctx, spec, tr, { ...opts, even: 30_000 });
+      expect(turn(bare, 100 * REV, 110 * REV), spec.kind).toBeGreaterThan(0.18);
+      expect(isEven(bare, 30_000)).toBe(false);
+      expect(isEven(p, 30_000)).toBe(true);
+      expect(turn(p), spec.kind).toBeLessThan(1.2 * EVEN_TURNS[0]);
+      // As smooth around the cursor as ever.
+      expect(p.added).toBe(bare.added);
+      expect(p.near).toEqual(bare.near);
+      expect(turn(p, 0, 10 * REV)).toBeLessThan(1.2 * SMOOTH_TURN);
+      expect(p.times.length).toBeLessThanOrEqual(tr.n + p.added + 30_000);
+      expect(p.times.every((t, i) => !i || t > p.times[i - 1])).toBe(true);
+    }
+    // Fewer: larger corners, the same everywhere. Not enough for the coarsest: none.
+    const some = smoothPath(ctx, INERTIAL, tr, { seeds: [], budget: 0, even: 10_000 });
+    expect(some.even!.turn).toBeGreaterThan(EVEN_TURNS[0]);
+    expect(some.times.length).toBeLessThanOrEqual(tr.n + 10_000);
+    expect(turn(some)).toBeLessThan(1.2 * some.even!.turn);
+    const none = smoothPath(ctx, INERTIAL, tr, { seeds: [], budget: 0, even: 1000 });
+    expect([none.times.length, isEven(none, 1000)]).toEqual([tr.n, true]);
+  });
+
+  it('works out the points for all of it once, and sends only what the cursor changes', () => {
+    const tr = flight(150), opts = { budget: 3000, even: 30_000 };
+    let evaluated = 0;
+    const counted: FrameContext = { ...ctx, evaluate: (t, p, v) => { evaluated++; return ctx.evaluate(t, p, v); } };
+    const a = smoothPath(ctx, INERTIAL, tr, { ...opts, seeds: [20 * REV] }), next = { ...opts, seeds: [60 * REV], before: a };
+    const b = smoothTrajectoryJob(counted, INERTIAL, tr, next, a.base).step(Infinity)!;
+    expect(evaluated).toBeLessThanOrEqual(3000);
+    const anew = smoothPath(ctx, INERTIAL, tr, { ...opts, seeds: [60 * REV] });
+    expect([b.points, b.times, b.blocks]).toEqual([anew.points, anew.times, anew.blocks]);
+    const segs = new LineSegments();
+    segs.begin(false);
+    segs.of(a, 0, a.times.length - 1, 1000);
+    const sent = segs.sent;
+    segs.begin(true);
+    const line = segs.of(b, 0, b.times.length - 1, 1000);
+    expect(segs.sent - sent).toBeLessThan(0.4 * sent);
+    // What is drawn is the line, whichever segments are the old ones.
+    let i = 0;
+    for (const x of line) for (let k = x === line[0] ? 0 : 3; k < x.verts.length; k += 3) {
+      const at = x === line[0] ? k / 3 : ++i;
+      if (x === line[0]) i = at;
+      expect(Math.hypot(...[0, 1, 2].map((c) => x.anchor[c] + 1000 * x.verts[k + c] - b.points[3 * i + c]))).toBeLessThan(1);
+    }
+    expect(i).toBe(b.times.length - 1);
+    // Another flight after the 100th revolution, in a drag: what is the same keeps its points, and nothing is worked out for them.
+    const data = tr.data.slice();
+    for (let j = 3000; j < tr.n; j++) data.set(orbit(tr.data[7 * j], 0.001 * (j - 3000)), 7 * j);
+    const other = trajectoryFrom(data);
+    evaluated = 0;
+    const drag = smoothPath(counted, INERTIAL, other, { seeds: [60 * REV], budget: 3000, work: 1000, before: b });
+    expect(evaluated).toBeLessThanOrEqual(1501 + 600);
+    expect(turn(drag, 0, 99 * REV)).toBeLessThan(1.2 * EVEN_TURNS[0]);
+    expect(turn(drag, 110 * REV)).toBeGreaterThan(0.18);
+    // Once it is over the rest gets them too, as from nothing.
+    const after = { seeds: [60 * REV], budget: 3000, even: 30_000 };
+    expect(smoothTrajectoryJob(ctx, INERTIAL, other, { ...after, before: drag }, drag.base).step(Infinity)!.points).toEqual(smoothPath(ctx, INERTIAL, other, after).points);
   });
 
   it('does not curve across a gap in the ephemeris or the join of two flights', () => {
