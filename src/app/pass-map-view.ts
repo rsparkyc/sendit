@@ -234,7 +234,7 @@ const open = (cls: string, f: MapFrame, more: string) => `<svg class="${cls}" vi
 const label = (px: number, py: number, t: string, cls = '', more = '') => `<text x="${fx(px)}" y="${fx(py)}" class="lbl ${cls}" ${more}>${t}</text>`;
 const overlaps = (b: Box, all: readonly Box[]): boolean => all.some((t) => b.x < t.x + t.w && t.x < b.x + b.w && b.y < t.y + t.h && t.y < b.y + b.h);
 /** Radius of a leg's circled number, and the room around its center that the planets' lines keep their numbers out of, px. */
-const LEG_R = 7.5, LEG_ROOM = 10;
+const LEG_R = 7.5, LEG_ROOM = 12;
 const clipFor = (f: MapFrame) => `<rect x="${f.l}" y="${f.t}" width="${fx(f.r - f.l)}" height="${fx(f.b - f.t)}"/>`;
 
 /**

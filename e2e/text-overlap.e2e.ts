@@ -124,6 +124,7 @@ test('Orbit, Δv, Launch, the number fields, the status bar and the timeline: no
   expect(await problems(page.locator('.topbar'))).toEqual([]);
 });
 
+// (Soft: each of these is about another place.)
 test('Burns: a burn that was flown has no note, the times are whole at 388 px, and what 300 px cuts off is in the tooltips', async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto(`${BASE}/${CHAIN_LINK}`);
@@ -132,37 +133,38 @@ test('Burns: a burn that was flown has no note, the times are whole at 388 px, a
   const win = await openWindow(page, 'burn');
   const cut = (what: string) => win.locator(what).evaluateAll((all) => all.filter((e) => e.checkVisibility() && e.scrollWidth > e.clientWidth).map((e) => (e as HTMLInputElement).value ?? e.textContent));
   const first = win.locator('.node-row').first();
-  await expect(first).toHaveClass(/flown/);
-  await expect(first).toHaveAttribute('aria-label', /, flown, actual Δv$/);
-  await expect(first).toHaveAttribute('title', /Flown: its Δv is the actual one/);
+  await expect.soft(first).toHaveClass(/flown/);
+  await expect.soft(first).toHaveAttribute('aria-label', /, flown, actual Δv$/);
+  await expect.soft(first).toHaveAttribute('title', /Flown: its Δv is the actual one/);
   await resize(page, 'burn', win, 420);
   // The note is there for a screen reader, and takes no room: the delta-v ends where the crosses begin.
-  await expect(first.locator('.nstate')).toHaveText('actual');
+  await expect.soft(first.locator('.nstate')).toHaveText('actual');
   const at = (l: Locator) => l.evaluate((e) => { const { left, right } = e.getBoundingClientRect(); return { left, right }; });
-  expect((await at(win.locator('.node-row .ndel').nth(2))).left - (await at(win.locator('.node-row .ndv').nth(2))).right).toBeLessThan(8);
-  expect(await cut('.node-row :is(.nname, .nmet, .ndv)')).toEqual([]);
+  expect.soft((await at(win.locator('.node-row .ndel').nth(2))).left - (await at(win.locator('.node-row .ndv').nth(2))).right).toBeLessThan(8);
+  expect.soft(await cut('.node-row :is(.nname, .nmet, .ndv)')).toEqual([]);
   await resize(page, 'burn', win, 388);
-  expect(await cut('.node-row :is(.nmet, .ndv)')).toEqual([]);
-  await expect(win.locator('.sep-row')).toHaveAttribute('title', /^S2 → SC: drops /);
+  expect.soft(await cut('.node-row :is(.nmet, .ndv)')).toEqual([]);
+  await expect.soft(win.locator('.sep-row')).toHaveAttribute('title', /^S2 → SC: drops /);
   // At its narrowest.
   await resize(page, 'burn', win, 300);
   const times = win.locator('.node-row .nmet');
-  expect((await cut('.node-row .nmet')).length).toBeGreaterThan(0);
-  for (const t of await times.all()) expect((await t.getAttribute('title'))!.startsWith(`${await t.textContent()} · T+`)).toBe(true);
+  expect.soft((await cut('.node-row .nmet')).length).toBeGreaterThan(0);
+  for (const t of await times.all()) expect.soft((await t.getAttribute('title'))!.startsWith(`${await t.textContent()} · T+`)).toBe(true);
   await win.locator('.node-row:not(.sep-row) .nidx').nth(1).click();
   await win.locator('.node-detail details').evaluateAll((all) => all.forEach((d) => { (d as HTMLDetailsElement).open = true; }));
   const field = win.locator('.node-detail .met-input');
-  expect(await cut('.node-detail .met-input')).toHaveLength(1);
+  expect.soft(await cut('.node-detail .met-input')).toHaveLength(1);
   await field.hover();
   const value = await field.inputValue();
-  expect((await field.getAttribute('title'))!.startsWith(`${value} · `), 'the time field').toBe(true);
+  expect.soft((await field.getAttribute('title'))!.startsWith(`${value} · `), 'the time field').toBe(true);
   const prop = win.locator('.node-readout .ui-kv', { hasText: /^Propellant\d/ }).locator('b');
-  await expect(prop).toHaveAttribute('title', (await prop.textContent())!);
+  const plain = (x: string | null) => x!.replace(/\u00a0/g, ' ');
+  expect.soft(plain(await prop.getAttribute('title'))).toBe(plain(await prop.textContent()));
 });
 
 test('Dates break at no hyphen in the narrowest Orbit and in Suggest routes; Where next? enlarged says which planet it leaves, and a flyby its two numbers', async ({ page }) => {
   test.setTimeout(240_000);
-  await fly(page, 150, 0);
+  await fly(page, 150, 2900);
   await clock(page, 'utc');
   /** The dates under `l` that take two lines, of how many. */
   const broken = (l: Locator) => l.evaluate((root) => {
@@ -181,25 +183,26 @@ test('Dates break at no hyphen in the narrowest Orbit and in Suggest routes; Whe
   const orbit = await openWindow(page, 'orbit');
   await resize(page, 'orbit', orbit, 200);
   const next = await broken(orbit.locator('.orbit-grid'));
-  expect(next.n).toBeGreaterThan(1);
-  expect(next.out).toEqual([]);
-  expect(await problems(orbit.locator('.orbit-grid'))).toEqual([]);
+  expect.soft(next.n).toBeGreaterThan(1);
+  expect.soft(next.out).toEqual([]);
+  expect.soft(await problems(orbit.locator('.orbit-grid'))).toEqual([]);
   await orbit.locator('.fw-close').click();
 
   await page.evaluate(() => (window as any).sendit.planner.open('chain'));
   const pl = page.locator('.planner');
   const notes = pl.locator('.pl-flyby-card .ui-fold-note');
-  await expect(notes.first()).toHaveText(/^turn [\d.]+°\nmax [\d.]+°$/, { useInnerText: true, timeout: 60_000 });
+  await expect(notes.first()).toHaveText(/turn/, { timeout: 60_000 });
+  await expect.soft(notes.first()).toHaveText(/^turn [\d.]+°\nmax [\d.]+°$/, { useInnerText: true });
   for (const width of [340, 460, 620, 900]) {
     await pl.evaluate((e, w) => { (e as HTMLElement).style.width = `${w}px`; }, width);
-    expect(await notes.evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight).length), `${width} px`).toBe(0);
+    expect.soft(await notes.evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight).length), `${width} px`).toBe(0);
   }
   await pl.evaluate((e) => { (e as HTMLElement).style.width = '340px'; });
   await pl.getByRole('button', { name: /^Where next/ }).click();
   await pl.getByRole('button', { name: /^Enlarge/ }).click();
   const leaving = pl.locator('.pl-where-head select');
-  await expect(leaving.locator('option:checked')).toHaveText(/^\d\. [A-Z]/);
-  expect(await leaving.evaluate((e) => { // as wide as it would like to be
+  await expect.soft(leaving.locator('option:checked')).toHaveText(/^\d\. [A-Z]/);
+  expect.soft(await leaving.evaluate((e) => { // as wide as it would like to be
     const now = e.getBoundingClientRect().width;
     const free = document.body.appendChild(e.cloneNode(true)) as HTMLElement;
     Object.assign(free.style, { position: 'absolute', width: 'max-content', font: getComputedStyle(e).font });
@@ -208,15 +211,16 @@ test('Dates break at no hyphen in the narrowest Orbit and in Suggest routes; Whe
     return all - now;
   })).toBeLessThan(1);
   await pl.getByRole('button', { name: /^Smaller/ }).click();
+  await pl.locator('select[title="Stop 3 body"]').selectOption('mercury');
   await pl.getByRole('tab', { name: /^Routes/ }).click();
   const routes = pl.locator('.pl-routes');
-  await expect(routes.locator('.pl-route-more').filter({ hasText: 'Leaves' }).first()).toBeVisible({ timeout: 90_000 });
+  await expect.soft(routes.locator('.pl-route-more').filter({ hasText: 'Leaves' }).first()).toBeVisible({ timeout: 90_000 });
   // (Where a line ends depends on the width.)
   for (let width = 340; width <= 460; width += 8) {
     await pl.evaluate((e, w) => { (e as HTMLElement).style.width = `${w}px`; }, width);
     const { n, out } = await broken(routes);
-    expect(n).toBeGreaterThan(1);
-    expect(out, `${width} px`).toEqual([]);
+    expect.soft(n).toBeGreaterThan(1);
+    expect.soft(out, `${width} px`).toEqual([]);
   }
 });
 

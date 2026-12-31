@@ -29,7 +29,7 @@
 .nstate { grid-column: 7; font-size: var(--fs-small); }
 .ndel { grid-column: -2 / -1; }
 /* No row says how its burn stands (all planned, or flown and known): no column for it. */
-.node-list:not(:has(.nstate:not(.sr-only))) { grid-template-columns: 20px auto auto minmax(0, 1fr) auto auto 20px; }
+.node-list:not(:has(.nstate:not(.sr-only, :empty))) { grid-template-columns: 20px auto auto minmax(0, 1fr) auto auto 20px; }
 .nidx, .nmet, .nstate { color: var(--text-2); }
 .ndv.stale, .node-readout .ui-kv.stale b, .ground-box .ui-kv.stale b { opacity: 0.55; transition: opacity 0.15s; }
 .nerr { grid-column: 2 / -1; padding-bottom: 3px; font-size: var(--fs-small); color: var(--bad); white-space: pre-wrap; }

@@ -89,7 +89,7 @@ describe('Where next? map', () => {
       if (!keep.length) continue;
       over++;
       const { svg, taken } = graphSvg(lines, q, strong, keep);
-      expect(gap(taken)).toBeGreaterThan(8.25);
+      expect(gap(taken)).toBeGreaterThan(11);
       for (const b of ALL) expect(svg.includes(`>${b.name}</text>`)).toBe(true);
     }
     expect(over).toBeGreaterThan(2);
