@@ -4,6 +4,7 @@
  * The glow's clock is held at given times (sendit.glow.hold), so nothing here depends on wall time passing.
  */
 import { expect, test, type Page } from './test';
+import { settled } from './flight';
 import { openWindow, unfold } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -73,25 +74,32 @@ test('the glow moves along the lines, pauses, and stops with the toggle', async 
   expect(await glowOn(page)).toBe(true);
   // Only the trajectory, so all that is lit belongs to one cycle; nothing may be pending once its paths are drawn.
   await page.evaluate(() => { const w = (window as any).sendit; for (const b of w.bodies) w.viewSettings.pathModes[b] = 'hide'; w.store.set({ focus: w.bodies.indexOf('earth') }); });
+  // 5 days in low orbit: 81 revolutions, of which Auto draws the first few bright and the rest faint.
+  await page.evaluate(() => { const e = (window as any).sendit.editor; e.selectMission('sandbox'); e.setDuration(5 * 86400); });
+  await settled(page);
+  await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ paused: true, focus: w.bodies.indexOf('earth') }); w.camera.setDistance(2.4e7, true); });
   await page.waitForTimeout(1500);
-  // A jump of the held clock far past the last cycle starts a new one at that time.
+  // A jump of the held clock far past the last cycle starts a new one at that time. The head is on the faint revolutions, the 40th and the 50th.
   await heldAt(page, 1e6);
-  expect(await glowFrameAt(page, 1e6 + 0.5), 'a frame per glow position').toBe(true);
-  const a = await heldAt(page, 1e6 + 0.5);
-  expect(await glowFrameAt(page, 1e6 + 1), 'a frame per glow position').toBe(true);
-  const b = await heldAt(page, 1e6 + 1);
-  // Held in the pause (the default flight stays in low orbit: lit for 1.8 s of every 4.8 s): dark, and no more glow frames.
-  const dark = await heldAt(page, 1e6 + 4);
-  const still = await heldAt(page, 1e6 + 4.1);
+  expect(await glowFrameAt(page, 1e6 + 12), 'a frame per glow position').toBe(true);
+  const a = await heldAt(page, 1e6 + 12);
+  expect(await glowFrameAt(page, 1e6 + 15), 'a frame per glow position').toBe(true);
+  const b = await heldAt(page, 1e6 + 15);
+  // Held in the pause (the head runs for 24.3 s, its tail is gone 3 s later, and 3 s on the next pass begins): dark, and no more glow frames.
+  const dark = await heldAt(page, 1e6 + 28.5);
+  const still = await heldAt(page, 1e6 + 28.6);
   expect(still.frames).toBe(dark.frames);
   expect(changed(dark.data, still.data)).toBe(0);
-  expect(changed(a.data, dark.data), 'lit pixels').toBeGreaterThan(5);
-  expect(changed(a.data, b.data), 'the glow has moved').toBeGreaterThan(5);
-  // Toggle off: same picture as in the pause, and no glow frames on the real clock.
+  expect(changed(a.data, dark.data), 'lit pixels').toBeGreaterThan(500);
+  expect(changed(a.data, b.data), 'the glow has moved').toBeGreaterThan(500);
+  // Toggle off: no glow frames on the real clock, and the flight's lines are at their full opacity again.
+  const bright = () => page.evaluate(() => (window as any).sendit.scene.trajectory.material.opacity as number);
+  expect(await bright()).toBeCloseTo(0.4, 6);
   await page.evaluate(() => (window as any).sendit.glow.hold(null));
   await showMapFolds(page);
   await toggle(page).uncheck();
   expect(await glowOn(page)).toBe(false);
+  expect(await bright()).toBeCloseTo(0.9, 6);
   await page.waitForTimeout(500);
   const f0 = await page.evaluate(() => [(window as any).sendit.glow.frames(), (window as any).sendit.renders()]);
   await page.waitForTimeout(2000);

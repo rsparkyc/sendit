@@ -554,13 +554,14 @@ function folds(): HTMLElement[] {
   const inner = fold('A fold in a fold', hint('Set in a little from the one around it.'));
   const kept = keptFold('controls-kept', 'Nodes and passes', false, hint('It is still open the next time the app is loaded.'), inner);
   foldNote(kept, 'AN in 2 h 10 min');
+  foldNote(inner, 'turn 31.2°\nmax 40.0°');
   const panel = section('Time cursor', 'controls-panel', hint('A whole panel, named after the panel.'));
   setSummary(panel, 'T+1d 02:03:04');
   const whole = panelFold('controls-panel', panel);
   return [item({
     name: 'Fold', code: 'keptFold(), panelFold() · src/app/folds.ts, fold(), foldNote(), setSummary() · src/app/dom.ts',
     use: 'For what is needed now and then. Its line says in a few words what is in it.',
-    notes: ['keptFold: remembers being open, under its key.', 'panelFold: a whole panel, with setSummary for its note.', 'fold: forgets.'],
+    notes: ['keptFold: remembers being open, under its key.', 'panelFold: a whole panel, with setSummary for its note.', 'fold: forgets.', 'A note can have two short lines, with a line break between them.'],
     lines: [{ body: stack(kept), holds: open(kept) }, { body: stack(whole), holds: open(whole) }],
   })];
 }
