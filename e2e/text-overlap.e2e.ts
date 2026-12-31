@@ -98,6 +98,12 @@ test('Orbit, Δv, Launch, the number fields, the status bar and the timeline: no
   const range = page.locator('.planner .ui-step', { hasText: 'Search range' });
   await range.scrollIntoViewIfNeeded();
   expect(await problems(range)).toEqual([]);
+  // The planner at its narrowest: its dates whole.
+  await page.evaluate(() => (window as any).sendit.planner.open('transfer'));
+  const pl = page.locator('.planner');
+  await unfold(pl, 'Dates');
+  await pl.evaluate((e) => { (e as HTMLElement).style.width = '340px'; });
+  for (const row of await pl.locator('.pl-days > .ui-step').all()) expect(await problems(row), 'dates').toEqual([]);
   await page.evaluate(() => (window as any).sendit.planner.close());
   // A mission that begins on a launcher: what its ascent leaves, with the name of the stage that reaches orbit.
   await page.evaluate(() => (window as any).sendit.editor.selectMission('lunar-flyby'));
