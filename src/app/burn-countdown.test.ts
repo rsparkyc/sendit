@@ -39,7 +39,7 @@ describe('a click on a time in the Burns list', () => {
     expect(listTimeTip(6000, 'Time to separation, at')).toMatch(/^Time to separation, at T\+01:40:00 · .* UTC · click to show times as UTC/);
     expect(listTimeTip(6000, '')).toMatch(/^T\+01:40:00 · /);
     setTimeMode('utc');
-    expect(listTimeTip(6000, '')).toMatch(/^T\+01:40:00 MET · click to show times as MET/);
+    expect(listTimeTip(6000, '')).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC · T\+01:40:00 MET · click to show times as MET/);
   });
 });
 

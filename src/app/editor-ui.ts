@@ -1062,10 +1062,11 @@ export class NodesPanel {
       r.el.className = `node-row sep-row${s.selectedSeparation === sp.index && s.selectedNode === null ? ' selected' : ''}${e ? ' invalid' : ''}`;
       r.del.hidden = s.now !== null && sp.time <= s.now;
       setTimeEl(r.met, sp.time, 0, { text: () => separationCount(this.ctx.store.get(), sp.time), what: 'Time to separation, at' });
-      setText(r.name, `${rows[sp.dropped]?.tag ?? '?'} → ${rows[sp.next]?.tag ?? '?'}`);
+      const name = `${rows[sp.dropped]?.tag ?? '?'} → ${rows[sp.next]?.tag ?? '?'}`;
+      setText(r.name, name);
       const kg = sp.empty ? 'empty' : fmtKg(sp.propellantLeft);
       if (r.dv.textContent !== (sp.empty ? kg : `${kg} left`)) r.dv.replaceChildren(kg, ...(sp.empty ? [] : [el('span', { className: 'if-room', textContent: ' left' })]));
-      r.el.title = `Drops ${rows[sp.dropped]?.name ?? '?'}${sp.empty ? ', empty' : ` with ${fmtKg(sp.propellantLeft)} propellant`}`;
+      r.el.title = `${name}: drops ${rows[sp.dropped]?.name ?? '?'}${sp.empty ? ', empty' : ` with ${fmtKg(sp.propellantLeft)} propellant`}`;
       r.el.setAttribute('aria-label', `Separation ${sp.index + 1} at ${fmtTime(sp.time, 0)}`);
       setText(r.err, e ? e.join('; ') : '');
       r.err.hidden = !e;
@@ -1120,7 +1121,6 @@ export class NodesPanel {
       // Names are untrusted text (share links): textContent only.
       const nm = s.nodeNames[i] ?? '';
       setText(r.name, nm);
-      r.el.setAttribute('aria-label', `${burnLabel(s.nodeNames, i)} at ${fmtTime(x.burn.start, 0)}`);
       setTimeEl(r.met, x.burn.start, 0, { text: () => burnCount(this.ctx.store.get(), i), what: 'Time to ignition, at' });
       // Only a burn that has been flown has an actual result, shown in place of the delta-v asked for.
       // Until tracking has settled it, that is an estimate, with the part of the burn's 1σ still open.
@@ -1130,15 +1130,17 @@ export class NodesPanel {
       setText(r.dv, i < done ? (actual ? fmtDvFine(actual.deltaV) : '…') : asked);
       r.dv.title = i < done && actual ? `${fmtDvFine(actual.deltaV)}${open}, of ${asked} asked for${open ? `. ${TRACKING_HINT}` : ''}` : '';
       r.dv.classList.toggle('stale', stale && i < done);
-      setText(r.state, i < done ? (level === KNOWN ? 'actual' : 'estimated') : i < fired ? 'firing…' : 'planned');
-      // A burn still ahead is the usual case: said to a screen reader only.
-      r.state.classList.toggle('sr-only', i >= fired);
+      const state = i < done ? (level === KNOWN ? 'actual' : 'estimated') : i < fired ? 'firing…' : 'planned';
+      setText(r.state, state);
+      // A burn still ahead is the usual case, and one flown has a green number: said to a screen reader only.
+      r.state.classList.toggle('sr-only', state === 'planned' || state === 'actual');
+      r.el.setAttribute('aria-label', `${burnLabel(s.nodeNames, i)} at ${fmtTime(x.burn.start, 0)}${i < done ? `, flown, ${state} Δv` : i < fired ? ', firing' : ''}`);
       if (r.on) r.on.hidden = i < fired;
       r.del.hidden = i < fired;
       // The selected row's problems are spelled out in the editor (below its buttons); the row keeps
       // its ⚠ and border, so editing a burn never grows the list above the controls.
       const msgs = [...(e ?? []), x.short ? (staged ? `Not enough propellant in ${st?.name ?? 'this stage'}: this burn will be cut short. Separate before it, or split it across a separation.` : 'Not enough propellant: this burn will be cut short') : ''].filter(Boolean);
-      r.el.title = [`${nm || `Burn ${i + 1}`}, relative to ${frame}. Double-click to name it`, ...msgs].join('\n');
+      r.el.title = [`${nm || `Burn ${i + 1}`}, relative to ${frame}. Double-click to name it`, ...(i < done ? [`Flown: its Δv is the ${state} one`] : []), ...msgs].join('\n');
       setText(r.err, s.selectedNode === i ? '' : msgs.join('\n'));
       r.err.hidden = s.selectedNode === i || !msgs.length;
       want.push(r.el);

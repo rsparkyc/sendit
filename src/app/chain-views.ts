@@ -120,7 +120,7 @@ export function passText(f: FlybyReport, mu: number, far = FAR): { text: string;
       row('v∞ change (out − in)', fmtFlybyChange(f.mismatch)) +
       // (flyby.ts flybyBurn. The label is the same for every flyby: one that grew would move the rows under it.)
       row('Periapsis burn that makes it (at the lowest safe altitude if it is too low)', burn),
-    note: `turn ${turn}, max ${most}`,
+    note: `turn ${turn}\nmax ${most}`,
   };
 }
 
