@@ -1211,22 +1211,22 @@ test('flyby chain: the Tisserand Graph enlarged has its controls on the line of 
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const seen = await pl.locator('.pl-views').evaluate((root) => {
         const box = (e: Element) => e.getBoundingClientRect();
-        const where = root.querySelector('.pl-where')!;
+        const main = root.closest('.pl-chain-main')!;
         const wrong: string[] = [];
         const meet = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
         const tabs = [...root.querySelectorAll('.pl-view-tabs > button')], head = [...root.querySelectorAll('.pl-where-head > *, .pl-where-head select')];
-        // As opened, and scrolled to its end where it is higher than the window.
-        for (const top of [0, 1e4]) {
-          where.scrollTop = top;
+        // As opened, and scrolled a little: they go together.
+        for (const top of [0, 20]) {
+          main.scrollTop = top;
           for (const t of tabs) {
             if (t.scrollWidth > t.clientWidth || box(t).right > box(t.parentElement!).right + 0.5) wrong.push(`${t.textContent} is cut off`);
             for (const e of head) if (meet(box(t), box(e))) wrong.push(`${t.textContent} meets ${e.textContent}`);
             const r = box(t);
-            if (document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest('button') !== t) wrong.push(`${t.textContent} is covered`);
+            if (top === 0 && document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest('button') !== t) wrong.push(`${t.textContent} is covered`);
           }
           for (const e of head) if (box(e).right > box(root).right + 0.5) wrong.push(`${e.textContent} leaves the view`);
         }
-        where.scrollTop = 0;
+        main.scrollTop = 0;
         return { wrong, head: box(root.querySelector('.pl-where-pic')!).top - box(root).top };
       });
       expect(seen.wrong, `${width} × ${height}, ${css}`).toEqual([]);
@@ -1319,13 +1319,106 @@ test('flyby chain: the Tisserand Graph takes the map\'s place, reads out the nex
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: the Tisserand Graph enlarged scrolls away to the stops, the plots and the results, and small again all is as it was', async ({ page }) => {
+  const pl = await whereNext(page);
+  await viewTab(pl, 'Tisserand Graph').click();
+  const main = pl.locator('.pl-chain-main'), body = pl.locator('.pl-chain .pl-scroll'), strip = pl.locator('.pl-strip'), pic = pl.locator('.pl-where-pic');
+  const [stops, results, plot, foot] = [pl.locator('.pl-stop').first(), pl.locator('.pl-chain-result'), pl.locator('.pl-legplots .pl-canvas').first(), pl.getByRole('button', { name: /^Search dates/ })];
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  /** Everything's place, in the usual layout. */
+  const places = async () => { await frames(); return [await box(strip), await box(pic), await box(stops), await box(results), await box(foot), await body.evaluate((e) => e.scrollTop)]; };
+  /** The wheel, with the pointer over the middle of what is in view. */
+  const wheel = async (dy: number) => {
+    const b = await box(main), was = await main.evaluate((e) => e.scrollTop);
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.wheel(0, dy);
+    await expect.poll(() => main.evaluate((e) => e.scrollTop)).not.toBe(was);
+    await frames();
+  };
+  // Beside the results, one column, and a very low window.
+  for (const [width, height] of [[1310, 865], [460, 740], [460, 420]]) {
+    const at = `${width} × ${height}`;
+    await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+    await frames();
+    await body.evaluate((e) => { e.scrollTop = 60; });
+    const usual = await places();
+    await pl.getByRole('button', { name: 'Enlarge', exact: true }).click();
+    await frames();
+    // Large, from its top, with the first stop under it and the footer where it was.
+    const [m, s] = [await box(main), await box(strip)];
+    expect(Math.abs(s.y - m.y), at).toBeLessThan(1);
+    if (height > 700) {
+      expect(s.height, at).toBeGreaterThan(m.height - 60);
+      await expect(pl.locator('.pl-stop-row').first(), at).toBeInViewport({ ratio: 1 });
+      const row = await box(pl.locator('.pl-stop-row').first());
+      expect(row.y + row.height, at).toBeLessThanOrEqual(m.y + m.height + 1);
+    }
+    expect(await box(foot), at).toEqual(usual[4]);
+    await page.screenshot({ path: `${SHOTS}/4q-large-top-${width}x${height}.png` });
+    // One thing scrolls: nothing in it does by itself.
+    expect(await main.evaluate((e) => [...e.querySelectorAll('*')].filter((c) => !c.closest('select, svg') && /auto|scroll/.test(getComputedStyle(c).overflowY) && c.scrollHeight > c.clientHeight + 1).map((c) => c.className)), at).toEqual([]);
+    // What is pointed at is right after a scroll, too.
+    if (width === 1310) {
+      await wheel(80);
+      const p = await box(pl.locator('.pl-mark[data-ratio="3:4"]'));
+      await page.mouse.move(p.x + p.width / 2, p.y + p.height / 2);
+      await expect(pl.locator('.pl-where-text')).toContainText('3:4, back at Venus after 674 days');
+    }
+    // By the wheel over the map to everything else, which can be used.
+    await wheel(m.height - 100);
+    await expect(pl.locator('.pl-stop').last(), at).toBeInViewport();
+    await expect(pl.getByText('Add a stop:', { exact: true })).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/4q-large-scrolled-${width}x${height}.png` });
+    const shown = async (l: Locator) => {
+      for (let i = 0; i < 30; i++) {
+        const [a, b] = [await box(l), await box(main)];
+        if (a.y >= b.y && a.y + Math.min(a.height, 100) <= b.y + b.height) return;
+        await wheel(120);
+      }
+      throw new Error(`${at}: not reached by the wheel`);
+    };
+    await shown(plot);
+    const c = await box(plot), was = await pl.locator('.pl-leg-dates').first().textContent();
+    const mid = await main.evaluate((e) => e.scrollTop);
+    await page.mouse.click(c.x + c.width * 0.6, c.y + Math.min(80, c.height * 0.4));
+    await expect(pl.locator('.pl-leg-dates').first()).not.toHaveText(was!);
+    expect(await main.evaluate((e) => e.scrollTop), at).toBe(mid);
+    await shown(results);
+    await expect(pl.locator('.pl-legs')).toBeVisible();
+    await expect(foot).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: `${SHOTS}/4q-large-results-${width}x${height}.png` });
+    await pl.getByRole('button', { name: /^Undo/ }).click();
+    // Another tab of the planner and back: where it was left.
+    const left = await main.evaluate((e) => e.scrollTop);
+    await pl.getByRole('tab', { name: 'Transfer' }).click();
+    await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+    expect(await main.evaluate((e) => e.scrollTop), at).toBe(left);
+    // Small again, and by way of another view, all is where it was.
+    await wheel(-1e5);
+    await viewTab(pl, 'Chain').click();
+    await frames();
+    expect(await body.evaluate((e) => e.scrollTop), at).toBe(usual[5]);
+    await viewTab(pl, 'Tisserand Graph').click();
+    await pl.getByRole('button', { name: 'Smaller', exact: true }).click();
+    await plotsReady(pl);
+    expect(await places(), at).toEqual(usual);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: the Tisserand Graph enlarged takes no room from the routes or the top-down map, and its button says what it is', async ({ page }) => {
   const pl = await whereNext(page);
   await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
   await expect(pl.locator('.pl-chain.beside')).toHaveCount(1);
   const rest = [pl.locator('.pl-legs'), pl.locator('.pl-stop').first(), pl.locator('.pl-legplots .pl-canvas').first()];
-  const all = async (visible: boolean) => {
-    for (const part of rest) await expect(part).toBeVisible({ visible });
+  /** In the usual layout the results are beside the map, and the stops and the plots under it; enlarged, all are below it. */
+  const all = async (usual: boolean) => {
+    await expect(pl.locator('.pl-strip > .pl-chain-result')).toHaveCount(usual ? 1 : 0);
+    await expect(pl.locator('.pl-strip.big')).toHaveCount(usual ? 0 : 1);
+    for (const part of rest) await expect(part).toBeVisible();
+    if (usual) await expect(rest[0]).toBeInViewport({ ratio: 1 });
+    else for (const part of [rest[0], rest[2]]) await expect(part).not.toBeInViewport();
   };
   const enlarge = pl.getByRole('button', { name: 'Enlarge', exact: true });
   const smaller = pl.getByRole('button', { name: 'Smaller', exact: true });
