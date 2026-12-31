@@ -369,7 +369,7 @@ export interface MapLayers {
   /** Bodies whose lines are clear, and the one whose crossings come first. */
   strong: ReadonlySet<string>;
   home?: string;
-  /** The likeliest first: of two at one place that one is meant, and it is drawn over the others. */
+  /** The likeliest first: of two at one place that one is meant, and it is drawn over the others (`fromTop`). */
   points: readonly MapPoint[];
   /** What passes can do; `whole`: with the orbits beyond one pass. */
   passes: readonly { pass: Pass; color: string; whole: boolean }[];
@@ -389,6 +389,12 @@ export interface MapLayers {
 /** A place on the map: a point (`key`), a place on `main`'s line (`pump`), where two bodies' lines cross (`ids`), or just an orbit. */
 export interface Spot { orbit: Orbit; key?: string; pump?: number; ids?: [string, string] }
 export const spotOf = ({ key, orbit: { rp, ra }, pump }: MapPoint): Spot => ({ key, orbit: { rp, ra }, ...(pump === undefined ? {} : { pump }) });
+
+/** As they lie on the picture, the top one first: badges, diamonds, dots; of each those to be had, then the hollow ones. Drawn and pointed at in this order, so that what is seen is what is meant. */
+function fromTop(points: readonly MapPoint[], look: MapFrame['look']): MapPoint[] {
+  const seen = points.filter((p) => onLook(p.orbit, look));
+  return (['badge', 'diamond', 'dot'] as const).flatMap((shape) => [false, true].flatMap((hollow) => seen.filter((p) => p.shape === shape && !!p.hollow === hollow)));
+}
 
 /** What moves: what passes can do, the points, the ways between them, and the orbit pointed at and the one chosen. */
 export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | null, taken: readonly Box[] = [], id = 'pl-map'): string {
@@ -432,11 +438,12 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
     spots.push({ x: px - r, y: py - r, w: 2 * r, h: 2 * r });
   }
   const near = labeler(f.w, f.h, spots);
-  const of = (shape: MapPoint['shape']) => seen.filter((q) => q.p.shape === shape);
+  const up = fromTop(l.points, f.look).reverse().map((p) => ({ p, at: place(p.orbit) }));
+  const of = (shape: MapPoint['shape']) => up.filter((q) => q.p.shape === shape);
   const named = (p: MapPoint) => `class="${p.cls}"${Object.entries(p.data ?? {}).map(([k, t]) => ` data-${k}="${esc(String(t))}"`).join('')}`;
   const look = (p: MapPoint) => `fill="${p.hollow ? DARK : p.color}" stroke="${p.hollow ? p.color : p.dark ? DARK : '#fff'}" stroke-width="1.5"`;
-  for (const { p, at: [px, py] } of of('dot').reverse()) out.push(`<circle ${named(p)} cx="${fx(px)}" cy="${fx(py)}" r="${fx(p.size)}" ${look(p)}/>`);
-  for (const { p, at: [px, py] } of of('diamond').reverse()) {
+  for (const { p, at: [px, py] } of of('dot')) out.push(`<circle ${named(p)} cx="${fx(px)}" cy="${fx(py)}" r="${fx(p.size)}" ${look(p)}/>`);
+  for (const { p, at: [px, py] } of of('diamond')) {
     const k = p.size;
     out.push(`<path ${named(p)} d="M${fx(px)},${fx(py - k)}l${k},${k}l${-k},${k}l${-k},${-k}z" ${look(p)}/>`);
   }
@@ -444,7 +451,7 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
     const spot = p.label && p.shape !== 'badge' ? near(p.label, px, py, 1, 1) : null;
     if (spot) out.push(label(...spot, esc(p.label!), p.hollow ? 'dim' : 'leg'));
   }
-  for (const { p, at: [px, py] } of of('badge').reverse()) {
+  for (const { p, at: [px, py] } of of('badge')) {
     out.push(`<g ${named(p)}><circle cx="${fx(px)}" cy="${fx(py)}" r="${p.size}" fill="#1b2233" stroke="#fff" stroke-width="1.5"/>${label(px, py + 4, esc(p.label ?? ''), 'leg', 'text-anchor="middle"')}</g>`);
   }
   const ring = (cls: string, o: Orbit, r: number, color = '#ff7ac8', more = '') => {
@@ -460,31 +467,42 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
 
 /** How near is near enough, px: to a point, to where two lines cross, to the line. */
 const NEAR_POINT = 11, NEAR_CROSS = 7, NEAR_LINE = 6;
+/** A hollow point beside one to be had has to be this much nearer, px. */
+const HOLLOW = 3;
 /**
  * What a place on the picture, px, is about: a point when one is near, where two bodies' lines cross, `main`'s line, or just the
  * orbit there; null: no orbit (outside, or farthest below closest).
  */
 export function pointed(l: Pick<MapLayers, 'points' | 'main'>, g: Graph, f: MapFrame, px: number, py: number): Spot | null {
   const { x, y, orbit } = mapScale(f);
-  /** (`about`: how much nearer than the best before it one has to be.) */
-  const near = <T>(all: readonly T[], of: (t: T) => Orbit, within: number, about: (t: T, best: T) => number = () => 0): { t: T; d: number } | null => {
+  const off = (o: Orbit) => Math.hypot(x(o.rp) - px, y(o.ra) - py);
+  const near = <T>(all: readonly T[], of: (t: T) => Orbit, within: number): { t: T; d: number } | null => {
     let best: { t: T; d: number } | null = null;
     for (const t of all) {
       const o = of(t);
       if (!onLook(o, f.look)) continue;
-      const d = Math.hypot(x(o.rp) - px, y(o.ra) - py);
-      if (d <= within && (!best || d < best.d - about(t, best.t))) best = { t, d };
+      const d = off(o);
+      if (d <= within && (!best || d < best.d)) best = { t, d };
     }
     return best;
   };
-  // (Of the same kind at about one place the first, as the likeliest: a tour has many that can come next on one orbit.)
-  const point = near(l.points, (p) => p.orbit, NEAR_POINT, (p, q) => (p.shape === q.shape ? 0.5 : 0));
+  /** The pointer is on it, its edge included. */
+  const on = ({ orbit: o, shape, size }: MapPoint) => (shape === 'diamond' ? Math.abs(x(o.rp) - px) + Math.abs(y(o.ra) - py) : off(o)) <= size + 0.75;
+  const all = fromTop(l.points, f.look);
+  // On points: the one on top, not one hidden under it whose middle is nearer (a tour has dozens at one place, and WebKit's pointer is in whole pixels).
+  // Only of two kinds to be had, a diamond over a dot, the nearer: each has its own click.
+  const under = all.filter(on);
+  const top = under.filter((p, i) => !i || (!p.hollow && under.findIndex((q) => q.shape === p.shape) === i));
+  const touched = near(top, (p) => p.orbit, Infinity);
+  // Beside them: the nearest, but a hollow one only when it is clearly nearer.
+  const [full, hollow] = [false, true].map((h) => near(all.filter((p) => !!p.hollow === h), (p) => p.orbit, NEAR_POINT));
+  const point = touched ?? (full && !(hollow && hollow.d < full.d - HOLLOW) ? full : hollow);
   const cross = near(g.crosses, (c) => c.orbit, NEAR_CROSS);
   // (A point has crossings beside it: off the point itself, the nearer is meant.)
-  if (point && !(cross && point.d > point.t.size && cross.d < point.d - 1)) return spotOf(point.t);
+  if (point && !(cross && !touched && cross.d < point.d - 1)) return spotOf(point.t);
   if (cross) return { orbit: cross.t.orbit, ids: cross.t.ids };
-  const on = l.main && near<CurvePoint>([...l.main.near, ...l.main.all], (o) => o, NEAR_LINE);
-  if (on) return { orbit: { rp: on.t.rp, ra: on.t.ra }, pump: on.t.pump };
+  const line = l.main && near<CurvePoint>([...l.main.near, ...l.main.all], (o) => o, NEAR_LINE);
+  if (line) return { orbit: { rp: line.t.rp, ra: line.t.ra }, pump: line.t.pump };
   const o = orbit(px, py);
   return o && { orbit: o };
 }

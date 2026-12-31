@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { passLayers } from './pass-map';
-import { graph, graphSvg, mapFrame, mapScale, meets, onMap, orbitSize, overlaySvg, passInfo, passScene, pointed, reachOf, speedsText, spotOf, type MapBody, type PassMapData, type Spot } from './pass-map-view';
+import { graph, graphSvg, mapFrame, mapScale, meets, onMap, orbitSize, overlaySvg, passInfo, passScene, pointed, reachOf, speedsText, spotOf, type MapBody, type MapPoint, type PassMapData, type Spot } from './pass-map-view';
 import { arrivalLeast, type ChainResult, type Orbit } from './planning-layer';
 import { systemView } from './system-view';
 
@@ -57,7 +57,11 @@ describe('Where next? map', () => {
     expect(two('diamond')).toEqual([dot.key, 'other']);
     expect(two('dot')).toEqual([dot.key, dot.key]);
     // On a point itself it is that point, whatever crosses under it; the leg that arrives has its number to point at.
-    for (const q of l.points) expect(at(q.orbit)).toEqual(spotOf(q));
+    // (Venus's 2:3 takes more than one pass, and leg 2 has its number right over it: that is what is seen.)
+    const under = l.points.find((q) => q.key === 'return:2:3')!;
+    expect(under.hollow).toBe(true);
+    expect(at(under.orbit)?.key).toBe('leg:2');
+    for (const q of l.points) if (q !== under) expect(at(q.orbit)).toEqual(spotOf(q));
     expect(at(s.legs[0]!)).toEqual({ key: 'leg:1', orbit: { rp: s.legs[0]!.rp, ra: s.legs[0]!.ra } });
     const clear = g.crosses.find((c) => l.points.every(({ orbit: m }) => Math.hypot(x(m.rp) - x(c.orbit.rp), y(m.ra) - y(c.orbit.ra)) > 14))!;
     expect(at(clear.orbit)).toEqual({ orbit: clear.orbit, ids: clear.ids });
@@ -87,6 +91,32 @@ describe('Where next? map', () => {
       const { x } = mapScale(q);
       expect((x(MARS.orbit.ra) - x(MERCURY.orbit.rp)) / (q.r - q.l)).toBeGreaterThan(0.45);
     }
+  });
+
+  it('of points that lie on each other the one seen is meant, not a dead end hidden under it', () => {
+    const { x, y, orbit } = mapScale(f);
+    const [cx, cy] = [150, 100];
+    const point = (key: string, dx: number, dy: number, more: Partial<MapPoint> = {}): MapPoint => ({ key, orbit: orbit(cx + dx, cy + dy)!, shape: 'dot', color: '#fff', size: 7.5, takes: true, cls: key, ...more });
+    const dead = (key: string, dx: number, dy: number) => point(key, dx, dy, { size: 3, hollow: true, takes: false });
+    const none = { ...g, crosses: [] };
+    // (In any order in the list.)
+    for (const points of [[point('go', 0, 0), dead('dead', -0.6, -1.1), dead('beside', 9, 0)], [dead('beside', 9, 0), dead('dead', -0.6, -1.1), point('go', 0, 0)]]) {
+      const at = (dx: number, dy: number) => pointed({ points }, none, f, cx + dx, cy + dy)?.key;
+      // The pointer where WebKit has it, in whole pixels: nearer to the middle of the hidden one.
+      for (const [dx, dy] of [[-0.7, -0.8], [-0.6, -1.1], [0.4, 0.3], [-4, -4]]) expect(at(dx, dy)).toBe('go');
+      // One that shows can be pointed at; between the two, off both, the one to be had is meant.
+      expect(at(9.5, 0)).toBe('beside');
+      expect(pointed({ points: [point('go', 0, 0, { size: 3 }), dead('beside', 9, 0)] }, none, f, cx + 4.8, cy)?.key).toBe('go');
+      // Drawn in the same order: what is meant is on top.
+      const drawn = overlaySvg({ ...layers(d), points }, { ...WORDS, mu: MU, bodies: ALL }, f, null);
+      const lies = ['dead', 'beside', 'go'].map((k) => drawn.indexOf(`class="${k}"`));
+      expect(Math.min(...lies)).toBeGreaterThan(0);
+      expect(Math.max(...lies)).toBe(lies[2]);
+    }
+    // Of two to be had the one on top wherever it covers the other; where the other shows, that one.
+    const two = [point('first', 0, 0, { size: 5 }), point('second', 3, 0, { size: 5 })];
+    expect([2.5, 7].map((dx) => pointed({ points: two }, none, f, cx + dx, cy)?.key)).toEqual(['first', 'second']);
+    expect(x(two[0].orbit.rp) - cx + y(two[0].orbit.ra) - cy).toBeCloseTo(0, 6);
   });
 
   it('has names of its own for what is clipped, so that two maps can be on a page', () => {
