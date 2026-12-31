@@ -137,6 +137,14 @@ describe('times', () => {
   });
 });
 
+it('does not take the tests of a slow runner for long ones, nor lose a test that did become longer', () => {
+  const plan = S.makePlan(many, { weigh: S.weigher(times) });
+  const slow = new Set(plan.shards[2].units.flatMap((u) => u.tests)), longer = plan.shards[4].units[0].tests[0];
+  const t = S.record({}, plan, many.map((x) => (seconds(x) ? ran(x, seconds(x) * (slow.has(x.key) ? 1.6 : 1) * (x.key === longer ? 2 : 1)) : ran(x, 0, 0, 'skipped'))));
+  for (const x of many.filter((y) => slow.has(y.key))) expect(Math.abs(t[x.key][0] - seconds(x))).toBeLessThanOrEqual(0.05 * seconds(x) + 0.1);
+  expect(t[longer][0]).toBeGreaterThan(1.7 * times[longer][0]);
+});
+
 describe('the summary', () => {
   const [a, b, c] = ['a', 'b', 'c'].map((x) => test('webkit', `${x}.e2e.ts`, x));
   it('times a shard from its first test to its last, skipped ones apart', () => {

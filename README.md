@@ -1348,8 +1348,8 @@ same time. Nobody tunes it, and a new spec needs no change to `ci.yml`. How the 
 follows from the times too. (Playwright's own `--shard` counts tests, and most of WebKit's are skipped.)
 
 - **Times.** On `main`, once its browser jobs are green, `report` saves how long each test took in the Actions cache
-  (`browser-timings-v1-…`), which pull requests can read. A test is weighed by the median of its last 5 runs, since the
-  same test varies by up to 1.7 times between runners. A new test weighs as much as the average of its file, in a new
+  (`browser-timings-v1-…`), which pull requests can read. A test is weighed by the median of its last 5 runs, and the
+  times of a whole job on a slow runner are corrected before they are saved, since the same test varies by up to 1.7 times between runners. A new test weighs as much as the average of its file, in a new
   file as the engine's average, and a skipped one next to nothing.
 - **Without recorded times** (none saved yet, or a damaged file) the averages of each file in `scripts/ci-shards-seed.json`
   are used. They need no upkeep: a wrong time makes a shard longer, it never drops a test.

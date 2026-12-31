@@ -179,16 +179,24 @@ export function warnings(plan, actual) {
   return out;
 }
 
-/** The timings with a run's results added; tests that are gone are dropped. */
+/**
+ * The timings with a run's results added; tests that are gone are dropped. A slow runner slows all tests of its shard alike
+ * (up to 1.7 times), and they would then be taken for long ones, so each shard's times are divided by how much slower than
+ * planned it was, against the run's median shard.
+ */
 export function record(timings, plan, results) {
-  const byKey = new Map(results.map((t) => [t.key, t.results.at(-1)])), out = {};
-  for (const key of plannedTests(plan).sort()) {
+  const byKey = new Map(results.map((t) => [t.key, t.results.at(-1)])), out = {}, slowness = new Map();
+  const took = (key) => (byKey.get(key)?.status === 'passed' ? byKey.get(key).duration / 1000 : 0);
+  const ratios = plan.shards.map((s) => sum(s.units.flatMap((u) => u.tests).map(took)) / sum(s.units.map((u) => u.seconds)));
+  const usual = median(ratios.filter((x) => x > 0));
+  plan.shards.forEach((s, i) => s.units.forEach((u) => u.tests.forEach((key) => slowness.set(key, ratios[i] / usual))));
+  for (const key of [...slowness.keys()].sort()) {
     const r = byKey.get(key), was = timings[key] ?? [];
     if (r?.status !== 'passed' && r?.status !== 'skipped') {
       if (was.length) out[key] = was;
       continue;
     }
-    const now = r.status === 'skipped' ? 0 : Math.max(0.1, Math.round(r.duration / 100) / 10);
+    const now = r.status === 'skipped' ? 0 : Math.max(0.1, Math.round((took(key) / slowness.get(key)) * 10) / 10);
     // A test that began or ceased to be skipped starts over: the old times say nothing about it.
     out[key] = [...was.filter((x) => (x === 0) === (now === 0)), now].slice(-SAMPLES);
   }
