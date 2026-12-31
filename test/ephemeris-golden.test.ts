@@ -50,7 +50,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ChebyshevEphemeris } from '../src/physics/chebyshev-ephemeris';
-import { DAY, MASSIVE_BODIES, bodyIndex } from '../src/physics/solar-system';
+import { DAY, J2000_BODIES, MASSIVE_BODIES, bodyIndex } from '../src/physics/solar-system';
 import type { Burn } from '../src/physics/types';
 import { loadTestCore } from '../src/app/core-test-module';
 import { corePropagator } from '../src/app/core-propagate';
@@ -127,20 +127,20 @@ const SUBSETS: number[][] = [
 ];
 
 function evalDigests(order: number[]): Record<string, string> {
-  const pos = new Float64Array(3 * N);
-  const vel = new Float64Array(3 * N);
+  const pos = new Float64Array(3 * J2000_BODIES.length);
+  const vel = new Float64Array(3 * J2000_BODIES.length);
   const one = new Float64Array(6);
   const sp = new Float64Array(3 * N);
   const sv = new Float64Array(3 * N);
   const d = { positions: new Digest(), evaluateNull: new Digest(), evaluateVel: new Digest(), bodyState: new Digest(), evaluateBodies: new Digest() };
   for (const t of order) {
     eph.positions(t, pos);
-    d.positions.addAll(pos);
+    d.positions.addAll(pos, 3 * N);
     eph.evaluate(t, pos, null);
-    d.evaluateNull.addAll(pos);
+    d.evaluateNull.addAll(pos, 3 * N);
     eph.evaluate(t, pos, vel);
-    d.evaluateVel.addAll(pos);
-    d.evaluateVel.addAll(vel);
+    d.evaluateVel.addAll(pos, 3 * N);
+    d.evaluateVel.addAll(vel, 3 * N);
     for (let b = 0; b < N; b++) {
       eph.bodyState(b, t, one);
       d.bodyState.addAll(one);
