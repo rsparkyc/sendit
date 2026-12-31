@@ -6,7 +6,7 @@
  * sits on screen is the layout's business (layout.ts).
  */
 import { KeysDialog } from './keys-dialog';
-import { button, el, esc, fillBodySelect, note, noteHtml, section, setSummary, valueRowHtml } from './dom';
+import { button, clockButton, el, esc, fillBodySelect, note, noteHtml, section, setSummary, valueRowHtml } from './dom';
 import { fmtTime, otherTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL } from './timefmt';
 import { frameLabel, frameExplain, type FrameSpec } from './frames';
 import { hasSurfaceFrame } from './orientation';
@@ -66,18 +66,18 @@ export class Hud {
   // The status bar's second line is the "other mode" reference (data-time-other): it shows the instant in the other
   // form whatever the time-display setting is.
   private readonly tbDate = el('span', { className: 'tb-date', dataset: { timeOther: '1' } });
-  private readonly tbMet = el('button', { className: 'tb-met', type: 'button' });
+  private readonly tbMet = clockButton('', null, 'tb-met');
   private readonly chip = el('button', { className: 'chip', type: 'button', title: CHIP_TIP });
   private readonly key = el('span', { className: 'tb-key' });
   private readonly warp = el('span', { className: 'warp' });
   private readonly pauseBtn = button('', () => this.actions.togglePlay(), 'tb-btn');
   private readonly undoBtn = button('↶', () => this.actions.edits.undo(), 'tb-btn', { title: 'Undo the last plan edit (Ctrl or ⌘ Z)', ariaLabel: 'Undo the last plan edit' });
   private readonly redoBtn = button('↷', () => this.actions.edits.redo(), 'tb-btn', { title: 'Redo (Shift Ctrl or ⌘ Z)', ariaLabel: 'Redo the edit' });
-  private readonly focusSel = el('select', { title: 'Focus' });
-  private readonly kindSel = el('select', { title: 'Frame type', className: 'frame-kind' });
-  private readonly centerSel = el('select', { title: 'Frame center' });
+  private readonly focusSel = el('select', { className: 'ui-input', title: 'Focus' });
+  private readonly kindSel = el('select', { className: 'ui-input frame-kind', title: 'Frame type' });
+  private readonly centerSel = el('select', { className: 'ui-input', title: 'Frame center' });
   private readonly frameNote = note('hint', '', 'frame-note');
-  private readonly secondarySel = el('select', { title: 'Body held fixed on the frame x axis' });
+  private readonly secondarySel = el('select', { className: 'ui-input', title: 'Body held fixed on the frame x axis' });
   private readonly readouts = el('div', { className: 'readouts' });
   private readonly perf = el('div', { className: 'perf' });
   private readonly loading = el('div', { className: 'loading', role: 'status' });

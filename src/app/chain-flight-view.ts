@@ -2,7 +2,7 @@
 import { orbitText } from './capture-orbit';
 import type { ChainFlight, ChainRow } from './chain-flight';
 import { chainRemedies, needsOf, noneText, remedyButton, remedyTexts, shortText } from './chain-remedy';
-import { esc, noteHtml, type NoteLevel } from './dom';
+import { buttonHtml, esc, noteHtml, type NoteLevel } from './dom';
 import { dvMagnitude, G0, nodesOf, separationsOf, stageCutoffMass } from './nodes';
 import { BODIES } from './physics';
 import { plannerDate } from './timefmt';
@@ -63,7 +63,7 @@ export function chainOutcome(f: ChainFlight, choose: boolean, changed = false): 
   // A button each, for what the player may want of it; nothing changes without a click (chain-editor.ts).
   const offers = remedyTexts(remedies, needs, choose, past).map((t, i) => {
     const r = remedies[i];
-    const button = !changed && (r.vehicle || r.preset || r.capture || (r.capture === null && !past)) ? ` <button type="button" class="ui-btn small" data-remedy="${i}">${esc(remedyButton(r))}</button>` : '';
+    const button = !changed && (r.vehicle || r.preset || r.capture || (r.capture === null && !past)) ? ` ${buttonHtml(remedyButton(r), 'small', `data-remedy="${i}"`)}` : '';
     return ` <div class="pl-remedy">${esc(t)}${button}</div>`;
   }).join('');
   const looser = last.low ? 'An orbit with a higher periapsis or a lower apoapsis stays clear of it.' : last.leg === 'capture' && !remedies.some((r) => r.capture !== undefined) ? 'A looser orbit (a higher apoapsis) takes less.' : '';

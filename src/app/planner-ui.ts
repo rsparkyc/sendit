@@ -22,7 +22,7 @@
  * first, then closes the window.
  */
 import type { ChunkPool } from './chunk-pool';
-import { el, esc, fact, fillBodySelect, formatMet, note, noteHtml, setLevel, tabStrip, type TabStrip } from './dom';
+import { el, entryButton, esc, fact, fillBodySelect, formatMet, note, noteHtml, setLevel, tabStrip, type TabStrip } from './dom';
 import { followBurn, setStages } from './nodes';
 import type { FeatureWindow, Layout } from './layout';
 import { DAY_SLACK, dayAt, dayStart, fmtDay, fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
@@ -781,22 +781,19 @@ export class PlannerWindow {
     const list = el('div', { className: 'pl-oplist', role: 'radiogroup', ariaLabel: 'Launch opportunities' });
     for (const o of ops) {
       const chosen = o === this.chosenOp;
-      const b = el('button', {
-        type: 'button',
-        className: `pl-op${o.allowed ? '' : ' blocked'}`,
-        disabled: !o.allowed,
-        innerHTML: `<b>${esc(fmtDate(o.t))}</b> <span>azimuth ${o.azimuthDeg.toFixed(2)}°</span> <span>${o.allowed ? (inTime(o) ? `${((sel.tDep - o.t) / 3600).toFixed(1)} h before departure` : 'too late for this departure') : 'outside the range-safety corridor'}</span>`,
-      });
-      b.setAttribute('role', 'radio');
-      b.setAttribute('aria-checked', String(chosen));
-      b.onclick = () => {
+      const b = entryButton([], () => {
         this.chosenOp = o;
         for (const x of list.children) {
           x.setAttribute('aria-checked', String(x === b));
         }
         sayChosen();
         this.syncUse();
-      };
+      }, 'box', {
+        role: 'radio',
+        ariaChecked: String(chosen),
+        disabled: !o.allowed,
+        innerHTML: `<b>${esc(fmtDate(o.t))}</b> <span>azimuth ${o.azimuthDeg.toFixed(2)}°</span> <span>${o.allowed ? (inTime(o) ? `${((sel.tDep - o.t) / 3600).toFixed(1)} h before departure` : 'too late for this departure') : 'outside the range-safety corridor'}</span>`,
+      });
       list.append(b);
     }
     this.opsBox.append(note('hint', `Liftoffs from ${launchSite(l.site).name} into a ${inc.toFixed(1)}° parking orbit whose plane contains the departure asymptote (two planes, each crossed once a day). Proposed: the last allowed one before departure.`), list);

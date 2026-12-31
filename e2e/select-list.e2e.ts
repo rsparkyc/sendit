@@ -313,4 +313,25 @@ test.describe('in the app', () => {
     expect(all.length).toBeGreaterThan(30);
     expect(all.filter(([a, m, n]) => a !== 'none' || m || (n as number) > 1)).toEqual([]);
   });
+
+  test('closed, they all look the same; the quiet ones differ by their box alone', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${BASE}/`);
+    await ready(page);
+    await page.evaluate(() => {
+      const { layout } = (window as any).sendit;
+      for (const k of layout.windows.keys()) layout.openWindow(k);
+      for (const d of document.querySelectorAll<HTMLDetailsElement>('.float-win details')) d.open = true;
+    });
+    const looks = (quiet: boolean) => page.locator('select:visible').evaluateAll((xs, q) => {
+      const seen = xs.filter((s) => s.classList.contains('quiet') === q).map((s) => { const c = getComputedStyle(s); return [(s as HTMLElement).offsetHeight, c.font, c.color, c.padding, c.border, c.borderRadius, c.backgroundColor, c.backgroundPosition].join(' | '); });
+      return { n: seen.length, looks: [...new Set(seen)] };
+    }, quiet);
+    const plain = await looks(false), quiet = await looks(true);
+    expect(plain.n).toBeGreaterThan(15);
+    expect(plain.looks).toHaveLength(1);
+    expect(quiet.n).toBeGreaterThan(5);
+    expect(quiet.looks).toHaveLength(1);
+    expect(quiet.looks[0].split(' | ').slice(0, 3)).toEqual(plain.looks[0].split(' | ').slice(0, 3));
+  });
 });

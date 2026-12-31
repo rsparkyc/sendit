@@ -9,7 +9,7 @@
  * Nothing here is about a planet in particular: which have such moons, the units and the axes follow from the body data.
  */
 import { captureFault } from './capture-orbit';
-import { el, esc, noteHtml } from './dom';
+import { el, entryButton, esc, noteHtml } from './dom';
 import { DurationField } from './duration-field';
 import { drawer } from './chain-views';
 import { flybySvg, motionOf, passFrame, type PassMotion } from './flyby-view';
@@ -922,10 +922,7 @@ export class MoonEditor {
     const over = this.flown && (this.flown.ok || this.host.tour()?.body === this.view.central);
     this.others.hidden = tours.length < 2 || !!over || !!this.live || !!this.hand;
     this.others.replaceChildren(...(this.others.hidden ? [] : tours.map((t, i) => {
-      const b = el('button', { type: 'button', className: 'pl-op', disabled: this.working !== null, innerHTML: `<b>${span(likelyOf(t))}</b> <span>${days(t.days)}</span> <span>${passesOf(t.stops)}</span>${has !== null && has < likelyOf(t)[1] ? ` <span class="${has < likelyOf(t)[0] ? 'bad' : 'warnc'}">${has < likelyOf(t)[0] ? 'too much' : 'may be too much'}</span>` : ''}` });
-      b.setAttribute('role', 'radio');
-      b.setAttribute('aria-checked', String(i === this.pick));
-      b.onclick = () => { this.pick = i; if (this.flown) this.change(); this.selected = null; this.saveDraft(); this.render(); };
+      const b = entryButton([], () => { this.pick = i; if (this.flown) this.change(); this.selected = null; this.saveDraft(); this.render(); }, 'box', { role: 'radio', ariaChecked: String(i === this.pick), disabled: this.working !== null, innerHTML: `<b>${span(likelyOf(t))}</b> <span>${days(t.days)}</span> <span>${passesOf(t.stops)}</span>${has !== null && has < likelyOf(t)[1] ? ` <span class="${has < likelyOf(t)[0] ? 'bad' : 'warnc'}">${has < likelyOf(t)[0] ? 'too much' : 'may be too much'}</span>` : ''}` });
       return b;
     })));
   }
@@ -936,16 +933,14 @@ export class MoonEditor {
     if (!stops.length) return this.list.replaceChildren();
     const radius = distanceMode() === 'radius';
     const unit = orbitSize(tourLook(view.central), { rp: 1, ra: 1 }).replace(/^\S+ × \S+ /, '');
-    const head = el('div', { className: 'pl-tour-row head', innerHTML: `<span></span><span>Stop</span><span>Date</span><span>${radius ? 'Radius' : 'Altitude'}, km</span><span title="Closest and farthest from the center of ${esc(nameOf(view.central))}">Orbit after, ${esc(unit)}</span><span>Burns, m/s</span>` });
+    const head = el('div', { className: 'ui-entry-head pl-tour-row head', innerHTML: `<span></span><span>Stop</span><span>Date</span><span>${radius ? 'Radius' : 'Altitude'}, km</span><span title="Closest and farthest from the center of ${esc(nameOf(view.central))}">Orbit after, ${esc(unit)}</span><span>Burns, m/s</span>` });
     this.list.replaceChildren(head, ...stops.map((z, i) => {
       const o = orbitAfter(view.central, z);
       const alt = z.altitude + (radius ? bodyRadius(z.body) : 0);
       const dv = burnsOf(z);
       const name = stopName(view.central, z, i).replace(/^\d+\. /, '');
-      const b = el('button', { type: 'button', className: 'pl-tour-row', title: `${plannerDate(z.t)}, ${days((z.t - stops[0].t) / DAY)} after the arrival`, dataset: { stop: String(i), kind: z.kind },
+      const b = entryButton([], () => this.select(i), 'pl-tour-row', { ariaExpanded: String(i === selected), title: `${plannerDate(z.t)}, ${days((z.t - stops[0].t) / DAY)} after the arrival`, dataset: { stop: String(i), kind: z.kind },
         innerHTML: `<span>${z.kind === 'pass' ? i : ''}</span><span>${esc(name)}</span><span>${fmtDay(z.t)}</span><span>${Number.isFinite(alt) ? Math.round(alt / 1e3).toLocaleString('en-US') : '—'}</span><span>${o ? orbitSize(tourLook(view.central), o, true) : '—'}</span><span>${dv >= 0.05 ? dv.toFixed(1) : '·'}</span>` });
-      b.setAttribute('aria-expanded', String(i === selected));
-      b.onclick = () => this.select(i);
       return el('div', { role: 'listitem', className: 'pl-tour-stop' }, b, i === selected ? this.detail(z, i) : null);
     }));
   }
