@@ -3,6 +3,7 @@
  * as an hour's (T+1174d 03:14:37, 2030-03-29 14:10:07 UTC): the events of the Results window above all, and the other places
  * where it once was. Measured by overlap.ts, in every form of the clock, at the windows' own widths and the narrowest.
  */
+import { CHAIN_LINK } from '../src/app/owner-chain-fixture';
 import { expect, test, type Locator, type Page } from './test';
 import { settled } from './flight';
 import { textProblems } from './overlap';
@@ -106,4 +107,35 @@ test('Orbit, Δv, Launch, the number fields, the status bar and the timeline: no
   await page.setViewportSize({ width: 800, height: 700 });
   await page.evaluate(() => { document.querySelector('.topbar .chip')!.textContent = '✗ Projected: atmospheric entry'; });
   expect(await problems(page.locator('.topbar'))).toEqual([]);
+});
+
+test('A pass as planned and as expected now: its two dates stay in the popup of its mark, and in a narrow Correct course', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto(`${BASE}/${CHAIN_LINK}&v=1~venus~in:venus~884092232.252~6~1~1.1837~1.1891~27.2568~0~`);
+  await page.waitForFunction(() => {
+    const s = (window as any).sendit?.store.get();
+    return s && s.plannedState === 'ready' && s.replay?.plan === s.plan && s.replay.preview === null && s.replayStatus === 'idle';
+  }, null, { timeout: 120_000 });
+  await page.evaluate(() => (window as any).sendit.camera.setDistance(1.6e9, true));
+  const pop = page.locator('.tap-pop');
+  for (const m of ['met', 'utc', 'tdb'] as const) {
+    await clock(page, m);
+    await page.locator('.label.planned-pass .text').filter({ hasText: 'Planned Venus' }).click();
+    await expect(pop.locator('.pass-now')).toBeVisible();
+    // (Nothing cuts it off there: it would run out over the map.)
+    const past = await pop.evaluate((e) => e.querySelector('.pass-now table')!.getBoundingClientRect().right - (e.getBoundingClientRect().right - parseFloat(getComputedStyle(e).paddingRight)));
+    expect(past, m).toBeLessThanOrEqual(1);
+    expect(await problems(pop), m).toEqual([]);
+    await pop.getByRole('button', { name: 'Dismiss' }).click();
+  }
+  await page.locator('.cb-course').click();
+  const pl = page.locator('.planner');
+  await unfold(pl, 'The flight as planned');
+  for (const width of [460, 340]) {
+    await pl.evaluate((e, w) => { (e as HTMLElement).style.width = `${w}px`; }, width);
+    for (const m of ['met', 'utc', 'tdb'] as const) {
+      await clock(page, m);
+      expect(await problems(pl.locator('.pl-course')), `${width} px, ${m}`).toEqual([]);
+    }
+  }
 });

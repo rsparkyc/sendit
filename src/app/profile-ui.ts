@@ -5,7 +5,7 @@
  */
 import { bestEstimate } from './ahead';
 import { ask } from './ask-dialog';
-import { el } from './dom';
+import { dayAndTime, el, esc } from './dom';
 import type { Editor } from './editor';
 import { keptFold } from './folds';
 import { burnsIgnited, nowT } from './flight';
@@ -30,7 +30,7 @@ export function passTable(s: AppState, i: number | null): HTMLElement | null {
   const x: ReadoutSource = { s: { ...s, selectedPass: i }, orbit: null, target: null, frame: [], shownDv: () => null };
   const says = (id: string) => readout(id).value(x) ?? '—';
   const head = el('tr', {}, el('th'), el('th', { textContent: 'Planned' }), el('th', { textContent: 'Now' }));
-  const rows = ROWS.map(([name, k]) => el('tr', { title: TIPS[k] ?? '' }, el('th', { textContent: name }), el('td', { textContent: says(`pp-${k}`) }), el('td', { textContent: says(`pn-${k}`) })));
+  const rows = ROWS.map(([name, k]) => el('tr', { title: TIPS[k] ?? '' }, el('th', { textContent: name }), el('td', { innerHTML: dayAndTime(esc(says(`pp-${k}`))) }), el('td', { innerHTML: dayAndTime(esc(says(`pn-${k}`))) })));
   const off = says('pp-off');
   const bad = !!readout('pp-off').bad?.(x);
   return el('div', { className: 'pass-now' },
@@ -90,7 +90,7 @@ export class PlannedPasses {
       const go = button(bodyName(p.planned.body), () => this.pick(i), 'small');
       go.disabled = past;
       go.title = past ? 'Flown' : 'Correct for this pass';
-      return el('tr', { className: past ? 'past' : '' }, el('td', {}, go), el('td', { textContent: `${passHeight(p.planned)}, ${passTime(p.planned.t)}` }), el('td', { textContent: `${p.off?.onPlan || past || !p.now ? '' : `${passHeight(p.now)}, `}${offText(p)}${byChance(s.tour, p.planned) ? ' · by chance, not in the tour' : ''}` }));
+      return el('tr', { className: past ? 'past' : '' }, el('td', {}, go), el('td', { innerHTML: dayAndTime(esc(`${passHeight(p.planned)}, ${passTime(p.planned.t)}`)) }), el('td', { textContent: `${p.off?.onPlan || past || !p.now ? '' : `${passHeight(p.now)}, `}${offText(p)}${byChance(s.tour, p.planned) ? ' · by chance, not in the tour' : ''}` }));
     });
     const kids: HTMLElement[] = [];
     const table = (of: HTMLElement[]) => el('table', { className: 'pl-table' }, el('thead', {}, el('tr', {}, el('th', { textContent: 'Pass' }), el('th', { textContent: 'Planned' }), el('th', { textContent: 'Now' }))), el('tbody', {}, ...of));

@@ -346,6 +346,7 @@ kbd { font: 12px var(--mono); padding: 1px 5px; border: 1px solid var(--line); b
 .lb-table th, .lb-table td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
 .lb-table th { color: var(--muted); font-weight: 500; }
 .lb-table td.num { text-align: right; }
+.lb-table :is(.num, .lb-date) { white-space: nowrap; }
 .lb-table tr.me { background: rgba(125, 255, 176, 0.14); outline: 1px solid rgba(125, 255, 176, 0.6); }
 .lb-table .tag { color: var(--muted); }
 .you { color: var(--accent); }
