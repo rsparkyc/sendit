@@ -1078,6 +1078,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   pixels (more on touch) collapse into one cluster ("Burn 1 +2") that fans out on a tap; items far in
   time from the cursor fade; markers behind a body are drawn faded, without a name (the selected item and failures keep
   theirs), and are not tappable. A marker whose name is hidden is still tappable (the map picks within 28 px on touch).
+  A moon whose orbit is under 28 px in radius on the screen is left out (`far-moons.ts`): no name, no dot, and a click there gets its
+  planet. The focus, the target and the center of the frame always stay.
 - **Which apsides are marked** (`apsides.ts`, #234): always the next apoapsis and periapsis after the time cursor (with the cursor inside a
   burn, the first ones after that burn), the first ones after each burn still to be flown and after the selected burn, and the
   selected and locked ones; of the body whose sphere the craft is in. The others are all marked while the flight lists up to 40
