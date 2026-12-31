@@ -219,7 +219,8 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   const all: { ways: Ways; from: Int32Array; dep: number[]; arr: number[]; angles: number[][] }[] = [];
   let dep = grid(search.from, search.to, step[0]);
   if (!dep.length) dep = [(search.from + search.to) / 2];
-  const latest = Math.min(search.range.to, search.until ?? Infinity);
+  // (The end itself is where the next chunk of planet positions begins, which there may not be.)
+  const latest = Math.min(search.range.to - 1, search.until ?? Infinity);
   let evaluations = 0;
   segments.forEach(({ at: i, returns }, k) => {
     const spec = legs[i];
