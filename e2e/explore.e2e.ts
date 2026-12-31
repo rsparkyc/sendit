@@ -106,8 +106,33 @@ test('exploring: from planet to planet by clicking, back and another way; the ch
   await pl.getByRole('button', { name: 'Step back' }).click();
   await trail(['Earth', 'Venus', 'Earth', '2:1 Earth', 'Jupiter']);
 
-  // Leaving brings back the chain as it was, and coming back what was explored.
+  // In any layout and font all of it is within the map, and nothing is on anything else.
   await pl.getByRole('button', { name: /^Smaller/ }).click();
+  const wrong = await pl.evaluate((root) => {
+    const out: string[] = [];
+    const style = document.head.appendChild(document.createElement('style'));
+    const was = root.style.width;
+    for (const font of ['letter-spacing: 0', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) for (const width of [400, 460, 720, 984, 1310, 1387]) {
+      style.textContent = `.planner .pl-where :not(svg, svg *) { ${font} !important; }`;
+      root.style.width = `${width}px`;
+      const at = `${width} px wide, ${font}`;
+      const where = root.querySelector('.pl-where')!.getBoundingClientRect();
+      const parts = [...root.querySelectorAll<HTMLElement>('.pl-where-head > *, .pl-where-pic, .pl-where-text, .pl-explore-foot > *')].filter((e) => e.getClientRects().length);
+      const rects = parts.map((e) => ({ name: e.className || e.textContent!, r: e.getBoundingClientRect() }));
+      if (!rects.some(({ name }) => name === 'pl-explore-trail')) out.push(`${at}: no steps shown`);
+      rects.forEach(({ name, r }, i) => {
+        if (r.left < where.left - 0.5 || r.right > where.right + 0.5 || r.bottom > where.bottom + 0.5) out.push(`${at}: ${name} leaves the map`);
+        for (const o of rects.slice(i + 1)) if (Math.min(r.right, o.r.right) - Math.max(r.left, o.r.left) > 0.5 && Math.min(r.bottom, o.r.bottom) - Math.max(r.top, o.r.top) > 0.5) out.push(`${at}: ${name} is on ${o.name}`);
+      });
+    }
+    style.remove();
+    root.style.width = was;
+    return out;
+  });
+  expect(wrong).toEqual([]);
+  await page.mouse.move(2, 2);
+
+  // Leaving brings back the chain as it was, and coming back what was explored.
   await explore.click();
   await expect(text).toHaveText(chainText);
   expect(await stops(pl)).toEqual(chain);

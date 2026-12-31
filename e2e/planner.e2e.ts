@@ -1988,7 +1988,7 @@ test('flyby chain: the Tisserand Graph follows a drag and nothing in it moves, w
         Object.assign(root.style, { left: '8px', top: '40px', width: `${width}px`, height: '865px' });
         const say = (what: string) => out.push(`${width} px wide, ${font}, pickers at least ${picker} px: ${what}`);
         const where = root.querySelector<HTMLElement>('.pl-where')!.getBoundingClientRect();
-        const parts = [...root.querySelectorAll<HTMLElement>('.pl-where-head > *, .pl-where-head select, .pl-where-pic, .pl-where-text, .pl-where-leg > *')];
+        const parts = [...root.querySelectorAll<HTMLElement>('.pl-where-head > *, .pl-where-head select, .pl-where-pic, .pl-where-text, .pl-where-leg > *')].filter((e) => e.getClientRects().length); // (Exploring has parts of its own there, not shown now: explore.e2e.ts.)
         const rects = parts.map((e) => ({ e, r: e.getBoundingClientRect() }));
         for (const [i, { e, r }] of rects.entries()) {
           if (r.left < where.left - 0.5 || r.right > where.right + 0.5) say(`${e.className || e.title} leaves the map`);
