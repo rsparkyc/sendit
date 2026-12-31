@@ -106,8 +106,8 @@ export interface Mark {
 
 type Step = { orbit: VirtualOrbit; swapped: boolean };
 
-/** What has the keys before the orbit does: a modal, a popover, the end of the flight being dragged (flight-end.ts). */
-const BUSY = 'dialog[open], [popover]:popover-open, .tl-end.dragging';
+/** What has the keys before the orbit does: a modal, a popover, the end of the flight (flight-end.ts) or a separation (timeline.ts) being dragged. */
+const BUSY = 'dialog[open], [popover]:popover-open, .tl-end.dragging, .tick.sep.dragging';
 
 export class VirtualOrbitMap {
   private motion: Motion | null = null;

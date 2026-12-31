@@ -421,16 +421,20 @@ test('a button held goes on when its step moves it away from under the pointer (
   await page.evaluate(() => { const w = (window as any).sendit.layout.windows.get('launch'); w.state.w = 370; w.win.render(); });
   const name = 'Inertial launch azimuth', plus = row(page, name).locator('.ui-step-btn.inc');
   await seal(page);
-  const n = await undos(page), top = (await plus.boundingBox())!.y;
+  const liftoff = () => plan<number>(page, 'start.params.0');
+  const n = await undos(page), top = (await plus.boundingBox())!.y, lifts = await liftoff();
   const { box, x, y } = await hold(page, name, 6);
   // (The first step away from the reference launch adds a line to the summary above.)
   expect((await plus.boundingBox())!.y - top).toBeGreaterThan(8);
-  expect(await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('.ui-step-btn.inc'), [x, y]), 'the pointer is not on it any more').toBe(false);
+  // (The held button itself: the + of the row above, Liftoff's, may have come under the pointer instead.)
+  expect(await plus.evaluate((b, [px, py]) => b.contains(document.elementFromPoint(px, py)), [x, y]), 'the pointer is not on it any more').toBe(false);
   // A hand is never quite still.
   await page.mouse.move(x + 1, y + 1);
   await repeats(plus, 1);
+  expect(await liftoff(), 'the row above is not stepped by the hold').toBe(lifts);
   await page.mouse.up();
   await rests(page, box);
+  expect(await liftoff(), 'nor by letting go').toBe(lifts);
   expect(await undos(page)).toBe(n + 1);
 });
 
