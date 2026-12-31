@@ -9,7 +9,7 @@
  */
 import { burnsIgnited, firingBurn, nowMet } from './flight';
 import type { AppState } from './store';
-import { bothTimes, onTimeMode, otherTime, predictedNote, setTimeMode, TIME_MODE_LABEL, timeMode, timeTip } from './timefmt';
+import { bothTimes, fmtTime, onTimeMode, otherTime, predictedNote, setTimeMode, TIME_MODE_LABEL, timeMode, timeTip } from './timefmt';
 
 let on = false;
 const listeners = new Set<() => void>();
@@ -57,8 +57,8 @@ export function burnCount(s: Clock, i: number): string {
 /** A separation at mission time t: the time to it, or that it is done. */
 export const separationCount = (s: Clock, t: number): string => (s.now !== null && t <= s.now ? 'done' : countdownText(t - nowMet(s)));
 
-/** The tooltip of a time in the list. `what` says what its countdown is to ("Time to separation, at"); '' for a row without one. */
+/** The tooltip of a time in the list: first the time itself, which a narrow window cuts off. `what` says what its countdown is to ("Time to separation, at"); '' for a row without one. */
 export function listTimeTip(tMission: number, what: string): string {
   if (on) return `${what ? `${what} ` : ''}${bothTimes(tMission)} · click to show times as ${TIME_MODE_LABEL.utc}${predictedNote(tMission)}`;
-  return timeMode() === 'met' ? `${otherTime(tMission)} · click to count down${predictedNote(tMission)}` : timeTip(tMission);
+  return `${fmtTime(tMission)} · ${timeMode() === 'met' ? `${otherTime(tMission)} · click to count down${predictedNote(tMission)}` : timeTip(tMission)}`;
 }

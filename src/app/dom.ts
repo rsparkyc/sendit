@@ -78,6 +78,9 @@ export function fillBodySelect(sel: HTMLSelectElement, value: (i: number) => str
   });
 }
 
+/** A text with dates in it as HTML that never breaks inside a date. */
+export const wholeDays = (text: string): string => esc(text).replace(/\d{4}-\d\d-\d\d/g, '<span class="nowrap">$&</span>');
+
 /** Mission elapsed time, e.g. "T+2d 03:14:05.2" (s may be negative). */
 export function formatMet(s: number, decimals = 1): string {
   if (!Number.isFinite(s)) return '—';

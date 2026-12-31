@@ -310,14 +310,15 @@ const fx = (v: number) => v.toFixed(1);
 const DARK = '#0b0f18';
 const open = (cls: string, f: MapFrame, more: string) => `<svg class="${cls}" viewBox="0 0 ${f.w} ${f.h}" width="${f.w}" height="${f.h}" ${more} xmlns="http://www.w3.org/2000/svg">`;
 const label = (px: number, py: number, t: string, cls = '', more = '') => `<text x="${fx(px)}" y="${fx(py)}" class="lbl ${cls}" ${more}>${t}</text>`;
+const overlaps = (b: Box, all: readonly Box[]): boolean => all.some((t) => b.x < t.x + t.w && t.x < b.x + b.w && b.y < t.y + t.h && t.y < b.y + b.h);
 const clipFor = (f: MapFrame) => `<rect x="${f.l}" y="${f.t}" width="${fx(f.r - f.l)}" height="${fx(f.b - f.t)}"/>`;
 
 /**
  * What does not move while a dot is dragged: the axes and the planets' lines, those of `strong` clear and with their v∞ written
- * on them, the others faint. `taken`: where its texts are, for the labels over it. `id`: this map's own
+ * on them, the others faint. `taken`: where its texts are, for the labels over it. `keep`: where none may be. `id`: this map's own
  * on the page.
  */
-export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>, id = 'pl-map'): { svg: string; taken: Box[] } {
+export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>, id = 'pl-map', keep: readonly Box[] = []): { svg: string; taken: Box[] } {
   const { x, y } = mapScale(f);
   const { axes: AXES, unit, ticks, about } = f.look;
   const out = [open('pl-graph', f, 'aria-hidden="true"')];
@@ -359,7 +360,7 @@ export function graphSvg(g: Graph, f: MapFrame, strong: ReadonlySet<string>, id 
   const spots: Box[] = [];
   const free = (b: Box): boolean => {
     if (b.x < f.l + 1 || b.x + b.w > f.r - 1 || b.y < f.t + 1 || b.y + b.h > f.b - 1) return false;
-    if (spots.some((t) => b.x < t.x + t.w && t.x < b.x + b.w && b.y < t.y + t.h && t.y < b.y + b.h)) return false;
+    if (overlaps(b, spots) || overlaps(b, keep)) return false;
     spots.push(b);
     return true;
   };
@@ -458,6 +459,18 @@ function fromTop(points: readonly MapPoint[], look: MapFrame['look']): MapPoint[
   const all = points.filter((p) => onLook(p.orbit, look));
   const seen = all.filter((p) => !p.under);
   return [...(['badge', 'diamond', 'dot'] as const).flatMap((shape) => [false, true].flatMap((hollow) => seen.filter((p) => p.shape === shape && !!p.hollow === hollow))), ...all.filter((p) => p.under)];
+}
+
+/** The clear room around a badge that the texts of the bodies' lines keep out of, px. */
+const BADGE_ROOM = 4.5;
+/** The room of the badges, if one of them lies over a text of the graph; else none. (In whole pixels: while a dot is dragged the graph is drawn again only for these.) */
+export function badgesOver(points: readonly MapPoint[], f: MapFrame, taken: readonly Box[]): Box[] {
+  const { x, y } = mapScale(f);
+  const all = points.filter((p) => p.shape === 'badge' && onLook(p.orbit, f.look)).map((p): Box => {
+    const r = p.size + BADGE_ROOM;
+    return { x: Math.round(x(p.orbit.rp)) - r, y: Math.round(y(p.orbit.ra)) - r, w: 2 * r, h: 2 * r };
+  });
+  return all.some((b) => overlaps(b, taken)) ? all : [];
 }
 
 /** What moves: what passes can do, the points, the ways between them, and the orbit pointed at and the one chosen. */
