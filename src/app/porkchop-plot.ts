@@ -482,8 +482,9 @@ export class PorkchopPlot {
     const [w, h] = [this.tip.offsetWidth, this.tip.offsetHeight];
     // Within what is in view of the plot, where the window has scrolled part of it away.
     const box = this.canvas.getBoundingClientRect();
-    const pane = this.root.closest('.pl-scroll')?.getBoundingClientRect() ?? box;
-    const top = Math.max(t, pane.top - box.top) + 2, bottom = Math.min(t + g.h, pane.bottom - box.top) - 2;
+    // (The planner's part under the map scrolls, or, with the map enlarged, both together.)
+    const panes = ['.pl-scroll', '.pl-chain-main'].flatMap((q) => this.root.closest(q)?.getBoundingClientRect() ?? []);
+    const top = Math.max(t, ...panes.map((p) => p.top - box.top)) + 2, bottom = Math.min(t + g.h, ...panes.map((p) => p.bottom - box.top)) - 2;
     const dot = this.state.dot;
     const avoid = [...(to.ok ? [to] : []), ...(dot && inView(this.view!, dot) ? [dot] : [])].map((q) => ({ x: g.px(q.x), y: g.py(q.y) }));
     const s = labelSpot(p, avoid, { w, h }, { l: l + 2, t: top, r: l + g.w - 2, b: Math.max(bottom, top + h) });
@@ -764,13 +765,14 @@ export class PorkchopPlot {
       }
       return seen[Math.floor(seen.length / 2)] ?? null;
     };
-    const taken: PlotPoint[] = [];
+    /** Boxes of the names drawn so far: of a text from x along the line y, with a gap around it. */
+    const taken: { l: number; r: number; y: number }[] = [];
+    const box = (text: string, x: number, y: number) => ({ l: x - 2, r: x + c.measureText(text).width + 2, y });
     for (const { seg, sides, strokes } of lines) {
       const m = sides && middle(seg);
       if (!m) continue;
       // (Near the right edge they go left of the line's middle.)
       const x = Math.min(m.x + 6, l + w - 56);
-      for (const dy of [-10, 12]) taken.push({ x: x + 10, y: m.y + dy }, { x: x + 34, y: m.y + dy });
       c.font = '600 12px system-ui, sans-serif';
       c.strokeStyle = 'rgba(0,0,0,0.75)';
       c.lineWidth = 3;
@@ -779,14 +781,17 @@ export class PorkchopPlot {
       sides.forEach((text, i) => {
         c.strokeText(text, x, m.y + [-6, 16][i]);
         c.fillText(text, x, m.y + [-6, 16][i]);
+        taken.push(box(text, x, m.y + [-6, 16][i]));
       });
     }
     c.font = FONT;
     c.fillStyle = 'rgba(255,255,255,0.85)';
     for (const { seg, label } of lines) {
       const m = label && middle(seg);
-      if (!m || taken.some((q) => Math.abs(q.x - m.x - 2) < 24 && Math.abs(q.y - m.y + 2) < 14)) continue;
-      taken.push({ x: m.x + 2, y: m.y - 2 });
+      if (!m) continue;
+      const b = box(label, m.x + 2, m.y - 2);
+      if (taken.some((q) => q.l < b.r && b.l < q.r && Math.abs(q.y - b.y) < 14)) continue;
+      taken.push(b);
       c.fillText(label, m.x + 2, m.y - 2);
     }
   }

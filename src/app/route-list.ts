@@ -1,11 +1,11 @@
 /**
- * "Suggest routes" in the Flyby chain tab: sequences of planets that could get from the first stop to another planet with
+ * The Routes view of the Flyby chain tab: sequences of planets that could get from the first stop to another planet with
  * a small launch, each on the best real dates there are for it. The sequences come from a search without dates
  * (planning/routes.ts); then dates are looked for in each, as "Search dates" does (route-finder.ts, route-dates.ts), and the
- * list goes by what those take. It takes the top-down map's place while it is wanted, as "Where next?" does. A click on a
+ * list goes by what those take. It takes the top-down map's place while it is wanted, as the Tisserand Graph does. A click on a
  * route makes it the chain, on the dates found (chain-editor.ts).
  */
-import { el, note, setText } from './dom';
+import { el, note, setText, wholeDays } from './dom';
 import type { Ratio, Route, RouteQuery } from './planning-layer';
 import type { FoundDates } from './route-dates';
 import { ranked, RouteFinder, type FinderHost, type RouteRow } from './route-finder';
@@ -25,6 +25,9 @@ export interface RouteListHost extends FinderHost {
   /** Make it the chain, on the dates found; null: they are still to be found. */
   use(route: Route, found: FoundDates | null): void;
 }
+
+/** Set a text with dates in it. */
+const write = (e: HTMLElement, text: string): void => { if (e.textContent !== text) e.innerHTML = wholeDays(text); };
 
 export class RouteList {
   private readonly title = el('span', { className: 'pl-routes-from' });
@@ -160,7 +163,7 @@ export class RouteList {
       }
       sorted = !moved();
     }
-    setText(this.said, this.text(sorted));
+    write(this.said, this.text(sorted));
     this.mark();
   }
 
@@ -197,7 +200,7 @@ export class RouteList {
     const is = !found ? 'looking' : found.flyable ? 'found' : 'none';
     dv.dataset.is = is;
     setText(dv, !found ? 'finding dates…' : found.flyable ? `${(found.result.totalDv / 1e3).toFixed(2)} km/s` : 'no dates found');
-    setText(more, !found ? '' : found.flyable ? this.details(route, found) : 'On no date looked at is every flyby high enough.');
+    write(more, !found ? '' : found.flyable ? this.details(route, found) : 'On no date looked at is every flyby high enough.');
   }
 
   private details(r: Route, { times, result, at }: FoundDates): string {

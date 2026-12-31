@@ -140,12 +140,12 @@
 }
 .pl-stop.dragging { z-index: 2; background: rgb(var(--win-rgb)); box-shadow: 0 0 0 1px var(--edge-strong); opacity: 0.85; }
 .pl-stop.dragging .pl-grip { cursor: grabbing; }
-.pl-stop[data-drop]::after { content: ''; position: absolute; z-index: 3; background: var(--text); border-radius: 2px; inset: auto 0; height: 3px; }
-.pl-stop[data-drop="above"]::after { top: -3px; }
-.pl-stop[data-drop="below"]::after { bottom: -3px; }
+/* (It goes by the stop's row: the last card has the arrival under that.) */
+.pl-stop[data-drop] > .pl-stop-row { position: relative; }
+.pl-stop[data-drop] > .pl-stop-row::after { content: ''; position: absolute; z-index: 3; background: var(--text); border-radius: 2px; inset: auto 0; height: 3px; }
+.pl-stop[data-drop="above"] > .pl-stop-row::after { top: -3px; }
+.pl-stop[data-drop="below"] > .pl-stop-row::after { bottom: -3px; }
 .pl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; font-size: var(--fs-small); color: var(--text-2); }
-/* (The planets and their label go on a line of their own when there is little room beside the two buttons.) */
-.pl-chips > .pl-chips { flex: 1 1 260px; }
 .pl-chip { min-height: 22px; padding: 1px 7px; font-size: var(--fs-small); border-radius: 11px; }
 .pl-choice { flex: 1 1 auto; }
 .pl-budget-out { min-width: 5.5em; }
@@ -221,34 +221,43 @@
 .pl-map { position: relative; flex: 1 1 0; min-height: 0; }
 .pl-map-pic { position: absolute; inset: 0; }
 .pl-map-pic > svg { display: block; }
-.pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; font-size: var(--fs-small); color: var(--text); }
-/* Where the next pass can go (pass-map.ts), in the map's place, taller and just as wide, so that the results beside it stay as they are: a picture, and under it room for its longest texts. */
-.pl-map-btns { position: absolute; right: 5px; bottom: 5px; display: flex; gap: 4px; }
-.pl-map-btns > .ui-btn { white-space: nowrap; }
+.pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; color: var(--text); }
+/* A map of orbits (pass-map.ts), where the next pass can go or a tour of moons: a picture, and under it room for its longest texts. The Tisserand Graph is in the map's place, taller and just as wide, so that the results beside it stay as they are. */
 .pl-map[hidden], .pl-where[hidden], .pl-routes[hidden] { display: none; }
 .pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(147px, min(66cqh + 27px, 100% - 170px), 507px); }
-/* Enlarged, it has all there is above the footer. */
-.pl-strip.where.big, .beside .pl-strip.where.big { flex: 1 0 100%; border-bottom: 0; }
-.pl-strip.where.big > .pl-chain-result { display: none; }
-.pl-strip.where.big ~ .pl-scroll { visibility: hidden; }
+/* Enlarged, it has all there is above the footer but for the first stop, which says that there is more: the map scrolls away with the rest, and the results are there too (chain-editor.ts arrange). */
+.pl-chain-main:has(> .pl-strip.big) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.pl-chain-main > .pl-strip.where.big { flex: none; min-height: calc(100% - 44px); }
+.pl-chain-main > .pl-strip.big ~ .pl-scroll { flex: none; overflow: visible; }
+.pl-strip.big > .pl-views > .pl-where { flex: 1 0 auto; overflow: visible; }
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
 .beside .pl-views { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
-.beside .pl-strip.big > .pl-views { flex: 1 1 0; width: auto; border-right: 0; }
+/* A name of two words stays on one line, small and enlarged. */
+.pl-view-tabs > button { white-space: nowrap; }
 /* The tabs and the map's own controls are on one line there, for a taller map: it is as tall as before there were tabs. */
 .pl-strip.big > .pl-views { position: relative; }
 .pl-strip.big .pl-view-tabs { position: absolute; z-index: 2; inset: 0 auto auto 0; width: 20em; border-right: 1px solid var(--edge); }
-.pl-strip.big .pl-where-head { position: sticky; top: 0; z-index: 1; box-sizing: border-box; min-height: 27px; padding: 0 6px 0 calc(20em + var(--sp-2)); font-size: var(--fs-text); background: var(--panel-solid); border-bottom: 1px solid var(--edge); }
+.pl-strip.big > .pl-views .pl-where-head { box-sizing: border-box; min-height: 27px; padding: 0 6px 0 calc(20em + var(--sp-2)); font-size: var(--fs-text); background: var(--panel-solid); border-bottom: 1px solid var(--edge); }
 .pl-where-head, .pl-routes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); padding: 4px 6px; font-size: var(--fs-small); color: var(--text-2); }
 :is(.pl-where-head, .pl-routes-head) > label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 :is(.pl-where-head, .pl-routes-head) > .ui-btn { margin-left: auto; }
 .pl-where-pic { position: relative; flex: 1 1 0; min-height: 130px; outline-offset: -2px; }
 .pl-where-pic.can { cursor: pointer; }
-.pl-where-svg { position: absolute; inset: 0; }
+/* (The pointer is on the picture, never on a dot of it: a dot is replaced as the map is drawn again, and WebKit then never says that the pointer left.) */
+.pl-where-svg { position: absolute; inset: 0; pointer-events: none; }
 .pl-where-svg > svg { display: block; }
 .pl-where-text { flex: none; padding: 2px 6px 4px; font-size: var(--fs-small); line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--text); }
 .pl-where-first, .pl-where-text .pl-room > :first-child > :first-child { font-weight: 600; }
-.pl-where.noted > .pl-where-text { visibility: hidden; }
+/* Why the map waits, in the readout's place: over nothing, and nothing moves for it. */
+.pl-where-said { flex: none; position: relative; }
+.pl-where-said > .pl-map-note { inset: 2px 6px auto; }
+.pl-where.noted .pl-where-text { visibility: hidden; }
 .pl-where-caveat { color: var(--text-2); }
+/* Too narrow for both on one line: the tabs, and the controls under them. */
+@container (max-width: 450px) {
+  .pl-strip.big .pl-view-tabs { right: 0; width: auto; border-right: 0; }
+  .pl-strip.big > .pl-views .pl-where-head { padding: 31px 6px 4px; }
+}
 /* The legs that the orbit chosen can be. */
 .pl-where-leg { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 0 6px 6px; font-size: var(--fs-small); }
 .pl-where-leg > .ui-btn { white-space: nowrap; }
@@ -268,20 +277,18 @@
 .pl-route-row[aria-pressed="true"] > :is(.pl-route-dv:not([data-is="found"]), .pl-route-more) { color: var(--on-text-2); }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
 .pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
-.waiting > :is(.pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .ui-fold, .pl-result-body) { opacity: 0.35; transition-delay: 0.1s; }
+.waiting > :is(.pl-map-pic, .pl-where-pic, .pl-pass-pic, .ui-fold, .pl-result-body), .waiting .pl-where-text { opacity: 0.35; transition-delay: 0.1s; }
 .pl-card-title { font-weight: 600; }
 .pl-verdict { font-weight: 600; }
-.pl-kv { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); margin: 0; }
-.pl-kv dt { color: var(--text-2); }
-.pl-kv dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
 /* A flyby's numbers: a longer number must not leave its label less room, which could then take another line. */
-.pl-flyby-card .pl-kv { grid-template-columns: minmax(0, 1fr); }
-.pl-flyby-card .pl-kv dd { white-space: nowrap; text-align: left; }
+.pl-pass-numbers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px var(--sp-2); }
+.pl-pass-numbers > .ui-kv { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; gap: inherit; }
+.pl-pass-numbers > .ui-kv > b { white-space: nowrap; text-align: left; }
 .pl-card-res { grid-column: 1 / -1; }
 @container (min-width: 1000px) {
-  .pl-flyby-card .pl-kv { grid-template-columns: minmax(0, 1fr) auto; }
-  .pl-flyby-card .pl-kv dd { text-align: right; }
-  .pl-flyby-card .pl-kv::after { content: '−88,888,888 km radius'; grid-column: 2; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pl-pass-numbers { grid-template-columns: minmax(0, 1fr) auto; }
+  .pl-pass-numbers > .ui-kv > b { text-align: right; }
+  .pl-pass-numbers::after { content: '−88,888,888 km radius'; grid-column: 2; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
 }
 .pl-root svg .lbl { fill: #cfd6e4; font: 11px var(--mono, monospace); paint-order: stroke; stroke: #0b0f18; stroke-width: 3px; stroke-linejoin: round; }
 .pl-root svg .lbl.leg { fill: #fff; }
@@ -374,20 +381,12 @@
 .pl-moons.beside .pl-strip.where { flex-basis: clamp(200px, min(62cqh, 100% - 150px), 620px); }
 .pl-moons.beside .pl-where { contain: strict; flex: 1 1 0; width: auto; border-right: 0; }
 .pl-moons.beside .pl-tour-found { flex: 0 0 clamp(396px, 44cqw, 560px); align-content: start; padding: var(--sp-2) var(--sp-3); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; border-left: 1px solid var(--edge); }
-/* Enlarged as in the Flyby chain tab: all there is above the footer. What is beside it keeps its width and stays where it is scrolled to. */
-.pl-moons .pl-strip.where.big { flex: 1 0 100%; }
+/* Enlarged, it has all there is above the footer. What is beside it keeps its width and stays where it is scrolled to. */
+.pl-moons .pl-strip.where.big { flex: 1 0 100%; border-bottom: 0; }
+.pl-moons .pl-strip.big ~ .pl-scroll { visibility: hidden; }
 .pl-strip.big ~ .pl-tour-close { display: none; }
 .pl-moons.beside .pl-chain-main { position: relative; }
 .pl-tour-column:has(> .pl-strip.big) + .pl-tour-found { position: absolute; inset: 0 0 0 auto; width: clamp(396px, 44cqw, 560px); visibility: hidden; }
-.pl-tour-pic { position: relative; flex: 1 1 0; min-height: 0; display: flex; }
-/* (The pointer is on the picture, never on a dot of it: a dot is replaced as the map is drawn again, and WebKit then never says that the pointer left.) */
-.pl-tour-pic .pl-where-svg { pointer-events: none; }
-/* (Above the numbers of the axis.) */
-.pl-tour-pic > .pl-map-btns { right: 14px; bottom: 40px; }
-/* (Two lines, whatever they say.) */
-.pl-tour-text { min-height: calc(2 * 1.35 * var(--fs-small) + 6px); }
-.pl-tour-text > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-tour-text > :only-child { white-space: normal; }
 .pl-tour-result, .pl-tour-numbers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; line-height: 1.4; }
 .pl-tour-sums td { font-variant-numeric: tabular-nums; }
 .pl-tour-sums :is(th, td):not(:first-child) { text-align: right; padding-right: 0; padding-left: var(--sp-2); white-space: nowrap; }
@@ -402,7 +401,7 @@
 /* One stop a line; the one looked at is open under its line. */
 .pl-tour { max-width: 600px; }
 .pl-tour[hidden] { display: none; }
-.pl-tour-row { width: 100%; display: grid; grid-template-columns: 18px minmax(60px, 1.4fr) 76px 58px minmax(80px, 1.2fr) 46px; gap: 0 6px; align-items: baseline; padding: 3px 4px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; border-radius: var(--radius); }
+.pl-tour-row { width: 100%; display: grid; grid-template-columns: 18px minmax(60px, 1.4fr) 79px 61px minmax(80px, 1.2fr) 49px; gap: 0 3px; align-items: baseline; padding: 3px 4px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; border-radius: var(--radius); }
 button.pl-tour-row { cursor: pointer; }
 button.pl-tour-row:hover { background: var(--surface-1); }
 button.pl-tour-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
@@ -413,10 +412,11 @@ button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
 .pl-tour-row.head { align-items: end; font-size: var(--fs-small); color: var(--text-2); }
 .pl-tour-stop + .pl-tour-stop { border-top: 1px solid var(--edge); }
 .pl-tour-detail { display: grid; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-2) 28px; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.pl-tour-detail .nowrap { white-space: nowrap; }
+.nowrap { white-space: nowrap; }
 
 /* Correct course (course-ui.ts): a short form, not stretched across a wide window. */
 .pl-course .pl-scroll > * { max-width: 40rem; }
+@container (min-width: 440px) { .pl-waiting td:not(:first-child) { white-space: nowrap; } }
 
 /* The pass looked at or being picked, under the map: always in view, whatever is scrolled. */
 .pl-tour-close { flex: none; display: flex; gap: var(--sp-2); height: 100px; padding: 6px; border-bottom: 1px solid var(--edge); background: #0b0f18; font-size: var(--fs-small); line-height: 1.35; font-variant-numeric: tabular-nums; }
@@ -428,10 +428,16 @@ button.pl-tour-row[aria-expanded="true"] { background: var(--surface-2); }
 .pl-tour-picker[hidden], .pl-next[hidden] { display: none; }
 .pl-tour-said { display: grid; gap: 4px; line-height: 1.4; }
 .pl-next { max-height: 236px; overflow-y: auto; border: 1px solid var(--edge); border-radius: var(--radius); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
-.pl-next-row { width: 100%; display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 74px 58px 50px 38px 62px; gap: 0 5px; align-items: baseline; padding: 3px 6px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; }
+.pl-next-row { width: 100%; display: grid; grid-template-columns: 10px minmax(70px, 1.2fr) 77px 67px 53px 41px 65px; gap: 0 2px; align-items: baseline; padding: 3px 6px; text-align: left; font: var(--fs-text)/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text); background: none; border: 0; }
 .pl-next-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-next-row > :nth-child(n + 4) { text-align: right; }
 .pl-next-row small { color: var(--text-2); }
+/* In the narrowest windows both lists still show all their columns. */
+@container (max-width: 435px) {
+  .pl-tour-row { grid-template-columns: 12px minmax(0, 1fr) 73px 48px 76px 40px; }
+  .pl-next-row { grid-template-columns: 8px minmax(0, 1fr) 72px 60px 38px 31px 39px; }
+  .pl-next-row.dead > :last-child { white-space: normal; } /* ("dead end") */
+}
 .pl-next-row.head { position: sticky; top: 0; align-items: end; font-size: var(--fs-small); color: var(--text-2); background: var(--panel-solid); }
 .pl-next-row.head > span { white-space: normal; }
 .pl-next-row.dead { color: var(--text-2); }
@@ -443,7 +449,8 @@ button.pl-next-row:focus-visible { outline: 2px solid var(--text); outline-offse
 @container (max-height: 640px) { .pl-tour-close { height: 78px; } }
 /* The flight as planned against the one expected now (profile-ui.ts): one pass, also in the popup of its mark on the map, and all. */
 .pass-now { display: grid; gap: var(--sp-1); }
-.pass-now .pl-table :is(th, td) { white-space: nowrap; }
+/* (Only a time breaks, between its day and its time of day: two dates side by side are wider than the popup, or a narrow window.) */
+.pass-now .pl-table :is(th, td):not(:has(.nowrap)) { white-space: nowrap; }
 .pass-off { font-size: var(--fs-text); color: var(--text); }
 .pass-off.off { color: var(--warn); }
 .pl-planlist { max-height: 16rem; overflow-y: auto; }

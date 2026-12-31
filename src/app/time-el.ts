@@ -11,7 +11,7 @@
  * them all in place (no per-element listeners to leak).
  */
 import { burnCountdown, listTimeTip, nextListTime, onBurnCountdown } from './burn-countdown';
-import { setText } from './dom';
+import { dayAndTime, esc, setText } from './dom';
 import { fmtTime, nextTimeMode, onTimeMode, setTimeMode, timeMode, timeTip } from './timefmt';
 
 const CLS = 'time-toggle';
@@ -57,7 +57,9 @@ function refresh(x: HTMLElement): void {
   const d = Number(x.dataset.d ?? 0);
   const count = counts.get(x);
   const text = count && burnCountdown() ? count.text() : null;
-  setText(x, text ?? fmtTime(t, d));
+  const shown = text ?? fmtTime(t, d);
+  // (Where one may take two lines, in the narrowest windows, it breaks between its day and its time of day.)
+  if (x.textContent !== shown) x.innerHTML = dayAndTime(esc(shown));
   x.classList.toggle('counting', text !== null);
   x.title = !Number.isFinite(t) ? '' : count ? listTimeTip(t, count.what) : timeTip(t);
 }

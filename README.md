@@ -755,18 +755,19 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     resonant changes length.
   - The tab opens with Earth, Venus, Earth on the first dates after the mission's start on which that can be flown
     (`opening-chain.ts`: five launch windows that come back every 8 years less 2.4 days; looked at over 1950 to 2100, every one can be flown).
-  - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and "Where next?". "Suggest routes" and "Where next?" before
-    the planets under "Add a stop" open the last two. "Enlarge" is for "Where next?" only: another view has its usual size, and "Where next?" is as large as it was on the way back. Enlarged, the tabs share a line with its own controls.
-  - "Where next?", over the pinned map (`pass-map.ts`, drawn by `pass-map-view.ts`, math in `src/planning/tisserand.ts`)
-    puts a map of orbits in its place: closest to the Sun across, farthest up (a Tisserand graph). Every planet from Mercury to Pluto has its
+  - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and Tisserand Graph.
+    "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls,
+    and it scrolls away with the rest of the tab, which is under it: the stops, the plots and the results.
+  - The Tisserand Graph tab, over the pinned map (`PassMap` in `pass-map.ts`, math in `src/planning/tisserand.ts`)
+    puts a map of orbits in its place: closest to the Sun across, farthest up. Every planet from Mercury to Pluto has its
     lines there, in its color: all orbits on one line meet that planet at the same v∞, the number on it. The planets of the chain, and those the pass can
     reach, are clear, the others faint. The axes go by orbital speed (−1/√r), so that the inner planets get two thirds of the map and Pluto is still on it,
-    and they never change. "Enlarge" gives the map the room of the results and the plots, and twice as many lines.
+    and they never change. "Enlarge" makes the map as large as the tab, with twice as many lines; the results and the plots are then a scroll down.
     The legs are points, from their real solutions. The thick line is every orbit the flyby looked at can leave on, as a pass keeps v∞: from the
     planet's real position and velocity then, so a leg flown and a return are exactly on it (`test/planning-tisserand.test.ts`); as far as one
     pass at the lowest safe altitude turns, and thin beyond. White dots are returns to that planet; a click adds the pass and its resonant leg.
     Diamonds are the other planets the line reaches, in the chain or not, each at the orbit that meets it slowest; pointing at one
-    says the v∞ there and whether one pass is enough, and a click makes it the next stop. Leaving the first
+    says the v∞ there and whether one pass is enough, and a click makes it the next stop. A leg's number says which leg it is; a click chooses its orbit. Leaving the first
     stop, the line is the launch's: every direction, no returns, and no flyby needed. Each of these looks for dates at once, and is one Undo step with them.
   - Any other point of that map is an orbit too, best where the lines of two planets cross. Pointing says its period, the v∞ at each planet it meets, and whether
     the pass looked at gives it. A click chooses it, and the row below lists the legs it can be (`leg-choice.ts`): between two stops that are neighbors already, or with
@@ -776,7 +777,9 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     Aiming only chooses dates: every cost shown is burns.
   - **Capture with a planet's moons** (`moon-editor.ts`; map `moon-map.ts`, words and goals `moon-view.ts`, by hand `moon-hand.ts`), in the same tab, wherever a planet has a moon worth
     a flyby: for a plan whose flight arrives there ("Capture with its moons…"), or after a chain (the last stop's "moons" choice). Nothing in it names a planet: the moons, axes, goals and colors come from
-    the body list, and `moon-view-made-up.test.ts` runs them about a made-up giant. All the useful moons' lines are on one map of orbits; each dot is the orbit after a stop. "Enlarge" gives this map too all the room above the footer.
+    the body list, and `moon-view-made-up.test.ts` runs them about a made-up giant. All the useful moons' lines are on one map of orbits; each dot is the orbit after a stop.
+    - That map and the Tisserand Graph are one control (`OrbitMap` in `pass-map.ts`, drawn by `pass-map-view.ts`), so pointing, the keys, "Enlarge" (over the picture, at the right), the waiting state
+      and the text under it are the same in both. Each host (`PassMap`, `MoonMap`) gives it points, lines and a goal (`MapLayers`), the words, and what a click does. `/controls.html` shows it with fixed data.
     - "Find a tour" searches; "Build by hand" shows every pass that can come next, as dots on the map (larger: less still to spend; hollow: a dead end) and in a list, with a picture of the pass under the map.
       A stop can be chosen again, taken out, or given a date or lowest altitude, and "Find the rest" goes on from the passes picked. What is still to spend does not know the time left, so that is shown beside it.
     - Costs are burns, as a range: what flying a tour has taken, against what the search has (`likely` in `moon-types.ts`). After flying, what it took is shown with what was searched for.
@@ -784,7 +787,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     - Tours are searched and flown in a planner worker of their own, so that another planner job does not end one that takes minutes.
     - A flown tour is kept beside the plan (`kept-tour.ts`), undone and saved with it, but is never in the plan or a link: its burns are one line in the burn list and one band on the timeline. The plan it makes is also saved as the flight as planned (`profile.ts`). What counts as coming by a body, and as the same pass at another time, goes by the body's own orbit (`pass-scale.ts`): moons come round in days. One not flown yet is kept in the browser for that flight.
     - Radiation is not modeled.
-  - "Suggest routes", the Routes tab beside "Where next?", lists whole sequences in the map's place (`route-list.ts`), each on real
+  - The Routes tab lists whole sequences in the map's place (`route-list.ts`), each on real
     dates. It works in two steps:
     1. Which sequences to try (`src/planning/routes.ts`: about 0.3 s for up to 3 flybys, 1 to 2 s for 4, 4 s for 5). This knows no dates:
        planets move on circles in one plane, a pass turns no more than the lowest safe altitude allows, and same-planet
@@ -1073,6 +1076,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   Where the line goes over from one edit's flight to another's (`seams.ts`) the stretch between the two samples is left out: not drawn, not smoothed, and no place read or picked there.
   AN / DN marks, the Events list and the timeline follow a few times a second; the error band is off until the release. After it the last
   edit's flight is drawn to its end in one go before the full replay, which is what is scored, takes its place.
+- **The line between its samples** (`smooth-path.ts`): a long flight has as few as 26 samples a revolution of a low orbit, so the page adds
+  points between them, by the same interpolation that places the spacecraft. Around the time cursor and now they leave corners of 0.9
+  degrees, up to a cap of 13,500 points. The rest of the line gets points of its own, as fine in every revolution: 1.7 to 6.9 degrees, the
+  finest that takes no more than 40,000 of them (30,000 for the purple coast past the next burn). They come over the frames after the line is
+  first drawn, and not during a drag. A low orbit of more than some three months would take more, and past the cursor's part keeps its corners of 14 degrees.
 - **What a drag changes** (`drag-change.ts`): while a gizmo handle is held, the apoapsis and periapsis after the burn (and locked ones from there
   on) also say how much they have changed since the grab, "Apoapsis 6,197 km alt +485 km", and one revolution of the orbit as it was then
   stays as a faint gray line. When the periapsis goes below the surface or into an atmosphere that ends the flight, the red mark
@@ -1242,14 +1250,24 @@ rotating frame the sky turns, as it should. Strength presets (`subtle`, `medium`
 licenses: `src/assets/sky/CREDITS.md`.
 
 **Orbit animation** (`src/app/orbit-glow.ts`; "Animate orbits" in View, on unless the system asks for reduced
-motion, an explicit choice wins). A soft glow sweeps along each body's orbit line and the trajectory in the
-direction of motion, then pauses for 3 s. A sweep lasts the true orbital period, compressed: `1.5 s * (period /
-90 min)^0.15`, the same in every frame; within it the glow moves evenly in orbital time. A body's line that
-closes is swept from the body once around; one that doesn't, from its start to its end. The trajectory pulses
-once per revolution, all in step; arcs that complete no revolution (transfers, escapes) are swept once, with
-their own duration as the period. The constants are at the top of the file. Phases are per-vertex attributes
-built with the path; between full frames only a uniform changes and the scene is redrawn (about 60 fps for
-sweeps under 2.5 s, else 30; nothing while every line pauses). Browser specs run with it off (`e2e/test.ts`).
+motion, an explicit choice wins). A head with a crisp front runs along each orbit line in the direction of motion, and
+what it has passed fades slowly; then 3 s without it. Within an orbit it moves evenly in orbital time.
+- *A body's orbit* is swept from the body once around (a line that doesn't close: from its start to its end), the tail
+  a quarter of a lap. A sweep lasts the true orbital period, compressed: `1.5 s * (period / 90 min)^0.15`, the same in
+  every frame.
+- *The trajectory* has one head that runs the whole flight in order, `0.3 s * (period / 90 min)^0.15` per orbit, with a
+  tail over the 10 orbits behind it, so the lit bundle moves with the precession. An arc that completes no revolution (a
+  transfer, an escape), or a stretch of so few orbits that they would flash by, takes a body's sweep in all, with its own
+  duration as the period. On long flights another head follows every 30 s (100 low orbits), so a pass is never longer.
+- While it runs, the flight's lines are drawn at 4/9 of their opacity, all alike (burn arcs and the bodies' lines are
+  not): a lit orbit would be lost among its neighbors otherwise. Turned off, they are as they were.
+- The faint revolutions are drawn once per pixel, so an unlit one could keep a lit one off its pixels: their glow is drawn over
+  them on its own, only the pieces of the line that can be lit.
+
+The constants are at the top of the file. Every vertex carries the time the head gets there, its pace and how long it
+fades, built with the path from its own part of the flight and those before, so a drag keeps the numbers of what it does not change;
+between full frames only a uniform changes and the scene is redrawn (about 60 fps while a head takes under 2.5 s per orbit,
+else 30; nothing while every line pauses). `glowAt` and the shader are the same formula. Browser specs run with it off (`e2e/test.ts`).
 
 **Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
 from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm
@@ -1298,6 +1316,11 @@ The browser suite can be narrowed the way CI splits it (`e2e/playwright.config.t
 `PW_SUITE=ui` every other file; `PW_PREBUILT=1` serves the existing `dist/` instead of
 building first. For example `PW_SUITE=ui pnpm test:browsers --project=chromium --shard=2/4`.
 
+**Chromium draws on the GPU on a Mac.** Local runs on macOS start headless Chromium with `--use-angle=metal`
+(`e2e/chromium-launch.mjs`); Playwright's default is SwiftShader, which draws in software on 6 to 8 cores. CI and
+Linux are unchanged. `SENDIT_SOFTWARE_GL=1` goes back to SwiftShader, e.g. to reproduce a failure that only CI's slow
+frames show. A script that starts its own browser uses the same options: `chromium.launch(chromiumLaunch)`.
+
 ### Heavy local work: leases
 
 Many agents and worktrees share one Mac, so heavy local commands (Playwright, full vitest runs, builds,
@@ -1319,17 +1342,19 @@ capacity; `scripts/test-lease.sh` tests the mechanism. `scripts/when-idle.sh` is
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request, as parallel jobs:
+`.github/workflows/ci.yml` runs on every pull request, on every push to `main`, and twice a week on `main`, as parallel jobs:
 
 | job | what | needs |
 |---|---|---|
+| `changes` | what has to run: nothing for documentation, and on `main` only the deploy when the pull request tested the same tree (below) | |
 | `ui-exceptions` | the exceptions to the shared controls did not grow ("Shared controls" below) | |
 | `unit` | `pnpm typecheck`, `pnpm test` | |
 | `build` | `pnpm build` (uploaded as the artifact `site-dist`), `pnpm build:leaderboard` | |
 | `engines` (×3) | `PW_SUITE=engines` on Chromium, Firefox and WebKit, one job per engine, against `site-dist` | `build` |
-| `ui` (×11) | `PW_SUITE=ui` (every UI suite, including `smoke` and `mobile`) on Chromium in 5 shards and on WebKit in 6, against `site-dist` | `build` |
+| `plan` | which test runs in which `ui` job ("Browser shards" below) | |
+| `ui` (×11) | `PW_SUITE=ui` (every UI suite, including `smoke` and `mobile`) on Chromium and WebKit, one job per shard of the plan, against `site-dist` | `build`, `plan` |
 | `firefox` | `e2e/smoke.e2e.ts` on Firefox, `PW_FIREFOX_HEADED=1 xvfb-run -a` (headless Linux Firefox has no WebGL) | `build` |
-| `report` | merges every browser job's blob report into one HTML report and writes the run summary | `engines`, `ui`, `firefox` |
+| `report` | merges every browser job's blob report into one HTML report, writes the run summary, and fails when a planned test has no result | `plan`, `engines`, `ui`, `firefox` |
 | `deploy` | `.github/workflows/deploy.yml` (below); pushes to main only | all of the above |
 
 Dependencies come from the pnpm store cache (`actions/setup-node`), browsers from a cache per
@@ -1340,6 +1365,63 @@ would mark a flaky pass separately if retries were ever turned on).
 `.github/workflows/leap-table.yml` runs apart from this, every Monday (and on demand): it fails when fewer than 120
 days are left of the leap second table, and says how to update it (`node scripts/leap-table-check.mjs [YYYY-MM-DD]`).
 It blocks no merge and no deploy.
+
+### Reusing the pull request's result
+
+A push to `main` does not test again what its pull request already tested. The job `changes` (`scripts/ci-changes.mjs`)
+looks for the merged pull request's green run of `ci.yml` on **exactly the pushed git tree**. With one, the verification
+jobs are skipped and the deploy follows, about 6 minutes after the merge instead of 35 to 50. The run's Summary page links the
+run it relied on, or says why everything runs.
+
+- **Same tree or a full run.** When `main` moved after the pull request was tested, the merged tree is a new one and
+  everything runs. So it does for a direct push, a pull request from a fork, a run that is missing, not green or older than 7
+  days, two runs of the tree that disagree, or when GitHub does not answer.
+- **Only what ran counts.** Every job of that run must have succeeded. If the pull request skipped one, everything runs on
+  `main`. `REQUIRED_JOBS` in the script lists the jobs; a unit test holds it to `ci.yml`.
+- **What it believes.** Only GitHub's own records, never an artifact, cache, output or log of the pull request's run. The tree
+  comes from the commit GitHub recorded for the run's call of `deploy.yml`, which must be GitHub's signed merge of that pull
+  request. That is why `deploy.yml` stays called by its local path, even in runs that skip it.
+- **The deploy's own checks are the same** (release gate, template, smoke check, verdicts), and it builds everything itself.
+- **Switch it off:** `gh variable set CI_REUSE --body off`. Not set, `on` or `true` means reuse; any other value means that
+  `main` always runs everything. For one run: "Re-run all jobs" runs everything.
+- **The scheduled run** (Mondays and Thursdays 10:23 UTC) tests all of `main` and never deploys. It keeps the browser tests'
+  recorded times fresh, since GitHub drops a cache nobody used for 7 days, and it shows flaky tests that reuse hides. It has
+  its own concurrency group, so no push waits for it.
+
+To see what past merges would have done (it only reads):
+`GH_TOKEN=$(gh auth token) node scripts/ci-changes.mjs check <owner>/<repo> <merge commit>...`
+
+**Documentation only** (`*.md`, `docs/`) skips the verification jobs. On `main` this must hold against the last push and against
+the last commit a run of `main` deployed. The code before a documentation commit may not be live: its run was canceled or
+failed, or its deploy stood back for a newer commit. The documentation commit's own run then tests and deploys it. While
+`DEPLOY_ENABLED` is off nothing is deployed, so documentation that follows code gets a full run.
+
+### Browser shards
+
+`scripts/ci-shards.mjs` splits the UI tests over 11 jobs by how long each test takes, so that the jobs end at about the
+same time. Nobody tunes it, and a new spec needs no change to `ci.yml`. How the 11 are divided between Chromium and WebKit
+follows from the times too. (Playwright's own `--shard` counts tests, and most of WebKit's are skipped.)
+
+- **Times.** On `main` (a push that runs everything, or the scheduled run), once its browser jobs are green, `report` saves how long each test took in the Actions cache
+  (`browser-timings-v1-…`), which pull requests can read. A test is weighed by the median of its last 5 runs, and the
+  times of a whole job on a slow runner are corrected before they are saved, since the same test varies by up to 1.7 times between runners. A new test weighs as much as the average of its file, in a new
+  file as the engine's average, and a skipped one next to nothing.
+- **Without recorded times** (none saved yet, or a damaged file) the averages of each file in `scripts/ci-shards-seed.json`
+  are used. They need no upkeep: a wrong time makes a shard longer, it never drops a test.
+- **Serial files stay whole.** A spec with `mode: 'serial'` runs on one worker in one shard, so it can never take less
+  than all its tests together. Leave `serial` out unless the tests need each other, and say in the file why they do.
+  Tests that only must not run at the same time, because each loads the whole machine, take a lock instead
+  (`test.describe.configure({ lock: 'planner' })` in `planner.e2e.ts`): the other worker then runs other files' tests.
+- **No test is lost.** `plan` fails unless each listed test is in exactly one shard, and `report` fails when a planned
+  test has no result (skipped is one). That second check matters: Playwright passes when a test list matches nothing.
+  A test's title cannot contain `›`, which separates the names in those lists.
+- **Balance.** The run's Summary page has the planned and the actual time of each shard, and warns when the slowest is far above the
+  mean, or when one test or serial file takes longer than an even shard. It never fails for that.
+
+To see the plan for the tests as they are:
+`PW_SUITE=ui PLAYWRIGHT_JSON_OUTPUT_FILE=tests.json pnpm test:browsers --list --reporter=json --project=chromium --project=webkit`,
+then `node scripts/ci-shards.mjs plan tests.json shard-plan`. To run one CI shard's tests, download the run's artifact
+`shard-plan` and use `PW_SUITE=ui pnpm test:browsers --project=webkit --test-list=shard-plan/webkit-1.txt`.
 
 ### Shared controls
 
@@ -1368,15 +1450,6 @@ Finding a failure: the run's Summary page lists every failed test with its file 
 the artifact that holds it. Each failing browser job uploads `playwright-report-engines-<engine>`
 or `playwright-report-ui-<engine>-<shard>` / `playwright-report-firefox-smoke` (HTML report, traces); the merged report of all jobs is
 `playwright-report`. Failures are also annotated on the commit by Playwright's `github` reporter.
-
-Timings. The old single job took about 13 minutes, most of it the browser suite run
-serially. Measured locally (12-core laptop, heavily loaded by other work, so pessimistic):
-unit tests 43-150 s (depending on that load), typecheck 4 s, build 1 s, each engine's determinism files 7-8 s (4 tests), UI shards
-1-4: 171, 131, 139, 69 s with 2 workers (18, 21, 18, 13 tests; 70 UI tests, all passing). Expected on GitHub's 4-vCPU runners (not measured there): about
-1 minute of setup per job (checkout, pnpm install from cache, browser cache restore and
-`install-deps`), `unit` 3-5 min, `build` 1 min, `engines` 2-3 min, each `ui` shard 4-5 min,
-so about 6-7 minutes from push to green, bounded by `build` plus the slowest UI shard and
-by `unit`. More shards would shave the UI path further at the cost of more setup minutes.
 
 The `rust` jobs run `core/scripts/test.sh` on x86_64 and arm64: the native and WebAssembly
 parity suites against the frozen fixtures, the frozen TypeScript results in V8
@@ -1944,12 +2017,13 @@ with, so model 5's would fly the older field.
 
 ## Deploy pipeline
 
-On a push to main, once every CI job has passed, the `deploy` job
+On a push to main, once every CI job has passed (there, or in the pull request's run of the same tree:
+"Reusing the pull request's result" above), the `deploy` job
 (`.github/workflows/deploy.yml`, GitHub environment `production`) deploys that exact commit:
 
 1. Guards: runs only from main and only for a commit of main; an automatic run whose commit is
    no longer main's head stops (the newer push's run deploys the newer commit, so a slow old run
-   cannot roll a new deploy back). One deploy at a time (`concurrency: deploy-production`, never
+   cannot roll a new deploy back), unless only documentation is newer: that push deploys nothing. One deploy at a time (`concurrency: deploy-production`, never
    canceled half-way).
 2. Release gate (`scripts/release-gate.mjs`): compares this commit's physics version and mission
    versions (`admin.mjs missions` of a fresh `pnpm build:leaderboard`) with what the live

@@ -5,7 +5,8 @@ name: Deploy
 # smoke-tests the live site (scripts/smoke-check.mjs) and the verifier's verdicts
 # (scripts/leaderboard-check.mjs). README, "Deploy pipeline".
 #
-# - Called by ci.yml on a push to main after every verification job passed (while DEPLOY_ENABLED is 'true').
+# - Called by ci.yml on a push to main after every verification job passed, there or in the merged PR's run of the same
+#   tree (while DEPLOY_ENABLED is 'true').
 # - Run by hand (Actions > Deploy > Run workflow, from main) to redeploy, roll back to an earlier commit of
 #   main (input sha), or deploy a physics / mission version change on purpose (version_change_acknowledged).
 #
@@ -143,13 +144,16 @@ jobs:
             exit 1
           fi
           HEAD="$(git rev-parse origin/main)"
-          if [[ "$AUTOMATIC" == true && "$SHA" != "$HEAD" ]]; then
+          # Documentation that landed since does not count: its run deploys nothing, so this one has to (#296).
+          newer=code
+          if [[ "$AUTOMATIC" == true && "$SHA" != "$HEAD" ]]; then newer="$(node scripts/ci-changes.mjs newer "$SHA" "$HEAD")" || newer=code; fi
+          if [[ "$AUTOMATIC" == true && "$SHA" != "$HEAD" && "$newer" != docs ]]; then
             # A later push's run will deploy the newer commit; deploying this one now would roll it back.
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "### Deploy skipped: $SHA is superseded by $HEAD on main (its own run deploys it)." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
-            echo "### Deploying \`$SHA\`$([[ "$SHA" != "$HEAD" ]] && echo " (older than main's head \`$HEAD\`: a rollback)")" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Deploying \`$SHA\`$([[ "$SHA" != "$HEAD" ]] && echo " (older than main's head \`$HEAD\`: $([[ "$newer" == docs ]] && echo "only documentation is newer" || echo "a rollback"))")" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -229,7 +233,7 @@ jobs:
         if: steps.guard.outputs.skip != 'true'
         run: |
           [[ -z "${IP_HASH_SALT}" ]] || { echo "::error::IP_HASH_SALT must never be set here"; exit 1; }
-          # An automatic deploy runs only after CI's unit-test job passed on this same commit.
+          # An automatic deploy runs only after CI's unit-test job passed on this same tree.
           SKIP_TESTS="${{ (inputs.automatic || inputs.skip_tests) && '1' || '0' }}" VERIFY_ZIP="$RUNNER_TEMP/verifier/lambda-rust.zip" \
             scripts/deploy-leaderboard.sh "$LEADERBOARD_STACK"
 

@@ -4,7 +4,7 @@
  * the chain as the page works it out (chain-editor.ts frame); the pictures themselves are flyby-view.ts's. The page is
  * only touched where something changed.
  */
-import { button, el, esc } from './dom';
+import { button, el, esc, note, valueRowHtml } from './dom';
 import { chainExtent, chainScene, chainSvg, flybySvg, maxTurn, passExtent, solved, verdict, VERDICT_COLOR, VERDICT_TEXT, type ChainPicture, type SceneMemo } from './flyby-view';
 import { keptFold } from './folds';
 import { fmtFlybyChange, fmtFlybyDv } from './numfmt';
@@ -49,7 +49,7 @@ export function drawer(e: HTMLElement): (svg: string) => void {
 /** The top-down map of the whole chain, as big as the page lets it be. */
 export class ChainMap {
   private readonly pic = el('div', { className: 'pl-map-pic' });
-  private readonly note = el('div', { className: 'pl-map-note', role: 'status' });
+  private readonly note = note('hint', '', 'pl-map-note', { role: 'status' });
   readonly root: HTMLElement;
   private readonly write = drawer(this.pic);
   private readonly memo: SceneMemo = new Map();
@@ -108,7 +108,7 @@ export function passText(f: FlybyReport, mu: number, far = FAR): { text: string;
   const passes = f.rpPowered >= far ? 'Passes very far out' : `Passes at ${alt}`;
   const turn = `${(f.turnAngle * DEG).toFixed(1)}°`;
   const most = `${(maxTurn(f.vInfInMag, mu, f.minRadius) * DEG).toFixed(1)}°`;
-  const row = (what: string, value: string) => `<dt>${what}</dt><dd>${esc(value)}</dd>`;
+  const row = (what: string, value: string) => valueRowHtml(what, esc(value));
   return {
     text: roomy(PASS_ROOM, `<div class="pl-verdict" style="color:${VERDICT_COLOR[v]}">${esc(VERDICT_TEXT[v])}${v === 'powered' ? ` of ${burn}` : ''}</div>` +
       `<div>${esc(passes)}</div>` +
@@ -120,7 +120,7 @@ export function passText(f: FlybyReport, mu: number, far = FAR): { text: string;
       row('v∞ change (out − in)', fmtFlybyChange(f.mismatch)) +
       // (flyby.ts flybyBurn. The label is the same for every flyby: one that grew would move the rows under it.)
       row('Periapsis burn that makes it (at the lowest safe altitude if it is too low)', burn),
-    note: `turn ${turn}, max ${most}`,
+    note: `turn ${turn}\nmax ${most}`,
   };
 }
 
@@ -142,7 +142,7 @@ export class PassView {
   /** The card for the leg that ends ('to') or starts ('from') at this flyby. */
   card(end: 'to' | 'from'): HTMLElement {
     const [title, pic, text] = ['pl-card-title', 'pl-pass-pic', `pl-pass-text${end === 'from' ? ' pl-leg-at' : ''}`].map((className) => el('div', { className }));
-    const numbers = el('dl', { className: 'pl-kv' });
+    const numbers = el('div', { className: 'pl-pass-numbers' });
     const fold = keptFold(`chain-pass-${this.stop}-${end}`, 'Numbers', false, numbers);
     const root = el('div', { className: 'pl-flyby-card', dataset: { body: this.body, stop: String(this.stop), end, verdict: 'none' } }, title, pic, text, fold);
     const head = writer(title);

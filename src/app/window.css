@@ -96,7 +96,7 @@ input.ui-range.fw-opacity { width: 36px; margin-inline: 2px; }
 .ui-fold > summary::-webkit-details-marker { display: none; }
 .ui-fold > summary::before { content: '▸'; color: var(--text-2); width: 8px; }
 .ui-fold[open] > summary::before { content: '▾'; }
-.ui-fold-note { flex: 1; min-width: 0; text-align: right; font-size: var(--fs-small); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-fold-note { flex: 1; min-width: 0; text-align: right; font-size: var(--fs-small); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; line-height: 13px; white-space: pre; } /* (Two short lines fit the title's line: a line break in the text.) */
 .ui-fold[open] > summary > .ui-fold-note { visibility: hidden; }
 .ui-fold > :not(summary) { margin-bottom: var(--sp-2); }
 .ui-fold .ui-fold { margin-left: var(--sp-3); margin-bottom: 0; }
@@ -252,6 +252,7 @@ input.ui-range:disabled { opacity: 0.4; cursor: default; }
 @container (max-width: 325px) { .time .ui-time > .ui-step-amount { display: none; } }
 @container (max-width: 356px) { .start .ui-rows > .ui-step > .ui-step-amount { display: none; } }
 @container (max-width: 378px) { .nodes .ui-rows > .ui-step > .ui-step-amount { display: none; } }
+@container (max-width: 378px) { .pl-days > .ui-step > .ui-step-amount { display: none; } }
 .ui-time-box { flex: 1; min-width: 0; min-height: 22px; display: flex; align-items: center; background: var(--field); border: 1px solid var(--edge); border-radius: var(--radius); }
 .ui-time-box:focus-within { border-color: var(--edge-strong); }
 .ui-time-box:has([aria-invalid="true"]) { border-color: var(--bad); }
@@ -275,6 +276,8 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 .ui-duration .ui-input { padding-inline: 4px; }
 .ui-duration[hidden] { display: none; }
 /* A number with its unit (number-field.ts): the same row; or, compact, its box alone. */
+/* (A longer label takes of its box, rather than run into it.) */
+.ui-number > .ui-step-label { flex-basis: auto; min-width: var(--label-w, 86px); padding-right: 4px; }
 .ui-unit { flex: none; padding: 0 5px 0 1px; font: var(--fs-small) system-ui, sans-serif; color: var(--text-2); }
 .ui-unit.tight { padding-left: 0; }
 .ui-number .ui-input { padding-inline: 4px 1px; }
@@ -316,12 +319,11 @@ button.ui-time-clock:focus-visible { outline: 2px solid var(--text); }
 .ui-kv.na > b { font-weight: 400; color: var(--text-2); }
 /* Notes (dom.ts `note`): a hint is a line of gray text; a note, a warning and an error are boxes, told apart by the color of the bar and the tint. */
 .hint { font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); }
-.ui-note, .pl-ok, .pl-note, .pl-warn, .pl-fail, .pl-stale { --tone: var(--edge-strong); padding: 3px var(--sp-2); font-size: var(--fs-text); line-height: 1.4; white-space: pre-line; overflow-wrap: break-word; color: var(--text); background: var(--surface-1); border-left: 2px solid var(--tone); border-radius: var(--radius); }
-.ui-note.warn, .pl-warn, .pl-stale { --tone: var(--warn); }
-.ui-note.error, .pl-fail { --tone: var(--bad); }
-:is(.ui-note.warn, .ui-note.error, .pl-warn, .pl-fail, .pl-stale) { background: color-mix(in srgb, var(--tone) 12%, transparent); }
+.ui-note { --tone: var(--edge-strong); padding: 3px var(--sp-2); font-size: var(--fs-text); line-height: 1.4; white-space: pre-line; overflow-wrap: break-word; color: var(--text); background: var(--surface-1); border-left: 2px solid var(--tone); border-radius: var(--radius); }
+.ui-note.warn { --tone: var(--warn); }
+.ui-note.error { --tone: var(--bad); }
+:is(.ui-note.warn, .ui-note.error) { background: color-mix(in srgb, var(--tone) 12%, transparent); }
 .ui-note:empty { display: none; }
-/* (.pl-ok to .pl-stale: the same under their old names, for moon-editor.ts. New ones are made with `note`.) */
 /* The one tag (dom.ts `tag`): a stage in its color, or a word in gray. Not for something to press. */
 .ui-tag { display: inline-block; padding: 0 4px; font: 700 var(--fs-small)/1.4 var(--mono); white-space: nowrap; color: #0b0b12; background: var(--tag); border-radius: 3px; }
 .ui-tag:not([style]) { color: var(--text-2); background: var(--surface-2); }

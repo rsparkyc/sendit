@@ -61,6 +61,89 @@ test('a low orbit is drawn as a curve around the cursor on a flight of many revo
   }
 });
 
+/** Vertices and the largest corner, degrees, of each line as it is on the graphics card. */
+const cornersOf = (page: Page): Promise<Record<string, [number, number]>> => page.evaluate(() => {
+  const { scene } = (window as any).sendit, out: Record<string, [number, number]> = {};
+  for (const part of ['trajectory', 'planned', 'plannedFaint', 'coast', 'coastFaint']) {
+    let most = 0, count = 0;
+    for (const s of scene[part].segs) {
+      const v = s.line.geometry.getAttribute('position').array;
+      for (let i = 3; i + 3 < v.length; i += 3) {
+        const x = [0, 1, 2].map((k) => v[i + k] - v[i - 3 + k]), y = [0, 1, 2].map((k) => v[i + 3 + k] - v[i + k]);
+        count++;
+        most = Math.max(most, Math.acos(Math.max(-1, Math.min(1, (x[0] * y[0] + x[1] * y[1] + x[2] * y[2]) / Math.hypot(...x) / Math.hypot(...y)))));
+      }
+    }
+    out[part] = [count, (most * 180) / Math.PI];
+  }
+  return out;
+});
+
+test('every revolution of a long flight and of the coast past its next burn is drawn without corners, not only those near the cursor', async ({ page }) => {
+  await page.goto(`${BASE}/`);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  // 18 hours in a low orbit, a burn to a high one and 100 days there; the coast without that burn is some 9 days of the low one.
+  await page.evaluate(() => {
+    const e = (window as any).sendit.editor, burn = 0.77 * 86400;
+    e.selectMission('sandbox');
+    e.setDuration(100 * 86400);
+    e.addNode(burn, { kind: 'orbital', body: 'earth' }, [2820, 0, 0]);
+    e.setIgnition(0, burn);
+  });
+  await settled(page);
+  const corners = await cornersOf(page);
+  console.log(`Vertices and largest corner: ${JSON.stringify(corners)}`);
+  expect(corners.plannedFaint[0]).toBeGreaterThan(5000);
+  expect(corners.coastFaint[0]).toBeGreaterThan(20_000);
+  // (With points around the burn only, the coast's is 14 degrees.)
+  for (const part of Object.keys(corners)) expect(corners[part][1], part).toBeLessThan(4);
+});
+
+test('the coast past a dragged burn is as smooth after the release as before the drag', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto(`${BASE}/`);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${BASE}/`);
+  await settled(page);
+  // 18 hours in a low orbit, a burn, and 30 days in a high one: the purple coast goes on past the burn in the low one, 3 revolutions of it bright.
+  await page.evaluate(() => {
+    const w = (window as any).sendit, e = w.editor, burn = 0.77 * 86400;
+    e.selectMission('sandbox');
+    e.setDuration(30 * 86400);
+    e.addNode(burn, { kind: 'orbital', body: 'earth' }, [2820, 0, 0]);
+    e.setIgnition(0, burn);
+    w.store.set({ paused: true, selectedNode: 0, focus: -1, t: w.store.get().plan.epoch + burn });
+    w.camera.setDistance(3e7, true);
+  });
+  await settled(page);
+  const handle = page.getByTestId('gizmo-prograde-plus'), grip = page.getByTestId('gizmo-time');
+  await expect(async () => {
+    if (!(await handle.isVisible())) await page.evaluate(() => { (window as any).sendit.camera.azimuth += 0.8; });
+    await expect(handle).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 60_000 });
+  await page.waitForTimeout(1000);
+  const before = await cornersOf(page);
+  expect(before.coast[1], 'before the drag').toBeLessThan(1.1);
+  const dv = () => page.evaluate(() => JSON.stringify((window as any).sendit.store.get().plan.burns[0]));
+  const was = await dv();
+  const box = async (l: typeof handle) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const h = await box(handle), g = await box(grip), far = Math.hypot(h.x - g.x, h.y - g.y);
+  await page.mouse.move(h.x, h.y);
+  await page.mouse.down();
+  await page.mouse.move(h.x + ((h.x - g.x) / far) * 25, h.y + ((h.y - g.y) / far) * 25, { steps: 15 });
+  await expect.poll(dv).not.toBe(was);
+  await page.mouse.up();
+  await settled(page);
+  // (It was drawn with the few points a drag allows, two revolutions, and stayed so: 14 degrees in the third.)
+  await expect.poll(async () => (await cornersOf(page)).coast[1], { timeout: 30_000 }).toBeLessThan(1.1);
+  const after = await cornersOf(page);
+  console.log(`Coast before the drag ${JSON.stringify(before.coast)}, after ${JSON.stringify(after.coast)}, faint ${JSON.stringify(after.coastFaint)}`);
+  expect(after.coast[0]).toBeGreaterThan(1000);
+  expect(after.coastFaint[1]).toBeLessThan(4);
+});
+
 test('dragging the last burn of a long flight works out only what comes after it, and stays smooth before it', async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto(`${BASE}/`);

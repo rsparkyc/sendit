@@ -35,7 +35,7 @@ import { PLOT_HELP, PLOT_KEY, PorkchopPlot, type Landing, type PlotDot, type Pre
 import { freeLine, snapToFree } from './free-flyby';
 import { snapStep, type PlotLimits, type PlotPoint, type PlotView } from './plot-zoom';
 import type { PlotPicture } from './porkchop-view';
-import { button, el, esc, slider, sliderRow, tabStrip, type TabStrip } from './dom';
+import { button, el, esc, noteHtml, slider, sliderRow, tabStrip, type TabStrip } from './dom';
 import { ChainMap, PassView } from './chain-views';
 import { leftForCapture, remedyButton, type Remedy } from './chain-remedy';
 import { arrivalOrbit, captureAt, captureFault, defaultCapture, orbitText, shapeOf, type CaptureOrbit, type CaptureShape } from './capture-orbit';
@@ -195,13 +195,21 @@ interface Panel {
 export class ChainEditor {
   readonly root: HTMLElement;
   private readonly results: ChainResults;
+  /** What the results stand before where they are not beside the map. */
+  private after!: Element;
   /** What stays over the part that scrolls: the map, and beside it, in a wide window, the results. */
   private readonly strip = el('div', { className: 'pl-strip' });
   /** The tabs of the three views in one place. */
   private readonly views: TabStrip<InPlace>;
   private readonly map = new ChainMap();
-  /** "Where next?" is enlarged: it stays so while another view, which never is, is looked at. */
+  /** The Tisserand Graph is enlarged: it stays so while another view, which never is, is looked at. */
   private enlarged = false;
+  /** There is room for the results beside the map. */
+  private roomy = false;
+  /** Where the part under the map was scrolled to when that was enlarged. */
+  private under = 0;
+  /** Where the map enlarged and all under it was last scrolled to. */
+  private scrolled = 0;
   private readonly where: PassMap;
   private readonly routes: RouteList;
   /** The flybys' close-ups, by stop (0-based), and where leg 1 starts: the launch. */
@@ -310,7 +318,7 @@ export class ChainEditor {
       plan: (leg, orbit) => this.planLeg(leg, orbit),
       enlarge: (on) => {
         this.enlarged = on;
-        this.strip.classList.toggle('big', on);
+        this.enlarge(on);
         this.draw();
       },
     });
@@ -327,12 +335,10 @@ export class ChainEditor {
       },
       use: (route, found) => this.useRoute(route, found),
     });
-    const wheres = `Every ${view.noun}’s lines of equal v∞, and which orbits the next pass can give`;
-    const routes = 'Whole sequences of flybys that could get there with a small launch';
     this.views = tabStrip('View', {
       map: { text: 'Chain', title: 'The chain from above', panel: this.map.root },
-      routes: { text: 'Routes', title: routes, panel: this.routes.root },
-      where: { text: 'Where next?', title: wheres, panel: this.where.root },
+      routes: { text: 'Routes', title: 'Whole sequences of flybys that could get there with a small launch', panel: this.routes.root },
+      where: { text: 'Tisserand Graph', title: `Every ${view.noun}’s lines of equal v∞, and which orbits the next pass can give`, panel: this.where.root },
     }, (what) => this.inPlace(what), 'pl-view-tabs');
     this.win = new NumberField({
       label: 'Search range ±', name: `Search range, ${view.range.unit} either way`, unit: view.range.unit, digits: [1, 1], step: 0,
@@ -362,18 +368,12 @@ export class ChainEditor {
       this.syncCapture();
       this.draw();
     });
-    const opens = (what: InPlace, text: string, title: string) => btn(text, (e) => {
-      // (From the keyboard: on to the view. The mouse leaves the focus to the window.)
-      this.views.show(what, e.detail === 0);
-      this.strip.scrollIntoView({ block: 'nearest' });
-    }, `pl-${what}-btn`, `${text}${text.endsWith('?') ? '' : ':'} ${title}`);
-    const planets = el('div', { className: 'pl-chips', role: 'group', ariaLabel: 'Add a stop' },
+    const chips = el('div', { className: 'pl-chips', role: 'group', ariaLabel: 'Add a stop' },
       el('span', { className: 'pl-chips-label', textContent: 'Add a stop:' }),
       ...view.picks.map((b) => {
         const c = btn(b.name, () => this.addStop(b.id), 'pl-chip', `Add ${b.name} to the end of the chain`);
         return c;
       }));
-    const chips = el('div', { className: 'pl-chips' }, opens('routes', 'Suggest routes', routes), opens('where', 'Where next?', wheres), planets);
     this.budget.oninput = () => {
       this.syncBudget();
       this.draw();
@@ -426,9 +426,9 @@ export class ChainEditor {
       fold('How this works',
         el('div', { className: 'hint', textContent: `Pick the bodies in order (departure, flybys, arrival); drag a stop by its ⠿ handle to move it. Then move the dot in each leg's plot. Up and down changes that leg's flight time, and later stops move along. Left and right moves the launch on the first leg; on a later leg it moves that flyby's date by making the leg before it longer or shorter. The dashed line marks the same arrival date. The pink line marks free flybys: speed in and out of the flyby are the same, so it needs no burn. Close to the line the dot snaps onto it, to a part of a day, so you can slide along it and choose by altitude or departure cost; the arrow keys go by whole days. The line is about the flyby its leg leaves from (in leg 1, the one it goes to). Where it is faint the flyby would be too low. ${PLOT_HELP} A plot zoomed away from its dot comes back to it when the dot moves. The Zoom buttons under “Budget, colors and search” set all plots at once.` }),
         el('div', { className: 'hint', textContent: `“Search dates” looks at every departure in the search range, and at flight times from a third of each leg’s Hohmann time to ${view.range.unit === 'years' ? 'two years' : view.long(730 * view.tick)} or more beyond it, in steps of ${view.tick === DAY ? 'a few days' : 'part of an orbit'}, and then works out the best exactly. It finds the least burns with every flyby high enough. The crank angle of a resonant return is searched too. When nothing in the range can be flown, or nothing comes near the v∞ asked for on the map, it looks farther once, and says so. In a mission with a time limit the last arrival is within it. It never makes a chain that can be flown worse.` }),
-        el('div', { className: 'hint', textContent: `“Where next?”, a tab over the map, shows every orbit about ${about} as a point: how close to ${about} it comes across, how far out it goes up. Each ${noun} has lines in its color: all orbits on one line meet that ${noun} at the same v∞, the number on it, in km/s. The ${noun}s this chain can use are clear, the others faint. Where the lines of two ${noun}s cross, one orbit meets both, at those two speeds. Click there, or anywhere else: under the map you choose which leg that orbit is to be, and “Plan this leg” puts it in the chain and looks for the dates that come closest to those speeds. What was asked and what was found are then shown together. The numbered points are the legs of this chain as flown.` }),
+        el('div', { className: 'hint', textContent: `The “Tisserand Graph” tab over the map shows every orbit about ${about} as a point: how close to ${about} it comes across, how far out it goes up. Each ${noun} has lines in its color: all orbits on one line meet that ${noun} at the same v∞, the number on it, in km/s. The ${noun}s this chain can use are clear, the others faint. Where the lines of two ${noun}s cross, one orbit meets both, at those two speeds. Click there, or anywhere else: under the map you choose which leg that orbit is to be, and “Plan this leg” puts it in the chain and looks for the dates that come closest to those speeds. What was asked and what was found are then shown together. The numbered points are the legs of this chain as flown; point at one to read what it is.` }),
         el('div', { className: 'hint', textContent: `A pass keeps v∞ and turns it, so it can only move the orbit along one line, drawn thick as far as one pass at the lowest safe altitude gets; more passes of the same ${noun} go farther along it. Leaving the first stop, the line is what the launch can give, in any direction. White dots are orbits that come back to that ${noun} (3:4 is 3 of its years, 4 times around for you), where the next pass can take over: click one to add it. Diamonds are the other ${noun}s the line reaches, each where it meets that ${noun} slowest; a dark one takes more than one pass. Click one to go there next. All of this takes the ${noun}s’ orbits as circles in one plane and knows no dates, so real speeds differ${memberOf(system, 'mercury') ? ', most at Mercury, whose orbit is stretched and tilted' : ''}. The search and the plots use the real ${noun}s.${view.bodies.some((b) => !b.lines) ? ` A ${noun} that hardly turns a ship, or whose orbit is far out of the others’ plane, has no lines.` : ''}` }),
-        el('div', { className: 'hint', textContent: `“Suggest routes”, the Routes tab over the map, looks for whole sequences and their dates: from the first stop to a ${noun} you choose, with a limit on the departure v∞ and on the number of flybys. It follows the same lines from ${noun} to ${noun}, turning no more at each pass than the lowest safe altitude allows, with ${noun}s on circles in one plane. It does know that a ${noun} passed twice must have come around in time, but not where the ${noun}s are on any date: a route is a candidate, not a trajectory. The best have a small launch and a slow arrival, take less time, and need fewer ${noun}s in the right place. So each is then searched for dates, as “Search dates” does, around the chain’s departure (or after the mission starts, if that is later), and the list goes by what those dates take: every number in it is of real dates. Click one to make it the chain on those dates. Another departure date, search range or capture searches them all again; if nothing good comes up, change those. Tours that need a burn between ${noun}s are not found.` }),
+        el('div', { className: 'hint', textContent: `The “Routes” tab over the map looks for whole sequences and their dates: from the first stop to a ${noun} you choose, with a limit on the departure v∞ and on the number of flybys. It follows the same lines from ${noun} to ${noun}, turning no more at each pass than the lowest safe altitude allows, with ${noun}s on circles in one plane. It does know that a ${noun} passed twice must have come around in time, but not where the ${noun}s are on any date: a route is a candidate, not a trajectory. The best have a small launch and a slow arrival, take less time, and need fewer ${noun}s in the right place. So each is then searched for dates, as “Search dates” does, around the chain’s departure (or after the mission starts, if that is later), and the list goes by what those dates take: every number in it is of real dates. Click one to make it the chain on those dates. Another departure date, search range or capture searches them all again; if nothing good comes up, change those. Tours that need a burn between ${noun}s are not found.` }),
         el('div', { className: 'hint', textContent: '“Use this chain” inserts the burns the design needs and nothing else: the departure burn, refined to the first flyby at the chain\'s closest-approach altitude and pass side, then for each later leg the smallest burn that gives its next pass, at the time after the flyby when it takes the least (or at the flyby, where the chain has a burn), and with a capture the burn into its orbit at the last closest approach. No burn goes exactly as planned, so you will need corrections on the way: plan them one at a time as you fly, with Correct course. A leg that fails stops there; the legs before it are kept.' }),
         el('div', { className: 'hint', textContent: `Plausibility check only: ${noun}-center to ${noun}-center Lambert legs (zero or more complete revolutions), and resonant returns to the same body modeled on the v∞ sphere (two-body arcs; the return date follows from the body). Deep-space maneuvers are not considered; refine any chain with Refine in the Transfer tab, and with “Aim for a flyby…” on a burn in the Burns window.` })),
     ], [this.useOut, this.status, this.sum,
@@ -442,26 +442,53 @@ export class ChainEditor {
     this.strip.append(el('div', { className: 'pl-views' }, this.views.root, this.map.root, this.routes.root, this.where.root));
     this.views.show('map');
     main.append(this.strip, body);
-    const after = this.results.root.nextElementSibling!;
+    main.addEventListener('scroll', () => { if (this.visible) this.scrolled = main.scrollTop; }, { passive: true });
+    this.after = this.results.root.nextElementSibling!;
     new ResizeObserver(([e]) => {
       const { width, height } = e.contentRect;
       // (0: another tab is shown.)
-      if (width > 0) this.arrange(width >= BESIDE_W && height > BESIDE_H, after);
+      if (width === 0) return;
+      this.roomy = width >= BESIDE_W && height > BESIDE_H;
+      this.arrange();
     }).observe(this.root);
     this.useBtn.disabled = true;
   }
 
-  /** The results beside the map, or at the end of what scrolls: one element, moved, with its scroll position and focus. */
-  private arrange(beside: boolean, after: Element): void {
+  /**
+   * The results beside the map, or at the end of what scrolls (in a narrow window, or with the map enlarged): one element,
+   * moved, with its scroll position and focus.
+   */
+  private arrange(): void {
     const { root } = this.results;
+    const beside = this.roomy && !this.strip.classList.contains('big');
     if (beside === (root.parentElement === this.strip)) return;
     const focus = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const top = root.scrollTop;
     this.root.classList.toggle('beside', beside);
     if (beside) this.strip.append(root);
-    else after.before(root);
+    else this.after.before(root);
     root.scrollTop = top;
     focus?.focus({ preventScroll: true });
+  }
+
+  /**
+   * The Tisserand Graph as large as the tab, or in its usual place. Large, it scrolls away with all the rest under it
+   * (planner.css), from its top; then the rest is back where it was scrolled to.
+   */
+  private enlarge(on: boolean): void {
+    if (on === this.strip.classList.contains('big')) return;
+    const body = this.legsBox.parentElement!;
+    if (on) this.under = body.scrollTop;
+    this.strip.classList.toggle('big', on);
+    this.arrange();
+    body.parentElement!.scrollTop = 0;
+    body.scrollTop = on ? 0 : this.under;
+  }
+
+  /** What scrolls the legs: the part under the map, or the map with it (enlarged, or in a very low window). */
+  private get scroller(): HTMLElement | null {
+    const body = this.legsBox.parentElement;
+    return body && getComputedStyle(body).overflowY === 'visible' ? body.parentElement : body;
   }
 
   // -- Sequence -------------------------------------------------------------------
@@ -776,7 +803,7 @@ export class ChainEditor {
   /** What is in the map's place now: the top-down map, suggested routes, or where the next pass can go. */
   private inPlace(what: InPlace): void {
     this.strip.classList.toggle('where', what !== 'map');
-    this.strip.classList.toggle('big', what === 'where' && this.enlarged);
+    this.enlarge(what === 'where' && this.enlarged);
     this.draw();
   }
 
@@ -943,7 +970,7 @@ export class ChainEditor {
   private renderStops(): void {
     const n = this.stops.length;
     // (Safari lets go of the scroll position while the legs are replaced.)
-    const scroll = this.legsBox.parentElement;
+    const scroll = this.scroller;
     const top = scroll?.scrollTop ?? 0;
     this.dates = [];
     this.grips = [];
@@ -1348,6 +1375,8 @@ export class ChainEditor {
   /** The tab is shown: hold the ephemeris the plots need and draw them. */
   show(): void {
     this.visible = true;
+    // (Chromium comes back from another tab up to some lines off, with what is above laid out anew.)
+    if (this.strip.classList.contains('big')) this.strip.parentElement!.scrollTop = this.scrolled;
     this.reopen();
     // A first result for the starting chain, unless that would cancel a job started in another tab.
     if (!this.last && !this.host.plannerBusy()) this.request();
@@ -1599,7 +1628,7 @@ export class ChainEditor {
   /** Puts it back there: when a row above grows by a line, Safari loses the scroll position by whole screens. */
   private steady(at: number | null): void {
     const now = this.heldAt();
-    if (at !== null && now !== null && Math.abs(now - at) >= 1) this.legsBox.parentElement!.scrollTop += now - at;
+    if (at !== null && now !== null && Math.abs(now - at) >= 1) this.scroller!.scrollTop += now - at;
   }
 
   /**
@@ -1889,7 +1918,7 @@ export class ChainEditor {
   private noneText(r: ChainMsg, job: ChainJob): string {
     const low = r.result.ok ? this.lowText(r.result) : '';
     const { until } = job.search!;
-    return `No dates found where every flyby is high enough, leaving ${this.leaving(job)}${until === undefined ? '' : ` and arriving by ${this.view.date(until)}, the mission’s time limit`}. ${low ? `At the closest, the pass too low is ${low}.` : 'Some leg had no solution on any of them.'} The dates are left as they were. Try another pass of ${low ? `that ${this.view.noun} (a white dot on “Where next?”)` : `a ${this.view.noun} on the way`}, another order, a wider search range, or Suggest routes.`;
+    return `No dates found where every flyby is high enough, leaving ${this.leaving(job)}${until === undefined ? '' : ` and arriving by ${this.view.date(until)}, the mission’s time limit`}. ${low ? `At the closest, the pass too low is ${low}.` : 'Some leg had no solution on any of them.'} The dates are left as they were. Try another pass of ${low ? `that ${this.view.noun} (a white dot on the Tisserand Graph)` : `a ${this.view.noun} on the way`}, another order, a wider search range, or the Routes tab.`;
   }
 
   private async useChain(): Promise<void> {
@@ -1911,7 +1940,7 @@ export class ChainEditor {
       return ok;
     } catch (e) {
       out.dataset.state = 'failed';
-      out.innerHTML = `<div class="pl-fail">${esc((e as Error).message)}</div>`;
+      out.innerHTML = noteHtml('error', esc((e as Error).message));
       return null;
     } finally {
       this.using = false;

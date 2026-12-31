@@ -23,7 +23,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { CONE_FILL_FALLOFF, CONE_FILL_PEAK, longEnough, type AnchoredSegment, type Bound, type ConeMesh } from './paths';
 import { BodyVisuals } from './body-visuals';
 import { fillLayers, fillPlan, type FillPlan } from './fill-cost';
-import { glowUniform, patchGlow, type GlowUniform } from './orbit-glow';
+import { GLOW_DIM, GLOW_FAINT, glowSpan, glowUniform, mayShine, patchGlow, type GlowSpan, type GlowUniform } from './orbit-glow';
 import { MAP } from './palette';
 import type { PickView } from './path-pick';
 import { SunFx } from './sun-fx';
@@ -64,10 +64,14 @@ function sortSphere(v: Float32Array): THREE.Sphere {
 
 class AnchoredLine {
   readonly group = new THREE.Group();
-  private segs: { of: AnchoredSegment; anchor: Float64Array; line: THREE.Line; first: number; count: number }[] = [];
+  private segs: { of: AnchoredSegment; anchor: Float64Array; line: THREE.Line; over: THREE.Line | null; lit: GlowSpan | null; first: number; count: number }[] = [];
   /** The vertices drawn as last set (setRange); null: the segments have changed since. */
   private range: [number, number] | null = null;
-  constructor(readonly material: THREE.LineBasicMaterial) {}
+  /** The same lines a second time, in the material `over` (the faint revolutions' glow); drawn while visible. */
+  readonly overGroup = new THREE.Group();
+  constructor(readonly material: THREE.LineBasicMaterial, private readonly over?: THREE.LineBasicMaterial) {
+    this.overGroup.visible = false;
+  }
 
   /** (A segment that was there already keeps its geometry on the GPU.) */
   set(segments: AnchoredSegment[]): void {
@@ -78,7 +82,7 @@ class AnchoredLine {
     const rest = this.segs.splice(same);
     const had = new Map(rest.map((s) => [s.of, s]));
     for (let i = same; i < segments.length; i++) had.delete(segments[i]);
-    const kept = new Map(rest.filter((s) => !had.has(s.of)).map((s) => [s.of, s.line]));
+    const kept = new Map(rest.filter((s) => !had.has(s.of)).map((s) => [s.of, s]));
     for (const s of had.values()) this.drop(s.line);
     let first = same ? this.segs[same - 1].first + this.segs[same - 1].count - 1 : 0; // segments share an endpoint, but for `apart` ones
     for (let i = same; i < segments.length; i++) {
@@ -87,7 +91,7 @@ class AnchoredLine {
       if (s.apart) first++;
       const old = kept.get(s);
       if (old) {
-        this.segs.push({ of: s, anchor: s.anchor, line: old, first, count });
+        this.segs.push({ of: s, anchor: s.anchor, line: old.line, over: old.over, lit: old.lit, first, count });
         first += count - 1;
         continue;
       }
@@ -97,35 +101,46 @@ class AnchoredLine {
       g.boundingSphere = sortSphere(s.verts);
       const line = new THREE.Line(g, this.material);
       line.frustumCulled = false; // bounding spheres would be computed in anchor space; cheap to skip
-      this.segs.push({ of: s, anchor: s.anchor, line, first, count });
+      const over = this.over ? new THREE.Line(g, this.over) : null;
+      if (over) over.frustumCulled = false;
+      this.segs.push({ of: s, anchor: s.anchor, line, over, lit: over && s.glow ? glowSpan(s.glow) : null, first, count });
       first += count - 1;
     }
-    this.show(this.segs.map((s) => s.line));
+    this.show(this.segs);
   }
 
   /** Have just these lines in the group: a line that is not drawn costs time in every frame too, and years of low orbit are hundreds of them in each of five groups. */
-  private show(lines: THREE.Line[]): void {
-    this.group.children = lines;
-    for (const l of lines) l.parent = this.group;
+  private show(segs: { line: THREE.Line; over: THREE.Line | null }[]): void {
+    this.group.children = segs.map((s) => s.line);
+    for (const l of this.group.children) l.parent = this.group;
+    if (!this.over) return;
+    this.overGroup.children = segs.map((s) => s.over!);
+    for (const l of this.overGroup.children) l.parent = this.overGroup;
   }
 
   /** Draw only vertices [from, to] of the whole polyline (global vertex indices, inclusive). */
   setRange(from: number, to: number): void {
     if (this.range && this.range[0] === from && this.range[1] === to) return;
     this.range = [from, to];
-    const shown: THREE.Line[] = [];
+    const shown: typeof this.segs = [];
     for (const s of this.segs) {
       const a = Math.max(from, s.first) - s.first;
       const b = Math.min(to, s.first + s.count - 1) - s.first;
       if (!(b > a)) continue;
       s.line.geometry.setDrawRange(a, b - a + 1);
-      shown.push(s.line);
+      shown.push(s);
     }
     this.show(shown);
   }
 
+  /** Of the second set, draw only what the glow can be on: a few of the hundreds of pieces that years of low orbit are. */
+  shine(u: GlowUniform): void {
+    if (this.overGroup.visible) for (const s of this.segs) if (s.over) s.over.visible = !!s.lit && mayShine(s.lit, u.value);
+  }
+
   clear(): void {
     for (const s of this.segs) this.drop(s.line);
+    this.overGroup.children = [];
     this.segs = [];
     this.range = null;
   }
@@ -136,7 +151,10 @@ class AnchoredLine {
   }
 
   place(cam: Float64Array): void {
-    for (const s of this.segs) s.line.position.set((s.anchor[0] - cam[0]) / UNIT, (s.anchor[1] - cam[1]) / UNIT, (s.anchor[2] - cam[2]) / UNIT);
+    for (const s of this.segs) {
+      s.line.position.set((s.anchor[0] - cam[0]) / UNIT, (s.anchor[1] - cam[1]) / UNIT, (s.anchor[2] - cam[2]) / UNIT);
+      s.over?.position.copy(s.line.position);
+    }
   }
 }
 
@@ -456,6 +474,12 @@ export class SceneView {
   readonly coarseFill = new CoarseFill([this.bandFills, this.cutFills]);
   /** The traveling glow (orbit-glow.ts): one uniform per body line, then the trajectory's. */
   readonly glow: GlowUniform[];
+  /** The glow's own materials over the faint lines, and the one that goes with the color of what is ahead. */
+  private readonly litMaterials: THREE.LineBasicMaterial[];
+  private readonly farAfterLit: THREE.LineBasicMaterial;
+  /** While the glow runs the trajectory is dimmer (GLOW_DIM), else 1; and whether it is of a plan no longer current. */
+  private glowDim = 1;
+  private stale = false;
   private readonly equatorDisc: PlaneDisc;
   private readonly targetDisc: PlaneDisc;
   private readonly axis = new AxisLine();
@@ -511,16 +535,26 @@ export class SceneView {
     const far = (color: number) => new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
     // (One material: what has been flown, before and after the cursor's stretch.)
     const flown = far(MAP.coastPast);
-    this.trajectoryFarBefore = new AnchoredLine(flown);
-    this.trajectoryFarPast = new AnchoredLine(flown);
+    // Their glow is drawn over them, on its own: in the line itself, an unlit revolution drawn first would keep a lit one off its pixels.
+    const lit = (color: number) => new THREE.LineBasicMaterial({ color, transparent: true, opacity: GLOW_FAINT, depthWrite: false });
+    const flownLit = lit(MAP.coastPast);
+    this.trajectoryFarBefore = new AnchoredLine(flown, flownLit);
+    this.trajectoryFarPast = new AnchoredLine(flown, flownLit);
     // First, so that where it shares a pixel with a faint line ahead, what has been flown is seen.
     this.trajectoryFarBefore.group.renderOrder = this.trajectoryFarPast.group.renderOrder = -1;
-    this.trajectoryFarAfter = new AnchoredLine(far(MAP.coast));
-    this.plannedFaint = new AnchoredLine(far(MAP.planned));
+    this.farAfterLit = lit(MAP.coast);
+    this.trajectoryFarAfter = new AnchoredLine(far(MAP.coast), this.farAfterLit);
+    const plannedLit = lit(MAP.planned);
+    this.plannedFaint = new AnchoredLine(far(MAP.planned), plannedLit);
+    this.litMaterials = [flownLit, this.farAfterLit, plannedLit];
     this.coastFaint = new AnchoredLine(far(MAP.coast));
     this.scene.add(this.trajectory.group, this.trajectoryPast.group, this.trajectoryFarBefore.group, this.trajectoryFarPast.group, this.trajectoryFarAfter.group, this.coastFaint.group, this.plannedFaint.group, this.bandFills.group, this.bandLines.group, this.coastBandLines.group, this.cutFills.group, this.cutLines.group, this.coast.group, this.plannedOld.group, this.planned.group, this.burnArcs.group, this.coarseFill.mesh);
     // What was flown stays on top of what is ahead: on a closed orbit the coast runs over the same ellipse and would hide it.
     this.trajectoryPast.group.renderOrder = 1;
+    for (const l of this.faintLines()) {
+      l.overGroup.renderOrder = 1;
+      this.scene.add(l.overGroup);
+    }
     this.burnArcs.group.renderOrder = 2;
     this.glow = [...this.paths.map(glowUniform), glowUniform()];
     this.light = new THREE.PointLight(0xffffff, 3, 0, 0);
@@ -556,7 +590,17 @@ export class SceneView {
   /** Switch the line materials between three.js's own shader and the one with the traveling glow. */
   setGlow(on: boolean): void {
     this.paths.forEach((l, i) => patchGlow(l.material, on ? this.glow[i] : null));
-    for (const l of [this.trajectory, this.trajectoryPast, this.trajectoryFarBefore, this.trajectoryFarPast, this.trajectoryFarAfter, this.planned, this.plannedFaint]) patchGlow(l.material, on ? this.glow[this.paths.length] : null);
+    const u = on ? this.glow[this.paths.length] : null;
+    for (const l of [this.trajectory, this.trajectoryPast, this.planned]) patchGlow(l.material, u);
+    for (const m of this.litMaterials) patchGlow(m, u, 'over');
+    for (const l of this.faintLines()) l.overGroup.visible = on;
+    this.glowDim = on ? GLOW_DIM : 1;
+    this.setTrajectoryDim(this.stale);
+  }
+
+  /** The revolutions drawn faint, each pixel once, that carry the glow. */
+  private faintLines(): AnchoredLine[] {
+    return [this.trajectoryFarBefore, this.trajectoryFarPast, this.trajectoryFarAfter, this.plannedFaint];
   }
 
   setBodyPath(i: number, segs: AnchoredSegment[] | null): void {
@@ -637,15 +681,19 @@ export class SceneView {
 
   /** What follows now on the trajectory's own line: purple, or while a burn fires the rest of it, as planned. */
   setTrajectoryFiring(on: boolean): void {
-    for (const l of [this.trajectory, this.trajectoryFarAfter]) l.material.color.set(on ? MAP.planned : MAP.coast);
+    for (const m of [this.trajectory.material, this.trajectoryFarAfter.material, this.farAfterLit]) m.color.set(on ? MAP.planned : MAP.coast);
   }
 
   /** Dim the trajectory (e.g. it belongs to a plan that is no longer current). */
   setTrajectoryDim(dim: boolean): void {
     for (const l of [this.trajectory, this.trajectoryPast]) l.group.visible = true;
-    this.trajectoryMaterial.opacity = dim ? 0.35 : 0.9;
-    this.planned.material.opacity = dim ? 0.35 : 0.95;
-    this.coast.material.opacity = dim ? 0.3 : 0.75;
+    this.stale = dim;
+    const k = this.glowDim; // all of them alike, so that they stand to each other as without the glow
+    this.trajectoryPast.material.opacity = k;
+    this.trajectoryMaterial.opacity = k * (dim ? 0.35 : 0.9);
+    this.planned.material.opacity = k * (dim ? 0.35 : 0.95);
+    this.plannedOld.material.opacity = k * 0.35;
+    this.coast.material.opacity = k * (dim ? 0.3 : 0.75);
   }
 
   /** Split the trajectory's line as `x` (ahead.ts splitPath) has it, the flown path away from the cursor at `flown` opacity. */
@@ -655,7 +703,7 @@ export class SceneView {
     this.trajectoryFarPast.setRange(...x.flownAfter);
     this.trajectory.setRange(...x.coast);
     this.trajectoryFarAfter.setRange(...x.coastFaint);
-    this.trajectoryFarBefore.material.opacity = flown;
+    this.trajectoryFarBefore.material.opacity = flown * this.glowDim;
   }
 
   /** Tests and before / after screenshots: the faint revolutions without the draw-once stencil (and at the old opacity). */
@@ -728,6 +776,7 @@ export class SceneView {
 
   /** Draw the last frame again with the same camera and positions (only the orbits' glow, or the Sun's prominences, have moved). */
   redraw(): void {
+    for (const l of this.faintLines()) l.shine(this.glow[this.paths.length]);
     this.sunFx.setTime(performance.now());
     this.renderer.render(this.scene, this.camera);
     this.sunFx.renderOverlay(this.renderer);

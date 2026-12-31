@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { MoonStop } from './moon-types';
 import { arrivalIn, burnNames, farthest, firstGoal, firstLongest, goalFault, hasTour, orbitAfter, tourCenters, tourLook, tourPass, upTo, likelyOf, searchedFor } from './moon-view';
-import { orbitSize, tourPoints } from './moon-map';
-import { graph, graphSvg, mapFrame, onLook } from './pass-map-view';
+import { tourPoints } from './moon-map';
+import { graph, graphSvg, mapFrame, onLook, orbitSize } from './pass-map-view';
 import { systemView } from './system-view';
 import { DAY } from './time';
 
@@ -76,7 +76,7 @@ describe('the map', () => {
     expect(w).toBeNull();
   });
   it('gives sizes from the center', () => {
-    expect(orbitSize('jupiter', { rp: 7.9e8, ra: 1.23e10 })).toBe('0.79 × 12.3 million km');
+    expect(orbitSize(tourLook('jupiter'), { rp: 7.9e8, ra: 1.23e10 })).toBe('0.79 × 12.3 million km');
     const z = stop({ after: { periapsis: 7e8, apoapsis: 9e9 } });
     expect(orbitAfter('jupiter', z)!.rp).toBeGreaterThan(7.7e8);
     expect(tourPoints('jupiter', [stop({}), z]).map((q) => q.i)).toEqual([1]);
