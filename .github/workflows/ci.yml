@@ -7,7 +7,7 @@ name: CI
 #             they read skips them (README, "Skipping the Rust jobs")
 #   build     the production site (with the Rust core's wasm), shared with the browser jobs as the artifact site-dist
 #   engines   the cross-engine determinism suites (determinism, ephemeris), one job per engine
-#   plan      splits the UI tests over 11 shards by how long each took on main (README, "Browser shards"), beside build
+#   plan      splits the UI tests over 13 shards by how long each took on main (README, "Browser shards"), beside build
 #   ui        the UI suites (incl. smoke and mobile) on Chromium and WebKit, one job per shard of the plan
 #   firefox   smoke.e2e.ts on headed Firefox under Xvfb (headless Linux Firefox has no WebGL)
 #   report    merges every browser job's results into one HTML report (uploaded when something failed), fails when a
@@ -458,7 +458,7 @@ jobs:
     name: UI (${{ matrix.engine }}, shard ${{ matrix.shard }}/${{ matrix.of }})
     needs: [build, plan]
     runs-on: ubuntu-24.04
-    # Room for slow runners: a shard is planned at 10 to 11 min of tests, and the same tests have run 1.7 times
+    # Room for slow runners: a shard is planned at about 8 min of tests, and the same tests have run 1.7 times
     # slower on some runners. A shard canceled here fails "CI passed", and a red main deploys nothing.
     timeout-minutes: 40
     strategy:

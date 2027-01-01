@@ -115,17 +115,30 @@ describe('times', () => {
   });
 
   it('plans every test without times, with damaged ones, and without the seed', () => {
-    const whole = JSON.stringify({ version: 1, tests: times });
-    for (const text of ['', '{', 'null', '[]', '{"version":1}', '{"version":1,"tests":null}', '{"version":2,"tests":{}}', whole.slice(0, 500)]) {
+    const whole = JSON.stringify({ version: 2, tests: times });
+    for (const text of ['', '{', 'null', '[]', '{"version":1}', '{"version":2,"tests":null}', '{"version":3,"tests":{}}', whole.slice(0, 500)]) {
       expect(S.parseTimings(text), text).toEqual({});
     }
-    expect(S.parseTimings('{"version":1,"tests":{"a":[1],"b":[-1],"c":"x","d":[],"e":[null]}}')).toEqual({ a: [1] });
+    expect(S.parseTimings('{"version":2,"tests":{"a":[1],"b":[-1],"c":"x","d":[],"e":[null]}}')).toEqual({ a: [1] });
     expect(S.parseTimings(whole)).toEqual(times);
     for (const seed of [undefined, {}, { chromium: { 'f1.e2e.ts': 'x' } }, { chromium: null }]) {
       const plan = S.makePlan(many, { weigh: S.weigher({}, seed) });
       expect(plan.shards).toHaveLength(S.SHARDS);
       expect(check(many, plan)).toEqual([]);
     }
+  });
+
+  it('converts the times recorded before Chromium drew without antialiasing', () => {
+    const tests = { 'chromium › planner.e2e.ts › a': [100, 0], 'webkit › planner.e2e.ts › a': [100], 'webkit › clock.e2e.ts › a': [100] };
+    expect(Object.values(S.parseTimings(JSON.stringify({ version: 1, tests })))).toEqual([[65, 0], [150], [100]]);
+  });
+
+  it('counts the time a test ran alone as what it takes beside another, so that a lock does not hide work', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map((x) => test('webkit', 'p.e2e.ts', x));
+    const plan = S.makePlan([a, b, c], { weigh: () => 100, count: 1 });
+    // b is beside a all the time; a has 40 s alone, c all of its 100 s.
+    const t = S.record({}, plan, [ran(a, 100), ran(b, 60), ran(c, 100, 100)]);
+    expect([a, b, c].map((x) => t[x.key][0])).toEqual([134.8, 60, 187]);
   });
 
   it('records the last five runs, forgets tests that are gone, and starts over when a test is no longer skipped', () => {
@@ -140,7 +153,17 @@ describe('times', () => {
 it('does not take the tests of a slow runner for long ones, nor lose a test that did become longer', () => {
   const plan = S.makePlan(many, { weigh: S.weigher(times) });
   const slow = new Set(plan.shards[2].units.flatMap((u) => u.tests)), longer = plan.shards[4].units[0].tests[0];
-  const t = S.record({}, plan, many.map((x) => (seconds(x) ? ran(x, seconds(x) * (slow.has(x.key) ? 1.6 : 1) * (x.key === longer ? 2 : 1)) : ran(x, 0, 0, 'skipped'))));
+  // Each shard's tests on two workers that end at about the same time: a test that runs alone is a case of its own (above).
+  const from = new Map<string, number>(), took = (x: Test) => seconds(x) * (slow.has(x.key) ? 1.6 : 1) * (x.key === longer ? 2 : 1);
+  for (const s of plan.shards) {
+    const free = [0, 0];
+    for (const x of many.filter((y) => shardOf(plan, y)[0] === s).sort((a, b) => took(b) - took(a))) {
+      const w = free[0] <= free[1] ? 0 : 1;
+      from.set(x.key, free[w]);
+      free[w] += took(x);
+    }
+  }
+  const t = S.record({}, plan, many.map((x) => (seconds(x) ? ran(x, took(x), from.get(x.key)) : ran(x, 0, 0, 'skipped'))));
   for (const x of many.filter((y) => slow.has(y.key))) expect(Math.abs(t[x.key][0] - seconds(x))).toBeLessThanOrEqual(0.05 * seconds(x) + 0.1);
   expect(t[longer][0]).toBeGreaterThan(1.7 * times[longer][0]);
 });
