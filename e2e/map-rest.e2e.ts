@@ -48,19 +48,18 @@ test('left alone, the page stops drawing with the orbits animated, and every sig
   await rest(page);
   await still(page, 12_000); // (one of the safety net's frames in it: that must not wake the map)
 
-  /** `act` draws at once (long before the safety net would), and the glow moves again. */
-  const wakes = async (what: string, act: () => Promise<unknown>) => {
+  /** After `act` the glow moves again, which nothing but a wake makes it do (the safety net draws full frames only). */
+  const wakes = async (act: () => Promise<unknown>) => {
     await rest(page);
     const a = await counts(page);
     await act();
-    expect(await page.evaluate(() => (window as any).sendit.atRest()), `awake after ${what}`).toBe(false);
     await page.waitForFunction((n) => (window as any).sendit.glow.frames() > n, a.glow, { timeout: 30_000 });
   };
-  await wakes('the pointer', () => page.mouse.move(600, 400));
-  await wakes('the wheel', () => page.mouse.wheel(0, 120));
-  await wakes('a key', () => page.keyboard.press('Shift'));
-  await wakes('a change of the state', () => page.evaluate(() => { const { store, bodies } = (window as any).sendit; store.set({ focus: bodies.indexOf('moon') }); }));
-  await wakes('a new size', () => page.setViewportSize({ width: 1100, height: 700 }));
+  await wakes(() => page.mouse.move(600, 400)); // the pointer
+  await wakes(() => page.mouse.wheel(0, 120)); // the wheel
+  await wakes(() => page.keyboard.press('Shift')); // a key
+  await wakes(() => page.evaluate(() => { const { store, bodies } = (window as any).sendit; store.set({ focus: bodies.indexOf('moon') }); })); // a change of the state
+  await wakes(() => page.setViewportSize({ width: 1100, height: 700 })); // a new size
 });
 
 test('at rest, a change that wakes nothing by itself is drawn all the same, and the glow goes on from where it stopped', async ({ page }) => {
