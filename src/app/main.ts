@@ -4557,7 +4557,7 @@ Object.assign(window, {
     /** The orbit lines' glow: frames that only moved it, and a fixed wall time (s) to hold it at (null: run). */
     glow: { on: () => glowOn, frames: () => glowFrames, hold: (s: number | null): void => { glowHold = s; wake(); } },
     /** Whether the map rests (map-loop.ts): nothing moves and no animation frames are asked for. */
-    atRest: () => loop.rest.atRest(performance.now()),
+    atRest: () => loop.rest.atRest(performance.now()) && !unfinished(),
     /** Frames that only moved the Sun's prominences. */
     sunFrames: () => sunFrames,
     /** Map pick at a client point: the candidates (kinds, keys) and the winner by the precedence in pick.ts. */
