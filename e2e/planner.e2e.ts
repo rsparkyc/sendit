@@ -1250,23 +1250,21 @@ async function whereNext(page: Page): Promise<Locator> {
   return pl;
 }
 
+/** The views over the map's place at the top left, in the order of their tabs. */
+const VIEWS = ['Chain', 'Routes', 'Tisserand Graph'] as const;
+type View = typeof VIEWS[number];
+
 test('flyby chain: the map, the routes and the Tisserand Graph are tabs in one place, always in view, and only the tabs open them', async ({ page }) => {
   const pl = await whereNext(page);
-  const roots = { Chain: '.pl-map', Routes: '.pl-routes', 'Tisserand Graph': '.pl-where' } as const;
-  type View = keyof typeof roots;
-  const names = Object.keys(roots) as View[];
+  const roots: Record<View, string> = { Chain: '.pl-map', Routes: '.pl-routes', 'Tisserand Graph': '.pl-where' };
   /** This view is shown, alone, and its tab is the one picked and the one Tab stops at. */
   const shown = async (view: View) => {
-    for (const name of names) {
+    for (const name of VIEWS) {
       await expect(pl.locator(roots[name])).toBeVisible({ visible: name === view });
       await expect(viewTab(pl, name)).toHaveAttribute('aria-selected', String(name === view));
       await expect(viewTab(pl, name)).toHaveAttribute('tabindex', name === view ? '0' : '-1');
     }
     await expect(pl.getByRole('tabpanel', { name: view, exact: true })).toBeVisible();
-  };
-  const size = async (width: number, height: number) => {
-    await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   };
   await shown('Chain');
   // From each to each other, by its tab.
@@ -1284,16 +1282,22 @@ test('flyby chain: the map, the routes and the Tisserand Graph are tabs in one p
   // Nothing else opens them: before the planets is only what they are for.
   await expect(pl.locator('.pl-chips')).toHaveCount(1);
   await expect(pl.locator('.pl-chips > :first-child')).toHaveText('Add a stop:');
-  // The tabs stay where they are in every view, whole and on one line, at any width and in wider fonts.
-  for (const [width, height] of [[1310, 865], [984, 865], [984, 620], [460, 740], [340, 740], [340, 300]]) {
-    await size(width, height);
+  expect(errors).toEqual([]);
+});
+
+// (Two sizes a test: all six with the tabs' own took 1.5 to 2.1 min on CI's runners in WebKit, and over the 3 min limit on a slow one.)
+for (const sizes of [[[1310, 865], [984, 865]], [[984, 620], [460, 740]], [[340, 740], [340, 300]]]) test(`flyby chain: the tabs of the map, the routes and the Tisserand Graph stay where they are, whole and on one line, in wider fonts too (${sizes.map((s) => s.join(' × ')).join(', ')})`, async ({ page }) => {
+  const pl = await whereNext(page);
+  for (const [width, height] of sizes) {
+    await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     // "Add a stop:" begins the line its planets are on.
     const line = await pl.locator('.pl-chips[role="group"]').evaluate((g) => [...g.children].slice(0, 2).map((e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; }));
     expect(Math.abs(line[0] - line[1]), `${width}`).toBeLessThan(2);
     for (const css of ['letter-spacing: 0', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
       const style = await page.addStyleTag({ content: `.pl-view-tabs * { ${css} !important; }` });
       const seen = new Set<string>();
-      for (const view of names) {
+      for (const view of VIEWS) {
         await viewTab(pl, view).click();
         const tabs = await pl.locator('.pl-view-tabs').evaluate((bar) => {
           const box = bar.getBoundingClientRect();
@@ -1301,7 +1305,7 @@ test('flyby chain: the map, the routes and the Tisserand Graph are tabs in one p
         });
         expect(tabs.cut, `${width} × ${height}, ${css}`).toEqual([]);
         seen.add(tabs.at);
-        if (css === 'letter-spacing: 0') await page.screenshot({ path: `${SHOTS}/4o-view-${width}x${height}-${names.indexOf(view)}.png` });
+        if (css === 'letter-spacing: 0') await page.screenshot({ path: `${SHOTS}/4o-view-${width}x${height}-${VIEWS.indexOf(view)}.png` });
       }
       expect([...seen], `${width} × ${height}, ${css}`).toHaveLength(1);
       expect(Number([...seen][0].split(',')[3])).toBeLessThan(30);
