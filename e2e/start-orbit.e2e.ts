@@ -4,6 +4,7 @@
  * leaves the rest of the orbit as it was (#300).
  */
 import { expect, test, type Locator, type Page } from './test';
+import { hear } from './said';
 import { openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -118,8 +119,9 @@ test('an unbound start: its apoapsis is empty, and it stays unbound when another
   expect(await speed()).toBeCloseTo(v, 6);
   // An anomaly it never reaches is not taken, and the plan stays.
   const { state } = await start(page), n = await undos(page);
+  const heard = await hear(page.locator('.ui-number', { has: field(page, NAMES[5]) }).locator('.ui-number-said'));
   await type(field(page, NAMES[5]), '179');
-  await expect(page.locator('.ui-number', { has: field(page, NAMES[5]) }).locator('.ui-number-said')).toContainText('never gets there');
+  await heard('never gets there');
   expect((await start(page)).state).toEqual(state);
   expect(await undos(page)).toBe(n);
   // Given an apoapsis, it comes back.

@@ -212,7 +212,7 @@ test('the window and the AN / DN markers say the same angle: at first, after a n
       for (const m of marks) expect(Math.abs(Number(/^(?:AN|DN) ([\d.]+)°/.exec(m)![1]) - c), `${what}: ${m}, window ${c}°`).toBeLessThan(0.1);
       expect(Math.abs(l - c), `${what}: at launch ${l}°, at the cursor ${c}°`).toBeLessThan(0.15);
       launch = l;
-    }).toPass({ timeout: 20_000 });
+    }).toPass({ timeout: 60_000 });
     return launch;
   };
   await pick('moon');

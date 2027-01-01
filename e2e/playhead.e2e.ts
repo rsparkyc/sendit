@@ -4,6 +4,7 @@
  * glyph. Real mouse input throughout.
  */
 import { expect, test, type Page } from './test';
+import { boxNow } from './view';
 
 const BASE = 'http://localhost:4173';
 
@@ -161,7 +162,9 @@ test('a zoom away from the playhead stays put; the button at the edge brings the
   await expect(back).toHaveText('→');
   // No label of the axis is drawn through it.
   const b = (await back.boundingBox())!;
-  for (const lab of await page.locator('.scrub-axis .ax').all()) { const l = (await lab.boundingBox())!; expect(l.x + l.width).toBeLessThanOrEqual(b.x); }
+  // (All in one step: they are others once the timeline is drawn anew.)
+  const ends = await page.evaluate(() => [...document.querySelectorAll('.scrub-axis .ax')].map((e) => e.getBoundingClientRect().right));
+  for (const end of ends) expect(end).toBeLessThanOrEqual(b.x);
   await back.click();
   await expect(back).toBeHidden();
   await atItsTime(page, 'brought back');
@@ -175,9 +178,9 @@ test('a zoom away from the playhead stays put; the button at the edge brings the
 test('a separation is dragged by its glyph, Escape gives the drag up, a click selects it', async ({ page }) => {
   await staged(page, 100_000);
   const was = await state(page);
-  const glyph = async (): Promise<[number, number]> => { const b = (await page.locator('.tick.sep .sep-glyph').boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const glyph = async (): Promise<[number, number]> => { const b = await boxNow(page, '.tick.sep .sep-glyph'); return [b.x + b.width / 2, b.y + b.height / 2]; };
   // It ends where the ruler begins.
-  const box = (await page.locator('.tick.sep').boundingBox())!, r = await ruler(page);
+  const box = await boxNow(page, '.tick.sep'), r = await ruler(page);
   expect(box.y + box.height).toBeLessThanOrEqual(r.top + 0.5);
   await drag(page, await glyph(), 60);
   await page.keyboard.press('Escape');

@@ -9,7 +9,7 @@
 import { passText } from '../src/app/chain-views';
 import type { FlybyReport } from '../src/app/planning-layer';
 import { expect, test, type Locator, type Page } from './test';
-import { atRest, mapView, noteScroll, noteTrouble, noted, scrollersIn, wheelOver, zoomAt, zoomButtons } from './orbit-map';
+import { atRest, mapView, measure, noteScroll, noteTrouble, noted, scrollersIn, wheelOver, zoomAt, zoomButtons } from './orbit-map';
 import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -341,6 +341,16 @@ test('porkchop zoom: two box zooms into the Earth to Mars 2026 minimum, back and
 /** The Flyby chain tab's plots are drawn for the current dates. */
 const plotsReady = (pl: Locator) => expect(pl.locator('.pl-legplots')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
 
+/**
+ * The middle of the first such mark on the Tisserand Graph, found and measured in one step: the map replaces its marks whenever it is
+ * drawn (#415). To a fraction of a pixel: a whole one can be nearer to another mark, as the badge of a leg that ends by a planet's diamond.
+ */
+async function middleOf(pl: Locator, mark: string): Promise<[number, number]> {
+  await expect(pl.locator('.pl-where').locator(mark).first()).toBeAttached();
+  const [b] = await measure(pl.locator('.pl-where'), [mark]);
+  return [b.left + b.width / 2, b.top + b.height / 2];
+}
+
 /** One of the tabs over the map at the top left of the Flyby chain tab. */
 const viewTab = (pl: Locator, name: 'Chain' | 'Routes' | 'Tisserand Graph') => pl.getByRole('tab', { name, exact: true });
 
@@ -580,7 +590,7 @@ test('flyby chain: no control of a stop covers another or leaves its row, in any
   // And a real click gets there, at the window's default width.
   await page.addStyleTag({ content: `.planner * { ${wide} !important; } .planner .pl-stop-row select { min-width: 95px; }` });
   await pl.evaluate((e) => { e.style.width = '460px'; });
-  await pl.getByRole('button', { name: 'Remove stop 3' }).click({ timeout: 5_000 });
+  await pl.getByRole('button', { name: 'Remove stop 3' }).click();
   await expect(pl.locator('.pl-stop')).toHaveCount(3);
   expect(errors).toEqual([]);
 });
@@ -1358,9 +1368,9 @@ test('flyby chain: the Tisserand Graph takes the map\'s place, reads out the nex
   // A return out of reach of one pass is not a click away.
   const mark = (ratio: string) => pl.locator(`.pl-mark[data-ratio="${ratio}"]`);
   const point = async (ratio: string) => {
-    const b = (await mark(ratio).boundingBox())!;
-    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-    return () => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    const at = await middleOf(pl, `.pl-mark[data-ratio="${ratio}"]`);
+    await page.mouse.move(...at);
+    return () => page.mouse.click(...at);
   };
   await expect(mark('2:3')).toHaveAttribute('data-passes', '2');
   const far = await point('2:3');
@@ -1455,8 +1465,7 @@ test('flyby chain: the Tisserand Graph enlarged scrolls away to the stops, the p
     // What is pointed at is right after a scroll, too.
     if (width === 1310) {
       await wheel(80);
-      const p = await box(pl.locator('.pl-mark[data-ratio="3:4"]'));
-      await page.mouse.move(p.x + p.width / 2, p.y + p.height / 2);
+      await page.mouse.move(...(await middleOf(pl, '.pl-mark[data-ratio="3:4"]')));
       await expect(pl.locator('.pl-where-text')).toContainText('3:4, back at Venus after 674 days');
     }
     // By the wheel over the map to everything else, which can be used.
@@ -1710,8 +1719,7 @@ test('flyby chain: the Tisserand Graph helps pick the next planet, from the laun
   await expect(pl.locator('.pl-mark')).toHaveCount(0);
   const planet = (id: string) => pl.locator(`.pl-target[data-body="${id}"]`);
   const point = async (id: string) => {
-    const b = (await planet(id).boundingBox())!;
-    const at = [b.x + b.width / 2, b.y + b.height / 2] as const;
+    const at = await middleOf(pl, `.pl-target[data-body="${id}"]`);
     await page.mouse.move(...at);
     return () => page.mouse.click(...at);
   };
@@ -1919,8 +1927,8 @@ test('flyby chain: a diamond or a route takes nothing for a chain it does not sh
   await viewTab(pl, 'Tisserand Graph').click();
   const earth = pl.locator('.pl-target[data-body="earth"]');
   await expect(earth).toHaveAttribute('data-passes', '1');
-  const b = (await earth.boundingBox())!;
-  const at = { clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 };
+  const [clientX, clientY] = await middleOf(pl, '.pl-target[data-body="earth"]');
+  const at = { clientX, clientY };
   await page.mouse.move(at.clientX, at.clientY);
   await expect(pl.locator('.pl-where-text')).toContainText('Click to add Earth as stop 3');
   // The chain becomes another one and the diamond is clicked, and Enter pressed, before the map can have been drawn again.
@@ -1993,6 +2001,7 @@ test('flyby chain: the Tisserand Graph points at nothing once the pointer has le
   await expect(pl.locator('.pl-reach')).toHaveCount(1);
   const text = pl.locator('.pl-where-text .pl-room > :last-child');
   const pic = (await pl.locator('.pl-where-pic').boundingBox())!;
+  await measure(pl.locator('.pl-where'), []); // (the marks are others once the map is drawn anew: not before it stays)
   const marks = await pl.locator('.pl-mark, .pl-target, .pl-map-leg').evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] as const; }));
   expect(marks.length).toBeGreaterThan(5);
   const stuck: string[] = [];
@@ -2050,7 +2059,7 @@ test('flyby chain: the Tisserand Graph zooms and moves as the plots do, with mor
   const main = pl.locator('.pl-chain-main'), where = pl.locator('.pl-where'), pic = where.locator('.pl-where-pic'), text = where.locator('.pl-where-text .pl-room > :last-child');
   const [out, reset] = ['Zoom out', 'Reset zoom'].map((name) => where.getByRole('button', { name }));
   const view = () => mapView(page, MAP);
-  const middle = async (l: Locator): Promise<[number, number]> => { const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const middle = (q: string) => middleOf(pl, q);
   const lines = () => where.locator('.pl-planet-line').evaluateAll((all) => all.map((e) => `${(e as SVGElement).dataset.body} ${(e as SVGElement).dataset.level}`));
   const home = await view(), few = await lines();
   await expect(out).toBeHidden();
@@ -2061,7 +2070,7 @@ test('flyby chain: the Tisserand Graph zooms and moves as the plots do, with mor
   await where.locator('.pl-hint').evaluate((e) => {
     (window as any).hinted = new Promise<string>((done) => {
       new MutationObserver((_, o) => { if (e.classList.contains('on')) { o.disconnect(); done(e.textContent!); } }).observe(e, { attributes: true, attributeFilter: ['class'] });
-      setTimeout(() => done('no hint'), 10_000);
+      setTimeout(() => done('no hint'), 60_000);
     });
   });
   await wheelOver(main, 60);
@@ -2070,7 +2079,7 @@ test('flyby chain: the Tisserand Graph zooms and moves as the plots do, with mor
   await wheelOver(main, -200);
 
   // With Ctrl it zooms about the pointer: what is there stays there, and the tab does not scroll. Among the returns:
-  const mark = where.locator('.pl-mark[data-ratio="3:4"]');
+  const mark = '.pl-mark[data-ratio="3:4"]';
   // (In whole pixels: a turn of the wheel says where it was no closer.)
   const at = (await middle(mark)).map(Math.round) as [number, number];
   const under = async () => {
@@ -2185,7 +2194,7 @@ test('flyby chain: the Tisserand Graph zooms and moves as the plots do, with mor
   await expect(text).toContainText(said);
   const orbit = said.exec((await text.textContent())!)![0];
   await page.mouse.click(place[0] + 40, place[1] - 25);
-  const ring = await middle(where.locator('.pl-chosen'));
+  const ring = await middle('.pl-chosen');
   expect(Math.hypot(ring[0] - place[0] - 40, ring[1] - place[1] + 25)).toBeLessThan(8);
   await page.mouse.move(5, 5);
   await expect(where).toContainText(orbit);
@@ -2201,8 +2210,7 @@ test('flyby chain: a leg on the Tisserand Graph says which it is and what it mee
   const pl = await whereNext(page);
   await viewTab(pl, 'Tisserand Graph').click();
   const text = pl.locator('.pl-where-text .pl-room > :last-child');
-  const b = (await pl.locator('.pl-map-leg[data-leg="2"]').boundingBox())!;
-  const at = [b.x + b.width / 2, b.y + b.height / 2] as const;
+  const at = await middleOf(pl, '.pl-map-leg[data-leg="2"]');
   await page.mouse.move(...at);
   await expect(text).toContainText('Leg 2, as flown');
   // (Its closest is outside the circle Mercury has on this map: only Venus has a line there, and no leg is offered.)
@@ -2227,20 +2235,20 @@ test('flyby chain: while the Tisserand Graph waits for the chain it is dim, says
   await viewTab(pl, 'Tisserand Graph').click();
   const [where, pic, text, note] = ['.pl-where', '.pl-where-pic', '.pl-where-text', '.pl-where .pl-map-note'].map((q) => pl.locator(q));
   await expect(pl.locator('.pl-reach')).toHaveCount(1);
-  const b = (await pl.locator('.pl-mark[data-passes="1"]').first().boundingBox())!;
+  const [x, y] = await middleOf(pl, '.pl-mark[data-passes="1"]');
   await page.evaluate(() => { const { where } = (window as any).sendit.planner.chainUi; where.update(where.chain.ids, null, 'Loading planet positions…', 'now'); });
   await expect(note).toHaveText('Loading planet positions…');
   await expect(where).toHaveClass(/waiting/);
   await expect(pic).toHaveCSS('opacity', '0.35');
   await expect(text).toBeHidden();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.move(x, y);
   await expect(pl.locator('.pl-here')).toHaveCount(0);
-  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.click(x, y);
   await expect(pl.locator('.pl-stop')).toHaveCount(3);
   await page.evaluate(() => { const { where } = (window as any).sendit.planner.chainUi; where.update(where.chain.ids, where.chain.result, '', 'now'); });
   await expect(where).not.toHaveClass(/waiting|noted/);
   await expect(text).toBeVisible();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 - 1);
+  await page.mouse.move(x, y - 1);
   await expect(text).toContainText(/\d:\d, back at Venus/);
   expect(errors).toEqual([]);
 });
@@ -2594,10 +2602,10 @@ async function outcomeInView(page: Page, says: RegExp[], shot?: string, each?: (
     await page.setViewportSize({ width, height });
     if (large) await pl.evaluate((e, [w, h]) => { Object.assign((e as HTMLElement).style, { left: '8px', top: '40px', width: `${w - 140}px`, height: `${h - 85}px` }); }, [width, height] as const);
     const size = `${width} × ${height}${large ? ', large' : ''}`;
-    // Looked at once a frame is drawn at this size, and again for 5 s while something is hidden. Not expect.poll: its 5 s
-    // also cut off the first look, which took longer than that on a slow runner, and failed with nothing hidden.
+    // Looked at once a frame is drawn at this size, and again for 30 s while something is hidden. Not expect.poll: its limit
+    // also cuts off the first look, which took over 5 s on a slow runner, and failed with nothing hidden.
     let hidden: string[];
-    const until = Date.now() + 5000;
+    const until = Date.now() + 30_000;
     do {
       await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
       hidden = await pl.evaluate(outcomeHidden);

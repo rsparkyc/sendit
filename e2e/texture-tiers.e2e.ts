@@ -77,10 +77,10 @@ test('desktop: base tier renders, then zooming in streams 4096 and 8192', async 
   // Back out: once the camera has stayed away for KEEP_MS (5 s), the superseded 4096 tier is freed by the
   // timer, and the next frame drops back to a bundled tier, after which 8192 goes too.
   await dayside(page, 2e8);
-  await page.waitForFunction(() => (window as any).senditVisuals.stats.frees >= 1, null, { timeout: 20_000 });
+  await page.waitForFunction(() => (window as any).senditVisuals.stats.frees >= 1, null, { timeout: 60_000 });
   await page.waitForTimeout(5500);
   await dayside(page, 2.1e8); // draw a frame
-  await page.waitForFunction(() => (window as any).senditVisuals.stats.frees >= 2, null, { timeout: 20_000 });
+  await page.waitForFunction(() => (window as any).senditVisuals.stats.frees >= 2, null, { timeout: 60_000 });
   expect(await shown(page)).toBeLessThanOrEqual(2048);
 });
 

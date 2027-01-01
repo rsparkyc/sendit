@@ -3,6 +3,7 @@
  * looking at a number never changes it, a run of steps is one step to undo, and it stops at its limits and says so.
  */
 import { repeats } from './held';
+import { hear } from './said';
 import { expect, test, type Locator, type Page } from './test';
 import { openWindow, reveal, unfold, windowOf } from './windows';
 
@@ -215,9 +216,10 @@ test('Launch: the digit picked is the step, finer digits are kept, and it stops 
   await i.press('ArrowUp');
   expect(await undos(page), 'nothing changed').toBe(n);
   await type(i, '90');
+  const heard = await hear(said(page, name));
   await type(i, '200');
   await expect(i).toHaveValue('120.0');
-  await expect(said(page, name), 'said also once Enter has left the field').toContainText('Azimuth kept within');
+  await heard('Azimuth kept within', 'said also once Enter has left the field', true);
   await undo(page);
   await expect(i).toHaveValue('90.0');
 });
@@ -231,9 +233,10 @@ test('Launch: an empty target starts from what the launch gives, and can be empt
   await row(page, 'Target inclination').locator('.ui-step-btn.inc').click();
   await expect(i).toHaveValue((now + 1).toFixed(1));
   await expect(page.getByRole('button', { name: /Northerly/ })).toBeVisible();
+  const heard = await hear(said(page, 'Target inclination'));
   await type(i, '181');
   await expect(i).toHaveValue('180.0');
-  await expect(said(page, 'Target inclination')).toHaveText('180.0° is the most it can be.');
+  await heard(/^180\.0° is the most it can be\.$/);
   await type(i, '');
   await expect(i).toHaveValue('');
   await expect(page.getByRole('button', { name: /Northerly/ })).toHaveCount(0);

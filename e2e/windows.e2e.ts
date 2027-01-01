@@ -256,8 +256,7 @@ test('a click, drag or wheel on a window never reaches the map', async ({ page }
   const sc0 = await scroll();
   await page.mouse.move(body.x + 5, body.y + 80);
   await page.mouse.wheel(0, 200);
-  await page.waitForTimeout(400);
-  expect(await scroll()).toBeGreaterThan(sc0);
+  await expect.poll(scroll).toBeGreaterThan(sc0);
   expect(await page.evaluate(() => (window as any).sendit.nodesOf().length)).toBe(nodes0);
   const cam1 = await cam();
   expect(cam1.az).toBeCloseTo(cam0.az, 6);
@@ -266,8 +265,7 @@ test('a click, drag or wheel on a window never reaches the map', async ({ page }
   // Control: the same wheel on the open map does zoom (so the check above can fail).
   await page.mouse.move(60, 450);
   await page.mouse.wheel(0, 200);
-  await page.waitForTimeout(400);
-  expect((await cam()).d / cam0.d).not.toBeCloseTo(1, 3);
+  await expect.poll(async () => (await cam()).d / cam0.d).not.toBeCloseTo(1, 3);
 });
 
 /** Names on the map whose dot or text is under a window. */

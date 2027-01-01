@@ -8,6 +8,7 @@
  * reference, render-on-demand, and frame time on a throttled phone profile.
  */
 import { devices, expect, test, type Page } from './test';
+import { frames } from './view';
 import { allWindows, closeWindow, openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -125,7 +126,7 @@ for (const [name, opts] of Object.entries(SIZES)) {
         w.editor.setLaunch({ site: 'kourou', time: t, azimuthDeg: 62.7669, altitudeM: 200e3 });
       });
       await settled(page);
-      await page.waitForTimeout(500);
+      await frames(page, 1);
       const a0 = await audit(page);
       await page.screenshot({ path: `${SHOTS}/${name}-1-map.png` });
       console.log(`${name}: ${JSON.stringify(a0)}`);
@@ -142,7 +143,7 @@ for (const [name, opts] of Object.entries(SIZES)) {
       // Working on a burn: its window and the readouts.
       await closeWindow(page, 'mission');
       await openWindow(page, 'burn');
-      await page.waitForTimeout(400);
+      await frames(page, 1);
       const a1 = await audit(page);
       await page.screenshot({ path: `${SHOTS}/${name}-2-node.png` });
       console.log(`${name} node: ${JSON.stringify(a1)}`);
@@ -155,7 +156,7 @@ for (const [name, opts] of Object.entries(SIZES)) {
       for (const id of ['mission', 'launch', 'vehicle', 'orbit', 'results', 'map'] as const) {
         await allWindows(page, false);
         const win = await openWindow(page, id);
-        await page.waitForTimeout(150);
+        await frames(page, 1);
         const a = await audit(page);
         expect(a.docW, id).toBeLessThanOrEqual(a.W);
         expect(a.overlaps, id).toEqual([]);
@@ -194,7 +195,7 @@ test.describe('burn markers', () => {
     // room for their names: a name with no free place beside the gizmo is left off, and only its dot is drawn.
     await page.evaluate(() => (window as any).sendit.camera.setDistance(3.5e7, true));
     for (let k = 0; k < 8; k++) {
-      await page.waitForTimeout(800);
+      await frames(page, 1);
       const named = (end: string) => page.locator(`.label.marker.burn-end.${end}:not(.occluded) .text`).first().isVisible();
       if (await named('end') && await named('start')) break;
       await page.evaluate(() => { const c = (window as any).sendit.camera; c.azimuth += Math.PI / 4; c.setDistance(3.5e7 * 1.0001, true); });
@@ -221,7 +222,7 @@ test.describe('burn markers', () => {
     await page.evaluate(() => (window as any).sendit.editor.addNode(30000, { kind: 'orbital', body: 'earth' }, [5, 0, 0]));
     await settled(page);
     await page.evaluate(() => (window as any).sendit.camera.setDistance(2e8, true));
-    await page.waitForTimeout(800);
+    await frames(page, 1);
     const keys = await page.locator('.label.marker.burn-end').evaluateAll((es) => es.filter((e) => (e as HTMLElement).style.display !== 'none').map((e) => (e as HTMLElement).dataset.key));
     expect(keys.filter((k) => k?.startsWith('burn:1'))).toEqual([]);
     await page.screenshot({ path: `${SHOTS}/burn-2-short-collapsed.png` });

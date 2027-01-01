@@ -40,7 +40,7 @@ async function points(page: Page): Promise<Record<string, { x: number; y: number
  * way are drawn as one cluster until they part.
  */
 async function allFive(page: Page): Promise<void> {
-  await expect.poll(async () => Object.keys(await points(page)).sort(), { timeout: 20_000 }).toEqual(['L1', 'L2', 'L3', 'L4', 'L5']);
+  await expect.poll(async () => Object.keys(await points(page)).sort()).toEqual(['L1', 'L2', 'L3', 'L4', 'L5']);
 }
 
 for (const vp of [{ name: 'desktop', width: 1280, height: 800, touch: false }, { name: 'phone', width: 360, height: 740, touch: true }]) {

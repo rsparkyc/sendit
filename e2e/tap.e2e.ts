@@ -118,7 +118,7 @@ async function withNode(page: Page): Promise<void> {
 }
 
 const changed = async (page: Page, before: unknown, state: () => Promise<unknown>, what: string) => {
-  await expect.poll(async () => JSON.stringify(await state()), { message: `${what} did not change from ${JSON.stringify(before)}`, timeout: 10_000 }).not.toBe(JSON.stringify(before));
+  await expect.poll(async () => JSON.stringify(await state()), { message: `${what} did not change from ${JSON.stringify(before)}` }).not.toBe(JSON.stringify(before));
 };
 
 const CASES: Case[] = [

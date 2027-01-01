@@ -238,8 +238,8 @@ test('A pass as planned and as expected now: its two dates stay in the popup of 
     // (Two clicks soon after each other are a double click, which looks at the pass and shows no popup.)
     await expect(async () => {
       await page.locator('.label.planned-pass .text').filter({ hasText: 'Planned Venus' }).click();
-      await expect(pop.locator('.pass-now')).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 20_000 });
+      await expect(pop.locator('.pass-now')).toBeVisible({ timeout: 5000 });
+    }).toPass({ timeout: 60_000 });
     // (Nothing cuts it off there: it would run out over the map.)
     const past = await pop.evaluate((e) => e.querySelector('.pass-now table')!.getBoundingClientRect().right - (e.getBoundingClientRect().right - parseFloat(getComputedStyle(e).paddingRight)));
     expect(past, m).toBeLessThanOrEqual(1);

@@ -53,6 +53,8 @@ for (const [label, w, h] of [['desktop', 1280, 800], ['phone', 360, 740]] as con
     test.skip(label === 'phone', 'mobile support dropped');
     await page.setViewportSize({ width: w, height: h });
     await openJupiterSaturn(page);
+    // (Drawn over several frames, as the planets' positions arrive.)
+    await expect.poll(async () => Object.values(await orbitLines(page)).filter((l) => l.verts >= 361).length).toBeGreaterThanOrEqual(2);
     const lines = await orbitLines(page);
     await page.screenshot({ path: `${SHOTS}/jupiter-saturn-${label}.png` });
     const all = Object.values(lines);
