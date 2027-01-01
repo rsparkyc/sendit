@@ -20,8 +20,6 @@ const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAni
 /** The geostationary mission from the Cape, with a prograde burn at T+00:26:06 (none if dv is 0); inertial Earth view, cursor at T+00:27. */
 async function open(page: Page, dv: number, distance = 1e8, days?: number): Promise<void> {
   await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`${BASE}/`);
   await settled(page);
   await page.evaluate(() => (window as any).sendit.editor.selectMission('geo-from-leo'));
   await settled(page);
@@ -113,7 +111,7 @@ test('a drag from a low orbit to a high one: Ap and Pe are there all the way', a
   await record(page);
   await page.mouse.move(hx, hy);
   await page.mouse.down();
-  await page.mouse.move(hx + ((hx - gx) / l) * 90, hy + ((hy - gy) / l) * 90, { steps: 5 });
+  await page.mouse.move(hx + ((hx - gx) / l) * 125, hy + ((hy - gy) / l) * 125, { steps: 5 });
   await expect.poll(() => page.evaluate(() => (window as any).__seen.at(-1).events), { timeout: 150_000, intervals: [100] }).toBeLessThan(36);
   await page.mouse.move(hx, hy, { steps: 3 });
   await page.mouse.up();

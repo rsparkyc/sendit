@@ -36,14 +36,21 @@ async function withBurn(page: Page): Promise<void> {
 const digest = (page: Page) => page.evaluate(() => (window as any).sendit.store.get().replay.result.digest as string);
 const hashP = (page: Page) => page.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('p'));
 
-async function renameFlow(page: Page, typeName: (text: string) => Promise<void>): Promise<void> {
+type TypeName = (text: string) => Promise<void>;
+/** Its name is under Details. */
+async function details(page: Page) {
+  const input = page.locator('input.node-name');
+  await page.locator('.node-detail > .ui-fold > summary').click();
+  await expect(input).toBeVisible();
+  await expect(input).toHaveAttribute('placeholder', 'Burn 1');
+  return input;
+}
+
+async function renameFlow(page: Page, typeName: TypeName): Promise<void> {
   await withBurn(page);
   const d0 = await digest(page);
   const p0 = await page.waitForFunction(() => new URLSearchParams(location.hash.slice(1)).get('p')).then((h) => h.jsonValue());
-  const input = page.locator('input.node-name');
-  await page.locator('.node-detail > .ui-fold > summary').click(); // the name is under Details
-  await expect(input).toBeVisible();
-  await expect(input).toHaveAttribute('placeholder', 'Burn 1');
+  const input = await details(page);
   await typeName('<b>TLI</b>');
   // List row and map label show the name as text.
   const row = page.locator('.node-row[data-index="0"] .nname');
@@ -61,6 +68,13 @@ async function renameFlow(page: Page, typeName: (text: string) => Promise<void>)
   await expect(input).toHaveValue('');
   await page.locator('.topbar').getByRole('button', { name: /^Redo/ }).click();
   await expect(input).toHaveValue('<b>TLI</b>');
+}
+
+async function keptFlow(page: Page, typeName: TypeName): Promise<void> {
+  await withBurn(page);
+  const d0 = await digest(page);
+  await details(page);
+  await typeName('<b>TLI</b>');
   // Reload: kept (local storage and the link).
   await expect.poll(() => page.evaluate(() => localStorage.getItem('sendit.editor.v1') ?? '')).toContain('TLI');
   await page.reload();
@@ -71,12 +85,12 @@ async function renameFlow(page: Page, typeName: (text: string) => Promise<void>)
 }
 
 test.describe('desktop', () => {
-  test('rename, undo, reload, link', async ({ page }) => {
-    await renameFlow(page, async (text) => {
-      await page.locator('input.node-name').click();
-      await page.keyboard.type(text, { delay: 20 });
-    });
-  });
+  const typeName = (page: Page): TypeName => async (text) => {
+    await page.locator('input.node-name').click();
+    await page.keyboard.type(text, { delay: 20 });
+  };
+  test('rename, undo, link', async ({ page }) => { await renameFlow(page, typeName(page)); });
+  test('a name is kept over a reload', async ({ page }) => { await keptFlow(page, typeName(page)); });
 });
 
 test.describe.skip('phone', () => { // mobile support dropped

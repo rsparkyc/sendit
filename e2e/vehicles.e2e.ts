@@ -56,9 +56,6 @@ async function settled(page: Page): Promise<void> {
 
 async function fresh(page: Page, mission?: string): Promise<void> {
   await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await settled(page); // WebKit reports the outgoing page's in-flight worker fetches as errors if it is reloaded mid-load
-  await page.goto(`${BASE}/`);
   await settled(page);
   if (mission) {
     await page.evaluate((m) => (window as any).sendit.editor.selectMission(m), mission);
@@ -205,7 +202,8 @@ test.describe('desktop flows', () => {
     await expect(page.locator('.dv-total')).toContainText('Δv total');
     await page.screenshot({ path: `${SHOTS}/5-sandbox-flown.png` });
     // Undo back to the spacecraft alone (format 1).
-    for (let k = 0; k < 40; k++) if (await page.locator('.topbar').getByRole('button', { name: /Undo the last plan edit/ }).isEnabled()) await page.locator('.topbar').getByRole('button', { name: /Undo the last plan edit/ }).click();
+    const undo = page.locator('.topbar').getByRole('button', { name: /Undo the last plan edit/ });
+    for (let k = 0; k < 40 && (await undo.isEnabled()); k++) await undo.click();
     expect(await page.evaluate(() => (window as any).sendit.store.get().plan.format)).toBe(1);
     expect(errors).toEqual([]);
   });

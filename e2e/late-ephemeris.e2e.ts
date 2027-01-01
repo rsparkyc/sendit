@@ -6,6 +6,7 @@
  */
 import { expect, test, type Page } from './test';
 import { settled } from './flight';
+import { hide3d } from './view';
 import { openWindow, reveal } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -49,8 +50,7 @@ async function dropChunk(page: Page, t: number, dates: readonly number[]): Promi
 /** A flight of 12 years round the Sun, two burns in its first, on a small device: its budget (chunk-pool.ts) is 48 chunks, 17 years. */
 async function open(page: Page): Promise<void> {
   await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 4 }));
-  await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
+  await hide3d(page); // (what the map works out is looked at here, not what it draws)
   await page.goto(`${BASE}/`);
   await settled(page);
   await page.evaluate((year) => {

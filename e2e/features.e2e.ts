@@ -9,7 +9,7 @@
  */
 import { expect, test, type Page } from './test';
 import { allWindows, openWindow, reveal, setFlightLength, windowOf } from './windows';
-import { flyGeo, solveGeo } from './geo';
+import { flyGeo, loadGeo } from './geo';
 import { frames, settleCamera } from './view';
 
 const BASE = 'http://localhost:4173';
@@ -36,9 +36,6 @@ async function settled(page: Page): Promise<string> {
 
 async function fresh(page: Page, mission?: string): Promise<void> {
   watch(page);
-  await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await settled(page); // WebKit reports the outgoing page's in-flight worker fetches as errors if it is reloaded mid-load
   await page.goto(`${BASE}/`);
   await settled(page);
   if (mission) {
@@ -146,7 +143,7 @@ test.describe('desktop', () => {
 
   test('geostationary solved in the surface frame: still craft, sites on the right coast, drawn span vs digest, burn arcs, occlusion', async ({ page }) => {
     await fresh(page, 'geo-from-leo');
-    await solveGeo(page);
+    await loadGeo(page);
     await flyGeo(page); // its trims correct the errors it was solved with
     const digest = await settled(page);
     expect(await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.success)).toBe(true);
@@ -211,7 +208,7 @@ test.describe('desktop', () => {
 
   test('one distance convention: objective, events and status agree; switching to radius changes all', async ({ page }) => {
     await fresh(page, 'geo-from-leo');
-    await solveGeo(page);
+    await loadGeo(page);
     await settled(page);
     await openWindow(page, 'results');
     await openWindow(page, 'mission');
@@ -318,7 +315,7 @@ test.describe('desktop', () => {
 
   test('timeline: zoom into a burn inside a 10-day flight, scrub to a second, fit all', async ({ page }) => {
     await fresh(page, 'geo-from-leo');
-    await solveGeo(page);
+    await loadGeo(page);
     await page.evaluate(() => (window as any).sendit.editor.setDuration(10 * 86400)); // (past the mission's 6 days, where the field stops)
     await settled(page);
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));

@@ -10,6 +10,7 @@ import { passText } from '../src/app/chain-views';
 import type { FlybyReport } from '../src/app/planning-layer';
 import { expect, test, type Locator, type Page } from './test';
 import { atRest, mapView, measure, noteScroll, noteTrouble, noted, scrollersIn, wheelOver, zoomAt, zoomButtons } from './orbit-map';
+import { hide3d } from './view';
 import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -51,9 +52,11 @@ async function settled(page: Page): Promise<void> {
 
 async function fresh(page: Page, exact = true): Promise<void> {
   watch(page);
-  await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await settled(page); // WebKit reports the outgoing page's in-flight worker fetches as errors if it is reloaded mid-load
+  // (A test's page begins with nothing stored: one load is enough.)
+  if (page.url() !== 'about:blank') {
+    await page.evaluate(() => localStorage.clear());
+    await settled(page); // WebKit reports the outgoing page's in-flight worker fetches as errors if it is reloaded mid-load
+  }
   await page.goto(`${BASE}/`);
   await settled(page);
   // Most specs fly without burn execution errors (#165): they are about the planner's targeting, which designs the
@@ -186,6 +189,9 @@ async function transferFlow(page: Page, arrival: string, dates: [string, string,
   const pl = page.locator('.planner');
   await pl.locator('select[title="Arrival body"]').selectOption(arrival);
   const [a, b, c, d] = dates;
+  // (The map is not drawn while the dates are typed: in software each of them waited for it, up to 10 s on a slow runner, #463.)
+  const drawn = (on: boolean) => page.evaluate((on) => { (window as any).sendit.scene.scene.visible = on; }, on);
+  await drawn(false);
   await unfold(pl, 'Dates');
   await setDay(pl, 'Earliest departure', a);
   await setDay(pl, 'Latest departure', b);
@@ -196,6 +202,7 @@ async function transferFlow(page: Page, arrival: string, dates: [string, string,
     await expect(pl.locator('.pl-status')).toContainText('transfers in', { timeout: 60_000 });
   });
   const status = (await pl.locator('.pl-status').textContent())!;
+  await drawn(true);
   await pl.getByRole('button', { name: 'Select minimum' }).click();
   await page.screenshot({ path: `${SHOTS}/${shot}-porkchop.png` });
   await timed('insert departure burn', log, async () => {
@@ -374,7 +381,31 @@ async function dragDot(page: Page, k: number, dx: number, dy: number): Promise<v
   await page.mouse.up();
 }
 
-test('flyby chain: a porkchop per leg, drag each axis and see what moves, search dates', async ({ page }) => {
+/** Earth → Venus → Mars → Jupiter from chips, no typing, on dates that Venus is passed too low on. */
+async function toJupiter(pl: Locator): Promise<void> {
+  await hohmannDates(pl);
+  await pl.getByRole('button', { name: 'Remove stop 3' }).click();
+  for (const name of ['Mars', 'Jupiter']) await pl.getByRole('button', { name: `Add ${name} to the end of the chain` }).click();
+  await expect(pl.locator('.pl-legplots .pl-canvas')).toHaveCount(3);
+  await plotsReady(pl);
+}
+/** The dates of its four stops, days. */
+const stopDays = (pl: Locator) => Promise.all([1, 2, 3, 4].map(async (i) => Date.parse(await pl.locator(`input[aria-label="Stop ${i} date"]`).inputValue()) / 86400e3));
+const flightTimes = (d: number[]) => d.slice(1).map((x, i) => x - d[i]);
+/** The Flyby chain tab as it opens. */
+async function openChain(page: Page): Promise<Locator> {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await hide3d(page);
+  await fresh(page);
+  await toolButton(page, 'planner').click();
+  const pl = page.locator('.planner');
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await expect(pl.locator('.pl-stop')).toHaveCount(3);
+  await plotsReady(pl);
+  return pl;
+}
+
+test('flyby chain: a porkchop per leg, and what the chain costs and how each planet is passed', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await fresh(page);
   await toolButton(page, 'planner').click();
@@ -441,8 +472,14 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   await expect(pl.locator('.pl-chain .pl-ends')).toContainText(`arrival v∞ ${await burns.nth(4).locator('td').nth(2).textContent()}`);
   // Legs start at their Hohmann time.
   await expect(pl.locator('.pl-leg-info').first()).toContainText(/(\d+) days \(Hohmann \1 d\)/);
-  const dates = () => Promise.all([1, 2, 3, 4].map(async (i) => Date.parse(await pl.locator(`input[aria-label="Stop ${i} date"]`).inputValue()) / 86400e3));
-  const tofs = (d: number[]) => d.slice(1).map((x, i) => x - d[i]);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: drag each axis of a leg’s porkchop, or use the arrow keys, and see what moves', async ({ page }) => {
+  const pl = await openChain(page);
+  await toJupiter(pl);
+  await expect(pl.locator('svg.pl-chain-map path.pl-leg')).toHaveCount(3, { timeout: 30_000 });
+  const dates = () => stopDays(pl), tofs = flightTimes;
   const drawn = () => pl.locator('svg.pl-chain-map path.pl-leg').first().getAttribute('d');
   let was = await dates();
   let map = await drawn();
@@ -498,21 +535,28 @@ test('flyby chain: a porkchop per leg, drag each axis and see what moves, search
   await page.mouse.click(knob.x + knob.width / 2, knob.y + knob.height / 2);
   await expect(dot).toBeFocused();
   expect(await dates()).toEqual([now[0], now[1] + 10, now[2], now[3]]);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: a porkchop read by pointing, its colors, a date typed, the long way round, and a search for dates', async ({ page }) => {
+  const pl = await openChain(page);
+  await toJupiter(pl);
+  const plots = pl.locator('.pl-legplots .pl-canvas'), dates = () => stopDays(pl), tofs = flightTimes;
   // Pointing at a plot reads it.
-  await plotsReady(pl);
   await plots.first().scrollIntoViewIfNeeded();
   await plots.first().hover({ position: { x: 200, y: 100 } });
   await expect(pl.locator('.pl-legplots .pl-tip').first()).toHaveText(/^\d{4}-\d\d-\d\d → \d{4}-\d\d-\d\d\d+ days(Whole chain [\d.]+ km\/s|No chain)/);
   // Color: the whole chain on one scale, or each leg alone with the free-flyby line.
+  await unfold(pl, 'Budget, colors and search');
   await expect(pl.locator('.pl-plot-key')).toContainText('Whole chain');
   await pl.getByRole('button', { name: 'This leg only' }).click();
   await expect(pl.locator('.pl-plot-key')).toContainText('Free flyby (no burn) of');
   await page.screenshot({ path: `${SHOTS}/4b-chain-leg-only.png` });
   await pl.getByRole('button', { name: 'Whole chain Δv' }).click();
   // Typing a date sets that leg's flight time; later stops keep theirs.
-  was = await dates();
+  const was = await dates();
   await setDay(pl, 'Stop 2 date', '2026-12-01');
-  now = await dates();
+  const now = await dates();
   expect(now[0]).toBe(was[0]);
   expect(tofs(now).slice(1)).toEqual(tofs(was).slice(1));
   // Long way round for leg 1: the transfer angle goes over 180°.
@@ -769,46 +813,45 @@ test('flyby chain: a search moves and resizes nothing, from the press to its res
   expect(errors).toEqual([]);
 });
 
-test('the progress bar has its room in the footer of every tab: nothing moves for it, and its Cancel is in view', async ({ page }) => {
+for (const tab of ['transfer', 'chain', 'course', 'moons'] as const) test(`the progress bar has its room in the footer of every tab (${tab}): nothing moves for it, and its Cancel is in view`, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 960 });
+  await hide3d(page);
   await fresh(page);
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await expect(pl).toBeVisible();
-  for (const tab of ['transfer', 'chain', 'course', 'moons'] as const) {
-    if (tab === 'moons') await page.evaluate(() => (window as any).sendit.planner.openMoons('jupiter', null));
-    else await page.evaluate((t) => (window as any).sendit.planner.open(t), tab);
-    if (tab === 'chain') await plotsReady(pl);
-    for (const [width, height] of [[1387, 865], [720, 700], [460, 740], [340, 500]]) {
-      await resized(pl, width, height);
-      const shown = await pl.evaluateHandle((root, tab) => {
-        const { planner } = (window as any).sendit;
-        const bar = tab === 'moons' ? planner.moonUi.progress : planner.progress;
-        const all = [...root.querySelectorAll<HTMLElement>('.pl-root *')].filter((e) => !e.closest('.pl-progress, svg') && e.offsetWidth > 0);
-        const boxes = () => all.map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [x, y, width, height].map(Math.round).join(); });
-        const was = boxes();
-        for (const label of ['tours', 'a long label: what waiting would do, ephemeris, and the way to the next of the planets (12 of 345)']) bar.show(label, 1, 2);
-        return { bar, all, was, boxes };
-      }, tab);
-      await expect(pl.locator('.pl-progress button:visible')).toHaveCount(1);
-      await still(pl);
-      const at = await shown.evaluate(({ bar, all, was, boxes }) => {
-        const root = document.querySelector<HTMLElement>('.planner')!;
-        const now = boxes();
-        // (The text beside the bar gives way to it, on its line.)
-        const moved = all.flatMap((e, i) => (now[i] !== was[i] && e.isConnected && !e.closest('.pl-chain-sum, .pl-chain-status, .pl-loading, .pl-plot-key') ? [`${e.className || e.tagName}: ${was[i]} -> ${now[i]}`] : []));
-        const cancel = root.querySelector<HTMLElement>('.pl-progress:not([style*="none"]) button')!;
-        const c = cancel.getBoundingClientRect(), t = cancel.parentElement!.querySelector('.pl-track')!.getBoundingClientRect(), r = root.getBoundingClientRect();
-        const others = all.filter((e) => e.matches('.pl-foot button, .pl-foot .pl-chain-sum')).map((e) => e.getBoundingClientRect());
-        const out = {
-          moved, top: document.elementFromPoint((c.left + c.right) / 2, (c.top + c.bottom) / 2) === cancel, inside: c.right <= r.right && c.bottom <= r.bottom, track: t.width >= 40,
-          covers: others.some((o) => o.left < c.right && t.left < o.right && o.top < c.bottom && c.top < o.bottom),
-        };
-        bar.hide();
-        return out;
-      });
-      expect(at, `${tab} ${width} x ${height}`).toEqual({ moved: [], top: true, inside: true, track: true, covers: false });
-    }
+  if (tab === 'moons') await page.evaluate(() => (window as any).sendit.planner.openMoons('jupiter', null));
+  else await page.evaluate((t) => (window as any).sendit.planner.open(t), tab);
+  if (tab === 'chain') await plotsReady(pl);
+  for (const [width, height] of [[1387, 865], [720, 700], [460, 740], [340, 500]]) {
+    await resized(pl, width, height);
+    const shown = await pl.evaluateHandle((root, tab) => {
+      const { planner } = (window as any).sendit;
+      const bar = tab === 'moons' ? planner.moonUi.progress : planner.progress;
+      const all = [...root.querySelectorAll<HTMLElement>('.pl-root *')].filter((e) => !e.closest('.pl-progress, svg') && e.offsetWidth > 0);
+      const boxes = () => all.map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [x, y, width, height].map(Math.round).join(); });
+      const was = boxes();
+      for (const label of ['tours', 'a long label: what waiting would do, ephemeris, and the way to the next of the planets (12 of 345)']) bar.show(label, 1, 2);
+      return { bar, all, was, boxes };
+    }, tab);
+    await expect(pl.locator('.pl-progress button:visible')).toHaveCount(1);
+    await still(pl);
+    const at = await shown.evaluate(({ bar, all, was, boxes }) => {
+      const root = document.querySelector<HTMLElement>('.planner')!;
+      const now = boxes();
+      // (The text beside the bar gives way to it, on its line.)
+      const moved = all.flatMap((e, i) => (now[i] !== was[i] && e.isConnected && !e.closest('.pl-chain-sum, .pl-chain-status, .pl-loading, .pl-plot-key') ? [`${e.className || e.tagName}: ${was[i]} -> ${now[i]}`] : []));
+      const cancel = root.querySelector<HTMLElement>('.pl-progress:not([style*="none"]) button')!;
+      const c = cancel.getBoundingClientRect(), t = cancel.parentElement!.querySelector('.pl-track')!.getBoundingClientRect(), r = root.getBoundingClientRect();
+      const others = all.filter((e) => e.matches('.pl-foot button, .pl-foot .pl-chain-sum')).map((e) => e.getBoundingClientRect());
+      const out = {
+        moved, top: document.elementFromPoint((c.left + c.right) / 2, (c.top + c.bottom) / 2) === cancel, inside: c.right <= r.right && c.bottom <= r.bottom, track: t.width >= 40,
+        covers: others.some((o) => o.left < c.right && t.left < o.right && o.top < c.bottom && c.top < o.bottom),
+      };
+      bar.hide();
+      return out;
+    });
+    expect(at, `${tab} ${width} x ${height}`).toEqual({ moved: [], top: true, inside: true, track: true, covers: false });
   }
   expect(errors).toEqual([]);
 });
@@ -1238,6 +1281,7 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
 /** The Flyby chain tab with Earth → Venus → Mercury, a passable Venus flyby, and the map of where it can go. */
 async function whereNext(page: Page): Promise<Locator> {
   await page.setViewportSize({ width: 1440, height: 950 });
+  await hide3d(page);
   await fresh(page);
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
@@ -1285,32 +1329,30 @@ test('flyby chain: the map, the routes and the Tisserand Graph are tabs in one p
   expect(errors).toEqual([]);
 });
 
-// (Two sizes a test: all six with the tabs' own took 1.5 to 2.1 min on CI's runners in WebKit, and over the 3 min limit on a slow one.)
-for (const sizes of [[[1310, 865], [984, 865]], [[984, 620], [460, 740]], [[340, 740], [340, 300]]]) test(`flyby chain: the tabs of the map, the routes and the Tisserand Graph stay where they are, whole and on one line, in wider fonts too (${sizes.map((s) => s.join(' × ')).join(', ')})`, async ({ page }) => {
+// (A size a test: all six with the tabs' own took 1.5 to 2.1 min on CI's runners in WebKit, and over the 3 min limit on a slow one.)
+for (const [width, height] of [[1310, 865], [984, 865], [984, 620], [460, 740], [340, 740], [340, 300]]) test(`flyby chain: the tabs of the map, the routes and the Tisserand Graph stay where they are, whole and on one line, in wider fonts too (${width} × ${height})`, async ({ page }) => {
   const pl = await whereNext(page);
-  for (const [width, height] of sizes) {
-    await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    // "Add a stop:" begins the line its planets are on.
-    const line = await pl.locator('.pl-chips[role="group"]').evaluate((g) => [...g.children].slice(0, 2).map((e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; }));
-    expect(Math.abs(line[0] - line[1]), `${width}`).toBeLessThan(2);
-    for (const css of ['letter-spacing: 0', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
-      const style = await page.addStyleTag({ content: `.pl-view-tabs * { ${css} !important; }` });
-      const seen = new Set<string>();
-      for (const view of VIEWS) {
-        await viewTab(pl, view).click();
-        const tabs = await pl.locator('.pl-view-tabs').evaluate((bar) => {
-          const box = bar.getBoundingClientRect();
-          return { at: [box.left, box.top, box.width, box.height].map(Math.round).join(), cut: [...bar.children].filter((b) => b.scrollWidth > b.clientWidth || b.getBoundingClientRect().right > box.right + 0.5).map((b) => b.textContent) };
-        });
-        expect(tabs.cut, `${width} × ${height}, ${css}`).toEqual([]);
-        seen.add(tabs.at);
-        if (css === 'letter-spacing: 0') await page.screenshot({ path: `${SHOTS}/4o-view-${width}x${height}-${VIEWS.indexOf(view)}.png` });
-      }
-      expect([...seen], `${width} × ${height}, ${css}`).toHaveLength(1);
-      expect(Number([...seen][0].split(',')[3])).toBeLessThan(30);
-      await style.evaluate((e) => (e as HTMLElement).remove());
+  await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  // "Add a stop:" begins the line its planets are on.
+  const line = await pl.locator('.pl-chips[role="group"]').evaluate((g) => [...g.children].slice(0, 2).map((e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; }));
+  expect(Math.abs(line[0] - line[1]), `${width}`).toBeLessThan(2);
+  for (const css of ['letter-spacing: 0', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
+    const style = await page.addStyleTag({ content: `.pl-view-tabs * { ${css} !important; }` });
+    const seen = new Set<string>();
+    for (const view of VIEWS) {
+      await viewTab(pl, view).click();
+      const tabs = await pl.locator('.pl-view-tabs').evaluate((bar) => {
+        const box = bar.getBoundingClientRect();
+        return { at: [box.left, box.top, box.width, box.height].map(Math.round).join(), cut: [...bar.children].filter((b) => b.scrollWidth > b.clientWidth || b.getBoundingClientRect().right > box.right + 0.5).map((b) => b.textContent) };
+      });
+      expect(tabs.cut, `${width} × ${height}, ${css}`).toEqual([]);
+      seen.add(tabs.at);
+      if (css === 'letter-spacing: 0') await page.screenshot({ path: `${SHOTS}/4o-view-${width}x${height}-${VIEWS.indexOf(view)}.png` });
     }
+    expect([...seen], `${width} × ${height}, ${css}`).toHaveLength(1);
+    expect(Number([...seen][0].split(',')[3])).toBeLessThan(30);
+    await style.evaluate((e) => (e as HTMLElement).remove());
   }
   expect(errors).toEqual([]);
 });
@@ -1416,7 +1458,18 @@ test('flyby chain: the Tisserand Graph takes the map\'s place, reads out the nex
   await expect(pl.locator('.pl-map-leg')).toHaveCount(2);
   await expect(pl.locator('.pl-stop')).toHaveCount(3);
   await expect(pl.locator('input[aria-label="Stop 3 date"]')).toHaveValue('2027-08-29');
-  // From the keyboard: along the line by degrees, to the next return with Shift, and Enter adds it.
+  // And back to the top-down map.
+  await viewTab(pl, 'Chain').click();
+  await expect(pl.locator('.pl-where')).toBeHidden();
+  await expect(pl.locator('svg.pl-chain-map path.pl-leg')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: the next orbit on the Tisserand Graph from the keyboard: by degrees, from return to return, and Enter adds the pass', async ({ page }) => {
+  const pl = await whereNext(page);
+  await viewTab(pl, 'Tisserand Graph').click();
+  const text = pl.locator('.pl-where-text .pl-room > :last-child');
+  // Along the line by degrees, to the next return with Shift, and Enter adds it.
   const line = pl.getByRole('slider', { name: /^Orbit after the pass/ });
   await line.focus();
   const deg = async () => Number(await line.getAttribute('aria-valuenow'));
@@ -1434,7 +1487,8 @@ test('flyby chain: the Tisserand Graph takes the map\'s place, reads out the nex
   expect(errors).toEqual([]);
 });
 
-test('flyby chain: the Tisserand Graph enlarged scrolls away to the stops, the plots and the results, and small again all is as it was', async ({ page }) => {
+// Beside the results, one column, and a very low window.
+for (const [width, height] of [[1310, 865], [460, 740], [460, 420]]) test(`flyby chain: the Tisserand Graph enlarged scrolls away to the stops, the plots and the results, and small again all is as it was (${width} × ${height})`, async ({ page }) => {
   const pl = await whereNext(page);
   await viewTab(pl, 'Tisserand Graph').click();
   const main = pl.locator('.pl-chain-main'), body = pl.locator('.pl-chain .pl-scroll'), strip = pl.locator('.pl-strip'), pic = pl.locator('.pl-where-pic');
@@ -1444,94 +1498,91 @@ test('flyby chain: the Tisserand Graph enlarged scrolls away to the stops, the p
   /** Everything's place, in the usual layout. */
   const places = async () => { await frames(); return [await box(strip), await box(pic), await box(stops), await box(results), await box(foot), await body.evaluate((e) => e.scrollTop)]; };
   const wheel = (dy: number) => wheelOver(main, dy);
-  // Beside the results, one column, and a very low window.
-  for (const [width, height] of [[1310, 865], [460, 740], [460, 420]]) {
-    const at = `${width} × ${height}`;
-    await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
-    await frames();
-    await body.evaluate((e) => { e.scrollTop = 60; });
-    const usual = await places();
-    await pl.getByRole('button', { name: 'Enlarge', exact: true }).click();
-    await frames();
-    // Large, from its top, with the first stop under it and the footer where it was.
-    const [m, s] = [await box(main), await box(strip)];
-    expect(Math.abs(s.y - m.y), at).toBeLessThan(1);
-    if (height > 700) {
-      expect(s.height, at).toBeGreaterThan(m.height - 60);
-      await expect(pl.locator('.pl-stop-row').first(), at).toBeInViewport({ ratio: 1 });
-      const row = await box(pl.locator('.pl-stop-row').first());
-      expect(row.y + row.height, at).toBeLessThanOrEqual(m.y + m.height + 1);
-    }
-    expect(await box(foot), at).toEqual(usual[4]);
-    await page.screenshot({ path: `${SHOTS}/4q-large-top-${width}x${height}.png` });
-    // One thing scrolls: nothing in it does by itself.
-    expect(await scrollersIn(main), at).toEqual([]);
-    // What is pointed at is right after a scroll, too.
-    if (width === 1310) {
-      await wheel(80);
-      await page.mouse.move(...(await middleOf(pl, '.pl-mark[data-ratio="3:4"]')));
-      await expect(pl.locator('.pl-where-text')).toContainText('3:4, back at Venus after 674 days');
-    }
-    // By the wheel over the map to everything else, which can be used.
-    await wheel(m.height - 100);
-    await expect(pl.locator('.pl-stop').last(), at).toBeInViewport();
-    await expect(pl.getByText('Add a stop:', { exact: true })).toBeVisible();
-    await page.screenshot({ path: `${SHOTS}/4q-large-scrolled-${width}x${height}.png` });
-    const shown = async (l: Locator) => {
-      for (let i = 0; i < 30; i++) {
-        const [a, b] = [await box(l), await box(main)];
-        if (a.y >= b.y && a.y + Math.min(a.height, 100) <= b.y + b.height) return;
-        await wheel(120);
-      }
-      throw new Error(`${at}: not reached by the wheel`);
-    };
-    await shown(plot);
-    const c = await box(plot), was = await pl.locator('.pl-leg-dates').first().textContent();
-    const mid = await main.evaluate((e) => e.scrollTop);
-    await page.mouse.click(c.x + c.width * 0.6, c.y + Math.min(80, c.height * 0.4));
-    await expect(pl.locator('.pl-leg-dates').first()).not.toHaveText(was!);
-    expect(await main.evaluate((e) => e.scrollTop), at).toBe(mid);
-    await shown(results);
-    await expect(pl.locator('.pl-legs')).toBeVisible();
-    await expect(foot).toBeInViewport({ ratio: 1 });
-    await page.screenshot({ path: `${SHOTS}/4q-large-results-${width}x${height}.png` });
-    // The stops and the plots are all made anew by an undo: it stays by the results.
-    const low = await main.evaluate((e) => e.scrollTop);
-    await pl.getByRole('button', { name: /^Undo/ }).click();
-    await plotsReady(pl);
-    await frames();
-    expect(await main.evaluate((e) => e.scrollTop), at).toBe(low);
-    // So it does at the very end while the bar of a search comes and goes, and all is made anew under it.
-    await wheel(1e5);
-    const end = await main.evaluate((e) => e.scrollTop), [map, tab] = await Promise.all([strip, main].map((l) => l.evaluate((e) => (e as HTMLElement).offsetHeight)));
-    await noteScroll(main);
-    await page.evaluate(() => (window as any).sendit.planner.onProgress('slow', 0, 1));
-    await expect(pl.locator('.pl-chain > .pl-foot .pl-progress')).toBeVisible();
-    await frames();
-    await page.screenshot({ path: `${SHOTS}/4q-large-bar-${width}x${height}.png` });
-    await page.evaluate(() => (window as any).sendit.planner.chainUi.renderStops());
-    await frames();
-    // (WebKit says late that it scrolled: also when it is back at the same place.)
-    await main.evaluate((e) => { e.dispatchEvent(new Event('scroll')); });
-    await page.evaluate(() => (window as any).sendit.planner.progress.hide());
-    await frames();
-    expect(await noted(main), at).toEqual({ tops: [end], maps: [map], tabs: [tab], over: [0], bar: true });
-    // Another tab of the planner and back: where it was left.
-    const left = await main.evaluate((e) => e.scrollTop);
-    await pl.getByRole('tab', { name: 'Transfer' }).click();
-    await pl.getByRole('tab', { name: 'Flyby chain' }).click();
-    await frames();
-    expect(await main.evaluate((e) => e.scrollTop), at).toBe(left);
-    // Small again, and by way of another view, all is where it was.
-    await wheel(-1e5);
-    await viewTab(pl, 'Chain').click();
-    await frames();
-    expect(await body.evaluate((e) => e.scrollTop), at).toBe(usual[5]);
-    await viewTab(pl, 'Tisserand Graph').click();
-    await pl.getByRole('button', { name: 'Smaller', exact: true }).click();
-    await plotsReady(pl);
-    expect(await places(), at).toEqual(usual);
+  const at = `${width} × ${height}`;
+  await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+  await frames();
+  await body.evaluate((e) => { e.scrollTop = 60; });
+  const usual = await places();
+  await pl.getByRole('button', { name: 'Enlarge', exact: true }).click();
+  await frames();
+  // Large, from its top, with the first stop under it and the footer where it was.
+  const [m, s] = [await box(main), await box(strip)];
+  expect(Math.abs(s.y - m.y), at).toBeLessThan(1);
+  if (height > 700) {
+    expect(s.height, at).toBeGreaterThan(m.height - 60);
+    await expect(pl.locator('.pl-stop-row').first(), at).toBeInViewport({ ratio: 1 });
+    const row = await box(pl.locator('.pl-stop-row').first());
+    expect(row.y + row.height, at).toBeLessThanOrEqual(m.y + m.height + 1);
   }
+  expect(await box(foot), at).toEqual(usual[4]);
+  await page.screenshot({ path: `${SHOTS}/4q-large-top-${width}x${height}.png` });
+  // One thing scrolls: nothing in it does by itself.
+  expect(await scrollersIn(main), at).toEqual([]);
+  // What is pointed at is right after a scroll, too.
+  if (width === 1310) {
+    await wheel(80);
+    await page.mouse.move(...(await middleOf(pl, '.pl-mark[data-ratio="3:4"]')));
+    await expect(pl.locator('.pl-where-text')).toContainText('3:4, back at Venus after 674 days');
+  }
+  // By the wheel over the map to everything else, which can be used.
+  await wheel(m.height - 100);
+  await expect(pl.locator('.pl-stop').last(), at).toBeInViewport();
+  await expect(pl.getByText('Add a stop:', { exact: true })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/4q-large-scrolled-${width}x${height}.png` });
+  const shown = async (l: Locator) => {
+    for (let i = 0; i < 30; i++) {
+      const [a, b] = [await box(l), await box(main)];
+      if (a.y >= b.y && a.y + Math.min(a.height, 100) <= b.y + b.height) return;
+      await wheel(120);
+    }
+    throw new Error(`${at}: not reached by the wheel`);
+  };
+  await shown(plot);
+  const c = await box(plot), was = await pl.locator('.pl-leg-dates').first().textContent();
+  const mid = await main.evaluate((e) => e.scrollTop);
+  await page.mouse.click(c.x + c.width * 0.6, c.y + Math.min(80, c.height * 0.4));
+  await expect(pl.locator('.pl-leg-dates').first()).not.toHaveText(was!);
+  expect(await main.evaluate((e) => e.scrollTop), at).toBe(mid);
+  await shown(results);
+  await expect(pl.locator('.pl-legs')).toBeVisible();
+  await expect(foot).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: `${SHOTS}/4q-large-results-${width}x${height}.png` });
+  // The stops and the plots are all made anew by an undo: it stays by the results.
+  const low = await main.evaluate((e) => e.scrollTop);
+  await pl.getByRole('button', { name: /^Undo/ }).click();
+  await plotsReady(pl);
+  await frames();
+  expect(await main.evaluate((e) => e.scrollTop), at).toBe(low);
+  // So it does at the very end while the bar of a search comes and goes, and all is made anew under it.
+  await wheel(1e5);
+  const end = await main.evaluate((e) => e.scrollTop), [map, tab] = await Promise.all([strip, main].map((l) => l.evaluate((e) => (e as HTMLElement).offsetHeight)));
+  await noteScroll(main);
+  await page.evaluate(() => (window as any).sendit.planner.onProgress('slow', 0, 1));
+  await expect(pl.locator('.pl-chain > .pl-foot .pl-progress')).toBeVisible();
+  await frames();
+  await page.screenshot({ path: `${SHOTS}/4q-large-bar-${width}x${height}.png` });
+  await page.evaluate(() => (window as any).sendit.planner.chainUi.renderStops());
+  await frames();
+  // (WebKit says late that it scrolled: also when it is back at the same place.)
+  await main.evaluate((e) => { e.dispatchEvent(new Event('scroll')); });
+  await page.evaluate(() => (window as any).sendit.planner.progress.hide());
+  await frames();
+  expect(await noted(main), at).toEqual({ tops: [end], maps: [map], tabs: [tab], over: [0], bar: true });
+  // Another tab of the planner and back: where it was left.
+  const left = await main.evaluate((e) => e.scrollTop);
+  await pl.getByRole('tab', { name: 'Transfer' }).click();
+  await pl.getByRole('tab', { name: 'Flyby chain' }).click();
+  await frames();
+  expect(await main.evaluate((e) => e.scrollTop), at).toBe(left);
+  // Small again, and by way of another view, all is where it was.
+  await wheel(-1e5);
+  await viewTab(pl, 'Chain').click();
+  await frames();
+  expect(await body.evaluate((e) => e.scrollTop), at).toBe(usual[5]);
+  await viewTab(pl, 'Tisserand Graph').click();
+  await pl.getByRole('button', { name: 'Smaller', exact: true }).click();
+  await plotsReady(pl);
+  expect(await places(), at).toEqual(usual);
   expect(errors).toEqual([]);
 });
 
@@ -1782,6 +1833,16 @@ test('flyby chain: the Routes tab finds the way to Jupiter by Venus and the Eart
   console.log(`Routes: ${(await rows.evaluateAll((all) => all.map((b) => [...b.children].map((c) => c.textContent).join('; ')))).join(' | ')}`);
   await expect(pl.getByText('Direct', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/4l-routes.png` });
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: a way to Jupiter taken from the Routes tab before its dates are found: they are looked for as the chain’s', async ({ page }) => {
+  const pl = await whereNext(page);
+  await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
+  await viewTab(pl, 'Routes').click();
+  await pl.locator('select[title="Where the routes go"]').selectOption('jupiter');
+  const rows = pl.locator('.pl-route-row');
+  await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
   // Too little to get anywhere: it says so.
   const speed = pl.locator('input[title="Most departure v∞ when choosing routes, km/s"]');
   await speed.fill('1');
@@ -1923,11 +1984,28 @@ test('flyby chain: with a capture by the moons, routes are priced with the loose
   expect(errors).toEqual([]);
 });
 
-test('flyby chain: a diamond or a route takes nothing for a chain it does not show yet, and a date search ends with the chain it was for', async ({ page }) => {
+/** The chain from Earth by Venus to Jupiter, in a wide window. */
+async function byVenusToJupiter(page: Page): Promise<Locator> {
   const pl = await whereNext(page);
   await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
   await pl.locator('select[title="Stop 3 body"]').selectOption('jupiter');
   await plotsReady(pl);
+  return pl;
+}
+/** The same on from Earth straight to Jupiter, with the routes there listed. */
+async function routesToJupiter(page: Page): Promise<{ pl: Locator; rows: Locator }> {
+  const pl = await byVenusToJupiter(page);
+  await pl.getByRole('button', { name: 'Remove stop 2' }).click();
+  await plotsReady(pl);
+  await expect(pl.locator('.pl-stop')).toHaveCount(2);
+  await viewTab(pl, 'Routes').click();
+  const rows = pl.locator('.pl-route-row');
+  await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
+  return { pl, rows };
+}
+
+test('flyby chain: a diamond takes nothing for a chain it does not show yet', async ({ page }) => {
+  const pl = await byVenusToJupiter(page);
   await viewTab(pl, 'Tisserand Graph').click();
   const earth = pl.locator('.pl-target[data-body="earth"]');
   await expect(earth).toHaveAttribute('data-passes', '1');
@@ -1944,10 +2022,12 @@ test('flyby chain: a diamond or a route takes nothing for a chain it does not sh
   }, at);
   await plotsReady(pl);
   await expect(pl.locator('.pl-stop')).toHaveCount(2);
-  // The same with a route: those listed leave from the Earth, and the chain from Mars now.
-  await viewTab(pl, 'Routes').click();
-  const rows = pl.locator('.pl-route-row');
-  await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: a route takes nothing for a chain it does not show yet, and the list is of the chain as it is now', async ({ page }) => {
+  const { pl, rows } = await routesToJupiter(page);
+  // Those listed leave from the Earth, and the chain from Mars now.
   await pl.evaluate((root) => {
     const s = root.querySelector<HTMLSelectElement>('select[title="Stop 1 body"]')!;
     s.value = 'mars';
@@ -1980,7 +2060,11 @@ test('flyby chain: a diamond or a route takes nothing for a chain it does not sh
   await pl.locator('select[title="Stop 2 body"]').selectOption('jupiter');
   await expect(pl.locator('select[title="Where the routes go"]')).toHaveValue('jupiter');
   await expect(rows.first()).toContainText('By Venus, Earth, Earth', { timeout: 30_000 });
-  // A route taken while dates are searched for the one before it: the dates found are its own.
+  expect(errors).toEqual([]);
+});
+
+test('flyby chain: a route taken while dates are searched for the one before it: the dates found are its own', async ({ page }) => {
+  const { pl, rows } = await routesToJupiter(page);
   await rows.first().click();
   await expect(rows.nth(1)).toBeVisible();
   await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'false');
@@ -2022,33 +2106,32 @@ test('flyby chain: the Tisserand Graph points at nothing once the pointer has le
   expect(errors).toEqual([]);
 });
 
-test('flyby chain: the zoom buttons of the Tisserand Graph are never over it, and nothing moves as they come, at any size and in wider fonts', async ({ page }) => {
+// (Two sizes a test: all eight together took 1.7 to 2.6 min on CI's runners in WebKit, #463.)
+for (const big of [false, true]) for (const sizes of [[[1310, 865], [984, 620]], [[460, 740], [340, 740]]]) test(`flyby chain: the zoom buttons of the ${big ? 'enlarged ' : ''}Tisserand Graph are never over it, and nothing moves as they come, in wider fonts too (${sizes.map((s) => s.join(' × ')).join(', ')})`, async ({ page }) => {
   const pl = await whereNext(page);
   await viewTab(pl, 'Tisserand Graph').click();
   const MAP = ['chainUi', 'where', 'map'], where = pl.locator('.pl-where'), pic = where.locator('.pl-where-pic');
   const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  for (const big of [false, true]) {
-    if (big) await pl.getByRole('button', { name: 'Enlarge', exact: true }).click();
-    for (const [width, height] of [[1310, 865], [984, 620], [460, 740], [340, 740]]) {
-      await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
-      for (const css of ['letter-spacing: 0', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
-        const style = await page.addStyleTag({ content: `.pl-views :not(svg, svg *) { ${css} !important; }` });
-        const at = `${big ? 'large' : 'small'}, ${width} × ${height}, ${css}`;
-        await frames();
-        // The word before the choice is there, but where there is no room for it.
-        const word = await where.locator('.pl-where-head > label:not([hidden])').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e.firstChild!); return r.getBoundingClientRect().bottom > e.getBoundingClientRect().top + 5; });
-        if (big || width !== 984) expect(word, at).toBe(true);
-        const was = await zoomButtons(where);
-        expect(was, at).toMatchObject({ shown: 0, wrong: [] });
-        const b = (await pic.boundingBox())!;
-        await zoomAt(page, MAP, [Math.round(b.x + b.width * 0.6), Math.round(b.y + b.height / 2)], 4);
-        expect(await zoomButtons(where), at).toEqual({ ...was, shown: 2 });
-        if (css === 'letter-spacing: 0') await page.screenshot({ path: `${SHOTS}/4y-zoom-buttons-${big ? 'large' : 'small'}-${width}.png` });
-        await where.getByRole('button', { name: 'Reset zoom' }).click();
-        await atRest(page, MAP);
-        expect(await zoomButtons(where), at).toEqual(was);
-        await style.evaluate((e) => (e as HTMLElement).remove());
-      }
+  if (big) await pl.getByRole('button', { name: 'Enlarge', exact: true }).click();
+  for (const [width, height] of sizes) {
+    await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+    for (const css of ['letter-spacing: 0', 'letter-spacing: 0.7px', 'font-family: Verdana, "DejaVu Sans"']) {
+      const style = await page.addStyleTag({ content: `.pl-views :not(svg, svg *) { ${css} !important; }` });
+      const at = `${big ? 'large' : 'small'}, ${width} × ${height}, ${css}`;
+      await frames();
+      // The word before the choice is there, but where there is no room for it.
+      const word = await where.locator('.pl-where-head > label:not([hidden])').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e.firstChild!); return r.getBoundingClientRect().bottom > e.getBoundingClientRect().top + 5; });
+      if (big || width !== 984) expect(word, at).toBe(true);
+      const was = await zoomButtons(where);
+      expect(was, at).toMatchObject({ shown: 0, wrong: [] });
+      const b = (await pic.boundingBox())!;
+      await zoomAt(page, MAP, [Math.round(b.x + b.width * 0.6), Math.round(b.y + b.height / 2)], 2);
+      expect(await zoomButtons(where), at).toEqual({ ...was, shown: 2 });
+      if (css === 'letter-spacing: 0') await page.screenshot({ path: `${SHOTS}/4y-zoom-buttons-${big ? 'large' : 'small'}-${width}.png` });
+      await where.getByRole('button', { name: 'Reset zoom' }).click();
+      await atRest(page, MAP);
+      expect(await zoomButtons(where), at).toEqual(was);
+      await style.evaluate((e) => (e as HTMLElement).remove());
     }
   }
 });

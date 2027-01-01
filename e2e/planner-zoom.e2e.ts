@@ -6,7 +6,7 @@
  */
 import { expect, test, type Locator, type Page } from './test';
 import { canvasOf, plotState } from './plots';
-import { frames, settleCamera } from './view';
+import { frames, hide3d, settleCamera } from './view';
 import { toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -25,8 +25,7 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => { expect(errors).toEqual([]); });
 
 async function open(page: Page): Promise<Locator> {
-  await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
+  await hide3d(page);
   await page.goto(`${BASE}/`);
   await page.waitForFunction(() => {
     const s = (window as any).sendit?.store.get();

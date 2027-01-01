@@ -33,8 +33,6 @@ const undoDepth = (page: Page): Promise<number> => page.evaluate(() => ((window 
 /** Sandbox, short flight, one node in low orbit, the camera on the node; select it by tapping its marker. */
 async function setup(page: Page, touch: boolean): Promise<void> {
   await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`${BASE}/`);
   await settled(page);
   await page.evaluate(() => {
     const w = (window as any).sendit;
@@ -468,27 +466,36 @@ test.describe('maneuver gizmo, 120 Hz frames', () => {
 
 // The owner's report: a pulled-out handle floated detached from its axis line, which stayed at its resting length
 // and only met the handle again on release. While held, the line must run from the node all the way to the handle.
-/** Screen distance from a handle's center to the nearer end of its axis line (px). */
-async function stemGap(page: Page, testId: string): Promise<number> {
-  return page.evaluate((testId) => {
-    const handle = document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
-    const idx = ['prograde', 'normal', 'radial'].indexOf(handle.dataset.axis!);
-    const lineEl = document.querySelectorAll('.gizmo .gz-axis')[idx] as HTMLElement;
-    const g = document.querySelector('[data-testid="gizmo-time"]')!.getBoundingClientRect();
-    // The gizmo's origin (the node) is the grip's center; the line's box sits there and turns about its own center.
-    const gx = g.x + g.width / 2, gy = g.y + g.height / 2;
-    const cs = getComputedStyle(lineEl);
-    const w = lineEl.offsetWidth, hh = lineEl.offsetHeight;
-    const m = new DOMMatrix(cs.transform === 'none' ? undefined : cs.transform);
-    const end = (px: number) => {
-      const p = m.transformPoint(new DOMPoint(px - w / 2, 0));
-      return { x: gx + lineEl.offsetLeft + w / 2 + p.x, y: gy + lineEl.offsetTop + hh / 2 + p.y };
+/** Screen distance from a handle's center to the nearer end of its axis line (px), in so many frames one after another. */
+function stemGaps(page: Page, testId: string, frames: number): Promise<number[]> {
+  return page.evaluate(async ({ testId, frames }) => {
+    const gap = () => {
+      const handle = document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+      const idx = ['prograde', 'normal', 'radial'].indexOf(handle.dataset.axis!);
+      const lineEl = document.querySelectorAll('.gizmo .gz-axis')[idx] as HTMLElement;
+      const g = document.querySelector('[data-testid="gizmo-time"]')!.getBoundingClientRect();
+      // The gizmo's origin (the node) is the grip's center; the line's box sits there and turns about its own center.
+      const gx = g.x + g.width / 2, gy = g.y + g.height / 2;
+      const cs = getComputedStyle(lineEl);
+      const w = lineEl.offsetWidth, hh = lineEl.offsetHeight;
+      const m = new DOMMatrix(cs.transform === 'none' ? undefined : cs.transform);
+      const end = (px: number) => {
+        const p = m.transformPoint(new DOMPoint(px - w / 2, 0));
+        return { x: gx + lineEl.offsetLeft + w / 2 + p.x, y: gy + lineEl.offsetTop + hh / 2 + p.y };
+      };
+      const h = handle.getBoundingClientRect();
+      const hx = h.x + h.width / 2, hy = h.y + h.height / 2;
+      return Math.min(...[end(0), end(w)].map((e) => Math.hypot(e.x - hx, e.y - hy)));
     };
-    const h = handle.getBoundingClientRect();
-    const hx = h.x + h.width / 2, hy = h.y + h.height / 2;
-    return Math.min(...[end(0), end(w)].map((e) => Math.hypot(e.x - hx, e.y - hy)));
-  }, testId);
+    const gaps = [gap()];
+    while (gaps.length < frames) {
+      await new Promise((r) => requestAnimationFrame(r));
+      gaps.push(gap());
+    }
+    return gaps;
+  }, { testId, frames });
 }
+const stemGap = async (page: Page, testId: string): Promise<number> => (await stemGaps(page, testId, 1))[0];
 
 for (const touch of [false, true]) {
   test.describe(`maneuver gizmo stem, ${touch ? 'phone' : 'desktop'}`, () => {
@@ -518,10 +525,7 @@ for (const touch of [false, true]) {
       const h = await page.getByTestId(id).boundingBox();
       expect(Math.hypot(h!.x + h!.width / 2 - c.x, h!.y + h!.height / 2 - c.y)).toBeGreaterThan(60);
       if (process.env.GZ_SHOT) await page.screenshot({ path: `${process.env.GZ_SHOT}-${touch ? 'phone' : 'desktop'}.png` });
-      for (let f = 0; f < 10; f++) {
-        expect(await stemGap(page, id), `frame ${f}`).toBeLessThan(3);
-        await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
-      }
+      for (const [f, gap] of (await stemGaps(page, id, 10)).entries()) expect(gap, `frame ${f}`).toBeLessThan(3);
       if (touch) await fire('pointerup', c.x + dx, c.y + dy, 0);
       else await page.mouse.up();
       await expect.poll(() => stemGap(page, id), { message: 'after release' }).toBeLessThan(3);

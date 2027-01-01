@@ -5,6 +5,7 @@
  */
 import { holdPositions, installPositionsHold, releasePositions } from './hold-results';
 import { expect, test, type Page } from './test';
+import { hide3d } from './view';
 import { toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -60,6 +61,7 @@ async function typed(page: Page, late: number | null): Promise<{ shown: string[]
 // All typed before any positions came, or all but the last.
 for (const late of [6, 5]) test(`flyby chain: dates typed while planet positions load are the dates it flies on (positions after ${late} stops)`, async ({ page }) => {
   test.setTimeout(180_000);
+  await hide3d(page);
   await installPositionsHold(page);
   const usual = await typed(page, null);
   for (const [i, [, day]] of STOPS.entries()) if (day) expect(usual.shown[i]).toBe(day);
@@ -74,6 +76,7 @@ for (const late of [6, 5]) test(`flyby chain: dates typed while planet positions
  */
 async function loading(page: Page) {
   test.setTimeout(180_000);
+  await hide3d(page);
   await installPositionsHold(page);
   await typed(page, 6);
   const pl = page.locator('.planner');

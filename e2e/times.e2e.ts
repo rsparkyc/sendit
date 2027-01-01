@@ -20,7 +20,7 @@
  */
 import { expect, test, type Locator, type Page } from './test';
 import { allWindows, openWindow } from './windows';
-import { solveGeo } from './geo';
+import { loadGeo } from './geo';
 import { frames } from './view';
 import { planHash } from '../src/app/share';
 import { encodePlan, makePlan } from '../src/mission/plan';
@@ -42,8 +42,6 @@ async function settled(page: Page): Promise<void> {
 }
 
 async function fresh(page: Page, mission: string): Promise<void> {
-  await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
   await settled(page);
   await page.evaluate((m) => (window as any).sendit.editor.selectMission(m), mission);
@@ -196,7 +194,7 @@ test('geostationary mission, solved: every point in time follows the time-displa
   test.setTimeout(400_000);
   await fresh(page, 'geo-from-leo');
   await page.setViewportSize(SIZES.desktop);
-  await solveGeo(page);
+  await loadGeo(page);
   await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 2400, paused: true }); w.camera.setDistance(4e7, true); });
   // The rest of the burn's numbers, its times among them, are under Details.
   await page.evaluate(() => { (document.querySelector('.node-detail details') as HTMLDetailsElement).open = true; });

@@ -18,12 +18,17 @@ test.use({ deviceScaleFactor: 2, viewport: { width: 800, height: 600 } });
 
 test('the band of a flight with 5 burns stays within its budget from every distance, direction and focus', async ({ page }) => {
   test.setTimeout(180_000);
+  // Nothing is drawn, which would take software WebGL minutes: how it would be drawn is worked out all the same.
+  // So the map can be as large as the one it was slow on.
+  await page.addInitScript(() => {
+    const id = setInterval(() => {
+      const r = (window as any).sendit?.scene?.renderer;
+      if (r) { r.render = (scene: { updateMatrixWorld(): void }) => scene.updateMatrixWorld(); clearInterval(id); }
+    }, 20);
+  });
   await page.goto(`${BASE}/${LINK}`);
   await settled(page);
   await expect.poll(() => page.evaluate(() => (window as any).sendit.scene.bandFills.segs.length), { timeout: 60_000 }).toBeGreaterThan(3);
-  // From here on nothing is drawn, which would take software WebGL minutes: how it would be drawn is worked out all the same.
-  // So the map can be as large as the one it was slow on.
-  await page.evaluate(() => { (window as any).sendit.scene.renderer.render = (scene: { updateMatrixWorld(): void }) => scene.updateMatrixWorld(); });
   await page.setViewportSize({ width: 2560, height: 1300 });
   await expect.poll(() => page.evaluate(() => (window as any).sendit.scene.renderer.domElement.width)).toBe(5120);
   await page.evaluate(() => {
