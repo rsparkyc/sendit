@@ -76,6 +76,8 @@ Measured in Chromium on a 12-core Mac (M-series, other work going on) against a 
 - A run is not canceled for a newer edit when its worker holds more than 8 chunks the page has not: the new worker would have to build them again.
 - The replay worker passes 2 GB of memory at some 400 years; `core-engine.ts` reads the core's addresses as unsigned for that. 4 GB is the most there can be.
 - The planner holds the whole span of a tour too, on the page and in its worker: a tour of 161 years is there after 26 s and takes 3.3 GB. That is the next thing to make smaller.
+- A flight that is open and shown on the Flyby chain tab needs no copy in the planner's worker: the page works its chain out. Two tours of all the planets, 16 stops each, in a headed Chromium: over 88 years the map was there
+  0.4 s after the tab was opened, the Tisserand Graph could be looked at right away, and all plots were there after 16 s, with at most 0.5 to 0.8 GB more than before in the page's process; over 153 years 23 s and 0.6 GB.
 
 ## A tour of every outer planet
 
