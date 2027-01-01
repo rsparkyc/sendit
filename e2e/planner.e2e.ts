@@ -1469,6 +1469,7 @@ test('flyby chain: the next orbit on the Tisserand Graph from the keyboard: by d
   const pl = await whereNext(page);
   await viewTab(pl, 'Tisserand Graph').click();
   const text = pl.locator('.pl-where-text .pl-room > :last-child');
+  await expect(pl.locator('.pl-reach')).toHaveCount(1); // (drawn a frame after its tab: the slider has no value before)
   // Along the line by degrees, to the next return with Shift, and Enter adds it.
   const line = pl.getByRole('slider', { name: /^Orbit after the pass/ });
   await line.focus();
