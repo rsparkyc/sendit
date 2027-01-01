@@ -297,7 +297,8 @@ try {
 const scene = sceneView;
 // Device pixel ratio: 2 at most, 1.5 on small touch screens (fill rate, battery).
 const DPR_CAP = smallTouch ? 1.5 : 2;
-scene.renderer.setPixelRatio(Math.min(DPR_CAP, window.devicePixelRatio || 1));
+const pixelRatio = (): number => Math.min(DPR_CAP, window.devicePixelRatio || 1);
+scene.renderer.setPixelRatio(pixelRatio());
 wakeOnUse(wake, canvas);
 canvas.addEventListener('webglcontextrestored', () => { viewDirty = true; });
 /** A body's map has come, or can be asked for: to be drawn, though not a sign of use. */
@@ -934,9 +935,7 @@ scene.sky.onLoad = () => { viewDirty = true; wake(); };
 function resize(): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
-  // The window may have moved to another screen: no more pixels than that one has, and no fewer.
-  const ratio = Math.min(DPR_CAP, window.devicePixelRatio || 1);
-  if (scene.renderer.getPixelRatio() !== ratio) scene.renderer.setPixelRatio(ratio);
+  if (scene.renderer.getPixelRatio() !== pixelRatio()) scene.renderer.setPixelRatio(pixelRatio());
   scene.resize(w, h);
   const f = layout.freeRect();
   const cx = (f.left + (window.innerWidth - f.right)) / 2;
@@ -946,11 +945,6 @@ function resize(): void {
   viewDirty = true;
   wake(); // (the canvas is empty now)
 }
-/** A screen with other pixels need not change the window's size. */
-function watchRatio(): void {
-  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener?.('change', () => { resize(); watchRatio(); }, { once: true });
-}
-watchRatio();
 window.addEventListener('resize', resize);
 layout.onChange(resize);
 resize();
@@ -4067,6 +4061,8 @@ function tick(now: number, steady: boolean): boolean {
   if (drewLast && steady) metrics.frameIntervalMs = averageInterval(metrics.frameIntervalMs, now - lastRender);
   drewLast = false;
   const cpu0 = performance.now();
+  // On another screen now: as many pixels as that one has (this need not change the window's size).
+  if (scene.renderer.getPixelRatio() !== pixelRatio()) resize();
   updateTracking(now);
   updateCut(now);
   flushPreview(now);

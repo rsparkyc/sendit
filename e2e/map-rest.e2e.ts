@@ -30,6 +30,8 @@ async function open(page: Page): Promise<void> {
   await settled(page);
   await page.evaluate(() => (window as any).sendit.store.set({ paused: true }));
 }
+/** The map's own size in pixels. */
+const buffer = (page: Page) => page.evaluate(() => (window as any).sendit.scene.renderer.domElement.width as number);
 /** What is drawn while the page is left alone at rest: nothing but, every 10 s, the safety net's one frame. */
 async function still(page: Page, ms: number): Promise<void> {
   const a = await counts(page);
@@ -76,6 +78,20 @@ test('at rest, a change that wakes nothing by itself is drawn all the same, and 
   await page.waitForFunction((c) => (window as any).sendit.scene.clock > c, before.clock);
   const after = await page.evaluate(() => ({ clock: (window as any).sendit.scene.clock as number, now: performance.now() }));
   expect(after.clock - before.clock).toBeLessThan((after.now - t0) / 1000 + 5);
+});
+
+test('at rest, a screen with other pixels gives the map as many', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 640 });
+  await open(page);
+  const cdp = await page.context().newCDPSession(page);
+  const screen = (deviceScaleFactor: number) => cdp.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 640, deviceScaleFactor, mobile: false });
+  for (const ratio of [2, 1]) {
+    await rest(page);
+    const n = (await counts(page)).full;
+    await screen(ratio);
+    await expect.poll(() => buffer(page)).toBe(1000 * ratio);
+    await page.waitForFunction((k) => (window as any).sendit.renders() > k, n);
+  }
 });
 
 test('a running clock keeps the map awake, and pausing lets it rest', async ({ page }) => {
