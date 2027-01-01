@@ -63,11 +63,9 @@ async function settled(page: Page): Promise<Snapshot> {
   });
 }
 
+/** Open the app as on a first visit: every test has a browser context of its own, with nothing stored. */
 async function fresh(page: Page): Promise<void> {
   watch(page);
-  await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await settled(page); // WebKit reports the outgoing page's in-flight worker fetches as errors if it is reloaded mid-load
   await page.goto(`${BASE}/`);
   await settled(page);
 }
