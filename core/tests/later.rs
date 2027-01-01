@@ -91,7 +91,8 @@ fn against_jpl() {
             let (mut e, mut r) = (0.0, 0.0);
             for c in 0..3 {
                 let at = system.iter().map(|&m| gm_of(m) * pos[3 * m + c]).sum::<f64>() / gm - pos[3 * center + c];
-                (e, r) = (e + (at - s[2 + c]).powi(2), r + s[2 + c] * s[2 + c]);
+                let d = at - s[2 + c];
+                (e, r) = (e + d * d, r + s[2 + c] * s[2 + c]);
             }
             let (e, deg) = (e.sqrt(), (e / r).sqrt().to_degrees());
             match years.last_mut() {
@@ -133,7 +134,7 @@ fn small_moons_stay_below_their_bound() {
                     Ephemeris::body_state(&mut eph, mars, t + dt, &mut m);
                     *v = std::array::from_fn(|c| s[3 + c] - m[3 + c]);
                 }
-                worst = worst.max((0..3).map(|c| ((v[1][c] - v[0][c]) / 10.0).powi(2)).sum::<f64>().sqrt());
+                worst = worst.max((0..3).map(|c| (v[1][c] - v[0][c]) / 10.0).map(|a| a * a).sum::<f64>().sqrt());
             }
         }
         println!("{id}: {worst:.4} of at most {bound:.4} m/s^2");
