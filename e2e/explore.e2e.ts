@@ -205,7 +205,11 @@ test('dates for a tour explored low to the Sun keep near its orbits; the map sho
   await go(await mark('3:4'), '3:4 Venus');
   await go(await mark('2:3'), '2:3 Venus');
   await go(await spot(0.25, 0.74), 'Mercury');
-  await go(await spot(0.24, 0.73), 'Venus');
+  // (Mercury hardly turns a ship: Venus's diamond is close to the leg that came.)
+  await measure(where, []);
+  const diamonds = await page.evaluate(() => (window as any).sendit.planner.chainUi.where.map.layers.points.filter((p: any) => p.key.startsWith('body:venus') && p.takes).map((p: any) => [p.orbit.rp / 149597870700, p.orbit.ra / 149597870700]));
+  console.log(`Venus from Mercury: ${JSON.stringify(diamonds)}`);
+  await go(await spot(...(diamonds[0] as [number, number])), 'Venus');
   await page.screenshot({ path: `${SHOTS}/5i-explore-low.png` });
   const orbits = () => page.evaluate(() => {
     const { map } = (window as any).sendit.planner.chainUi.where, of = (k: string) => map.layers.points.filter((p: any) => p.key.startsWith(k)).map((p: any) => [p.orbit.rp, p.orbit.ra].map((v) => Number((v / 149597870700).toFixed(2))));
