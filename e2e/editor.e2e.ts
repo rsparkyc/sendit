@@ -330,10 +330,9 @@ test('a corrupted link and a link from another data set are reported', async ({ 
   await settled(page);
   // A link from another data set: version mismatch, refused until adopted.
   // Flip the data fingerprint bytes (offset 4..7) in the encoded plan.
-  const params = new URLSearchParams(enc.slice(1));
-  const bytes = Buffer.from(params.get('p')!, 'base64url');
-  bytes[4] ^= 0xff;
-  await open(`#m=sandbox&p=${bytes.toString('base64url')}`);
+  const sent = atob(new URLSearchParams(enc.slice(1)).get('p')!.replace(/-/g, '+').replace(/_/g, '/'));
+  const flipped = [...sent].map((c, i) => (i === 4 ? String.fromCharCode(c.charCodeAt(0) ^ 0xff) : c)).join('');
+  await open(`#m=sandbox&p=${btoa(flipped).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`);
   await expect(page.locator('.notice')).toContainText('version mismatch');
   const c = await settled(page);
   expect(c.outcome).toBe('version-mismatch');
