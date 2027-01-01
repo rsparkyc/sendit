@@ -1350,7 +1350,8 @@ building first. For example `PW_SUITE=ui pnpm test:browsers --project=chromium -
 
 **Chromium draws on the GPU on a Mac.** Local runs on macOS start headless Chromium with `--use-angle=metal`
 (`e2e/chromium-launch.mjs`); Playwright's default is SwiftShader, which draws in software on 6 to 8 cores. CI and
-Linux are unchanged. `SENDIT_SOFTWARE_GL=1` goes back to SwiftShader, e.g. to reproduce a failure that only CI's slow
+Linux draw in software too, and there without WebGL antialiasing (`--webgl-antialiasing-mode=none`): it took two thirds of the time of each
+frame. WebKit draws with it everywhere. `SENDIT_SOFTWARE_GL=1` goes back to SwiftShader, e.g. to reproduce a failure that only CI's slow
 frames show. A script that starts its own browser uses the same options: `chromium.launch(chromiumLaunch)`.
 
 ### Heavy local work: leases
@@ -1385,7 +1386,7 @@ capacity; `scripts/test-lease.sh` tests the mechanism. `scripts/when-idle.sh` is
 | `build` | `pnpm build` (uploaded as the artifact `site-dist`), `pnpm build:leaderboard` | |
 | `engines` (×3) | `PW_SUITE=engines` on Chromium, Firefox and WebKit, one job per engine, against `site-dist` | `build` |
 | `plan` | which test runs in which `ui` job ("Browser shards" below) | |
-| `ui` (×11) | `PW_SUITE=ui` (every UI suite, including `smoke` and `mobile`) on Chromium and WebKit, one job per shard of the plan, against `site-dist` | `build`, `plan` |
+| `ui` (×13) | `PW_SUITE=ui` (every UI suite, including `smoke` and `mobile`) on Chromium and WebKit, one job per shard of the plan, against `site-dist` | `build`, `plan` |
 | `firefox` | `e2e/smoke.e2e.ts` on Firefox, `PW_FIREFOX_HEADED=1 xvfb-run -a` (headless Linux Firefox has no WebGL) | `build` |
 | `report` | merges every browser job's blob report into one HTML report, writes the run summary, and fails when a planned test has no result | `plan`, `engines`, `ui`, `firefox` |
 | `deploy` | `.github/workflows/deploy.yml` (below); pushes to main only | all of the above |
@@ -1466,13 +1467,15 @@ The run's Summary page links the run relied on, or says why they run.
 
 ### Browser shards
 
-`scripts/ci-shards.mjs` splits the UI tests over 11 jobs by how long each test takes, so that the jobs end at about the
-same time. Nobody tunes it, and a new spec needs no change to `ci.yml`. How the 11 are divided between Chromium and WebKit
+`scripts/ci-shards.mjs` splits the UI tests over 13 jobs by how long each test takes, so that the jobs end at about the
+same time. Nobody tunes it, and a new spec needs no change to `ci.yml`. How the 13 are divided between Chromium and WebKit
 follows from the times too. (Playwright's own `--shard` counts tests, and most of WebKit's are skipped.)
 
 - **Times.** On `main` (a push that runs everything, or the scheduled run), once its browser jobs are green, `report` saves how long each test took in the Actions cache
   (`browser-timings-v1-…`), which pull requests can read. A test is weighed by the median of its last 5 runs, and the
-  times of a whole job on a slow runner are corrected before they are saved, since the same test varies by up to 1.7 times between runners. A new test weighs as much as the average of its file, in a new
+  times of a whole job on a slow runner are corrected before they are saved, since the same test varies by up to 1.7 times between runners.
+  So is the time a test ran while the other worker was idle: two tests share the runner's cores, and alone each is about 1.9 times faster (#408).
+  A new test weighs as much as the average of its file, in a new
   file as the engine's average, and a skipped one next to nothing.
 - **Without recorded times** (none saved yet, or a damaged file) the averages of each file in `scripts/ci-shards-seed.json`
   are used. They need no upkeep: a wrong time makes a shard longer, it never drops a test.
@@ -1480,6 +1483,9 @@ follows from the times too. (Playwright's own `--shard` counts tests, and most o
   than all its tests together. Leave `serial` out unless the tests need each other, and say in the file why they do.
   Tests that only must not run at the same time, because each loads the whole machine, take a lock instead
   (`test.describe.configure({ lock: 'planner' })` in `planner.e2e.ts`): the other worker then runs other files' tests.
+  Where only tests with the lock are left, one worker is idle, but they go so much faster alone that the shard takes hardly longer.
+- **More jobs** only help while GitHub runs them: it runs at most 20 of this account's jobs at once. One run uses 18 of them
+  (26 for the first minutes, when it has the Rust jobs).
 - **No test is lost.** `plan` fails unless each listed test is in exactly one shard, and `report` fails when a planned
   test has no result (skipped is one). That second check matters: Playwright passes when a test list matches nothing.
   A test's title cannot contain `›`, which separates the names in those lists.

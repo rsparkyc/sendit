@@ -16,9 +16,16 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-export const SHARDS = 11;
+/** GitHub runs at most 20 jobs of the account at once: these, and the 5 that run beside them (README). */
+export const SHARDS = 13;
 /** Playwright's workers in each job (half the cores of a GitHub runner). */
 export const WORKERS = 2;
+/**
+ * How much faster a test goes while the other worker is idle: two tests share a runner's cores, and each is then this much
+ * slower (15 WebKit planner tests seen both ways in 6 CI runs, #408). So a shard whose last tests run alone, as those with a
+ * lock do, loses next to nothing; but their times must be made those of a shared runner, or they look half as long as they are.
+ */
+const ALONE = 1.87;
 /** Runs a test's time is the median of: one slow runner does not move it, a real change shows after three. */
 const SAMPLES = 5;
 /** A skipped test still costs a moment; and a time for when nothing at all is known. */
@@ -53,13 +60,21 @@ export function testsIn(report) {
 /** A spec whose tests must stay together, in order: any `serial` in it keeps the whole file in one shard. */
 export const isSerial = (source) => /\bmode:\s*['"`]serial['"`]|\bdescribe\.serial\b/.test(source);
 
+/**
+ * Version 1 was recorded with antialiased WebGL on Chromium, and with the times of tests that ran alone as they were. Until
+ * `main` has saved newer ones, they are converted by what was measured for #408. Can go once no cache has version 1.
+ */
+const VERSION = 2;
+const sinceV1 = (key) => (key.startsWith('chromium') ? 0.65 : /^webkit › (planner|explore)\.e2e\.ts › /.test(key) ? 1.5 : 1);
+
 /** The recorded timings, or none when the text is missing or damaged: { "engine › file › title": [seconds, ...] }, 0 for skipped. */
 export function parseTimings(text) {
   try {
     const { version, tests } = JSON.parse(text);
-    if (version !== 1 || typeof tests !== 'object' || tests === null) return {};
+    if (![1, VERSION].includes(version) || typeof tests !== 'object' || tests === null) return {};
     const good = (s) => Array.isArray(s) && s.length > 0 && s.every((x) => Number.isFinite(x) && x >= 0);
-    return Object.fromEntries(Object.entries(tests).filter(([, s]) => good(s)));
+    const now = (key, s) => (version === VERSION ? s : s.map((x) => x * sinceV1(key)));
+    return Object.fromEntries(Object.entries(tests).filter(([, s]) => good(s)).map(([key, s]) => [key, now(key, s)]));
   } catch {
     return {};
   }
@@ -179,6 +194,21 @@ export function warnings(plan, actual) {
   return out;
 }
 
+/** What each test of a shard would have taken, ms, with another beside it all the time (ALONE). By key; only those that ran. */
+function sharedTimes(shard, byKey) {
+  const ran = shard.units.flatMap((u) => u.tests).map((key) => ({ key, r: byKey.get(key) })).filter(({ r }) => r && r.status !== 'skipped')
+    .map(({ key, r }) => ({ key, from: Date.parse(r.startTime), to: Date.parse(r.startTime) + r.duration }));
+  return new Map(ran.map((t) => {
+    let alone = 0, at = t.from;
+    for (const o of ran.filter((x) => x !== t && x.to > t.from && x.from < t.to).sort((a, b) => a.from - b.from)) {
+      alone += Math.max(0, o.from - at);
+      at = Math.max(at, o.to);
+    }
+    alone += Math.max(0, t.to - at);
+    return [t.key, t.to - t.from + (ALONE - 1) * alone];
+  }));
+}
+
 /**
  * The timings with a run's results added; tests that are gone are dropped. A slow runner slows all tests of its shard alike
  * (up to 1.7 times), and they would then be taken for long ones, so each shard's times are divided by how much slower than
@@ -186,7 +216,8 @@ export function warnings(plan, actual) {
  */
 export function record(timings, plan, results) {
   const byKey = new Map(results.map((t) => [t.key, t.results.at(-1)])), out = {}, slowness = new Map();
-  const took = (key) => (byKey.get(key)?.status === 'passed' ? byKey.get(key).duration / 1000 : 0);
+  const shared = new Map(plan.shards.flatMap((s) => [...sharedTimes(s, byKey)]));
+  const took = (key) => (byKey.get(key)?.status === 'passed' ? shared.get(key) / 1000 : 0);
   const ratios = plan.shards.map((s) => sum(s.units.flatMap((u) => u.tests).map(took)) / sum(s.units.map((u) => u.seconds)));
   const usual = median(ratios.filter((x) => x > 0));
   plan.shards.forEach((s, i) => s.units.forEach((u) => u.tests.forEach((key) => slowness.set(key, ratios[i] / usual))));
@@ -228,7 +259,7 @@ function planCommand([listJson, dir, timingsFile]) {
   const wrong = problems(tests, files.map((f) => readFileSync(f, 'utf8')));
   if (wrong.length) throw new Error(`The shards do not have every test exactly once:\n${wrong.join('\n')}`);
   writeFileSync(resolve(dir, 'plan.json'), JSON.stringify(plan));
-  writeFileSync(resolve(dir, 'timings.json'), JSON.stringify({ version: 1, tests: timings }));
+  writeFileSync(resolve(dir, 'timings.json'), JSON.stringify({ version: VERSION, tests: timings }));
 
   console.log(`${tests.length} tests, ${known} with recorded times; whole files: ${[...serialFiles].join(', ') || 'none'}`);
   for (const s of plan.shards) console.log(`${s.engine} ${s.shard}/${s.of}: ${s.units.flatMap((u) => u.tests).length} tests, ${clock(s.seconds)}`);
@@ -262,7 +293,7 @@ function reportCommand([dir, merged]) {
 function recordCommand([dir, merged, out]) {
   const timings = record(parseTimings(read(resolve(dir, 'timings.json'))), json(resolve(dir, 'plan.json')), testsIn(json(merged)));
   mkdirSync(dirname(resolve(out)), { recursive: true });
-  writeFileSync(out, JSON.stringify({ version: 1, tests: timings }));
+  writeFileSync(out, JSON.stringify({ version: VERSION, tests: timings }));
   console.log(`${Object.keys(timings).length} tests recorded`);
 }
 
