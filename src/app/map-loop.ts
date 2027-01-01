@@ -133,9 +133,9 @@ export class MapLoop {
   }
 }
 
-/** Call `wake` at every sign of use the browser tells of. */
+/** Call `wake` at every sign of use the browser tells of, but for the map's own zoom (map-input.ts `changed`). */
 export function wakeOnUse(wake: () => void, canvas: HTMLCanvasElement): void {
-  for (const e of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'click', 'wheel', 'keydown', 'keyup', 'input', 'dragover', 'drop', 'resize', 'focus', 'pageshow'])
+  for (const e of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'click', 'scroll', 'keydown', 'keyup', 'input', 'dragover', 'drop', 'resize', 'focus', 'pageshow'])
     window.addEventListener(e, wake, { capture: true, passive: true });
   document.addEventListener('visibilitychange', wake);
   canvas.addEventListener('webglcontextrestored', wake);

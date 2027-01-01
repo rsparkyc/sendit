@@ -1544,6 +1544,7 @@ const mapInput = new MapInput(canvas, {
   stop: () => camera.stop(),
   changed: () => {
     viewDirty = true;
+    wake();
   },
   // A click never adds a node: on the trajectory it picks that point (select, then "Add node here" or N / Enter);
   // near a marker it goes to the marker, by the same precedence as a double click (pick.ts). Bodies have no single-click action.
