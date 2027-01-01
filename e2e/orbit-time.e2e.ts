@@ -11,6 +11,7 @@
  */
 import { expect, test, type Page } from './test';
 import { openWindow } from './windows';
+import { frames } from './view';
 import { referenceOf, solveGeo } from './geo';
 
 const BASE = 'http://localhost:4173';
@@ -43,7 +44,7 @@ const setT = async (page: Page, tm: number) => {
   await page.evaluate((x) => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + x, paused: true, loadingTarget: w.store.get().plan.epoch + x }); }, tm);
   // Past a burn, what is ahead is flown again: wait for it, then for the panels' next frame.
   await page.waitForFunction(() => { const w = (window as any).sendit; return w.store.get().loadingTarget === null && w.aheadSettled(); });
-  await page.waitForTimeout(150);
+  await frames(page, 1);
 };
 const orbit = (page: Page) => page.evaluate(() => (window as any).sendit.orbit());
 

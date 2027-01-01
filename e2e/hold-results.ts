@@ -32,3 +32,26 @@ export async function releaseOne(page: Page): Promise<void> {
 }
 /** Give the page all that is held by now, at once, and go on holding. */
 export const releaseHeld = (page: Page): Promise<void> => page.evaluate(() => (window as any).__hold.all());
+
+/**
+ * The same for planet positions: before the page is opened. From `holdPositions` on, the chunks the workers build wait, as on a slow
+ * computer or connection, until `releasePositions` hands them over.
+ */
+export async function installPositionsHold(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const hold = { on: false, waiting: [] as (() => void)[], release() { this.on = false; for (const f of this.waiting.splice(0)) f(); } };
+    (window as any).__positions = hold;
+    const setter = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')!.set!;
+    window.Worker = class extends Worker {
+      set onmessage(f: (e: MessageEvent) => void) {
+        // (With `done` let through, the page would ask for the chunk again.)
+        setter.call(this, (e: MessageEvent) => {
+          if (hold.on && (e.data?.type === 'chunk' || e.data?.type === 'done')) hold.waiting.push(() => f(e));
+          else f(e);
+        });
+      }
+    };
+  });
+}
+export const holdPositions = (page: Page): Promise<void> => page.evaluate(() => { (window as any).__positions.on = true; });
+export const releasePositions = (page: Page): Promise<void> => page.evaluate(() => (window as any).__positions.release());

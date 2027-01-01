@@ -6,9 +6,10 @@
  * Edit-to-redraw latency is measured for a 10-day lunar flight and a 2-year
  * interplanetary coast and printed.
  */
-import { expect, test, type Page } from './test';
+import { expect, openContext, test, type Page } from './test';
 import { openWindow, reveal, setFlightLength } from './windows';
-import { clickableTrajectoryPoint } from './view';
+import { hear } from './said';
+import { clickableTrajectoryPoint, frames } from './view';
 import { enterCenter, flyGeo, solveGeo } from './geo';
 import { CAMPAIGN } from '../src/mission/campaign';
 import { initialMissionPlan } from '../src/mission/objectives';
@@ -63,11 +64,9 @@ async function settled(page: Page): Promise<Snapshot> {
   });
 }
 
+/** Open the app as on a first visit: every test has a browser context of its own, with nothing stored. */
 async function fresh(page: Page): Promise<void> {
   watch(page);
-  await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await settled(page); // WebKit reports the outgoing page's in-flight worker fetches as errors if it is reloaded mid-load
   await page.goto(`${BASE}/`);
   await settled(page);
 }
@@ -91,12 +90,6 @@ async function lunarSetup(page: Page): Promise<void> {
   await settled(page);
   await enter(page, 'input[title^="Inertial launch azimuth"]', '62.7669');
   await settled(page);
-}
-
-/** Wait until the app has drawn `k` more frames (screen positions read after this match the camera). */
-async function frames(page: Page, k = 2): Promise<void> {
-  const n0 = await page.evaluate(() => (window as any).sendit.renders());
-  await page.waitForFunction(([n, kk]) => (window as any).sendit.renders() >= n + kk, [n0, k] as const);
 }
 
 async function addNodeByClick(page: Page, tMission: number): Promise<void> {
@@ -132,8 +125,9 @@ test('launch from a site: inclination follows azimuth, range safety is enforced'
   await page.screenshot({ path: `${SHOTS}/1-launch-inclination.png` });
   // Typed outside the corridor: the editor keeps the nearest limit and says so; nothing is refused.
   const azField = page.locator('input[title^="Inertial launch azimuth"]');
+  const heard = await hear(page.locator('.ui-number', { has: azField }).locator('.ui-number-said'));
   await enter(page, 'input[title^="Inertial launch azimuth"]', '200');
-  await expect(page.locator('section.start .ui-number-said:visible')).toContainText('Azimuth kept within');
+  await heard('Azimuth kept within');
   expect(await page.locator('section.start .ui-note.error').allTextContents(), 'no refusal').not.toContainEqual(expect.stringContaining('outside'));
   const kept = await page.evaluate(() => (window as any).sendit.store.get().plan.start.params[1] as number);
   expect(kept).toBeLessThan(200);
@@ -285,7 +279,7 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   await openWindow(page, 'map');
   await expect(page.locator('.frame-note')).toContainText("Rotating with Earth's surface");
   await page.evaluate(() => (window as any).sendit.camera.setDistance(2.2e8, true));
-  await page.waitForTimeout(600);
+  await frames(page);
   const pts = await page.evaluate(() => [1.5, 2.25, 3, 3.75, 4.5].map((d) => (window as any).sendit.screenAt(d * 86400)));
   const spread = Math.max(...pts.map((p: { x: number; y: number }) => Math.hypot(p.x - pts[0].x, p.y - pts[0].y)));
   console.log(`geo in surface frame: on-screen spread over 3 days ${spread.toFixed(1)} px`);
@@ -295,7 +289,7 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   await page.screenshot({ path: `${SHOTS}/4b-geo-surface-frame.png` });
 });
 
-test('share link reproduces the flight; bad and mismatched links are reported', async ({ page, browser }) => {
+test('share link reproduces the flight', async ({ page, browser }) => {
   await fresh(page);
   await lunarSetup(page);
   await openWindow(page, 'burn');
@@ -305,7 +299,11 @@ test('share link reproduces the flight; bad and mismatched links are reported', 
   const a = await settled(page);
   const url = await page.evaluate(() => (window as any).sendit.shareUrl());
   expect(url).toContain('#m=sandbox&p=');
-  const other = await browser.newContext();
+  // Reload keeps work (local storage).
+  await page.reload();
+  expect((await settled(page)).digest).toBe(a.digest);
+  // Someone else opens the link.
+  const other = await openContext(browser);
   const p2 = await other.newPage();
   watch(p2);
   await p2.goto(url);
@@ -314,38 +312,31 @@ test('share link reproduces the flight; bad and mismatched links are reported', 
   await openWindow(p2, 'results');
   await expect(p2.locator('.digest')).toContainText(a.digest);
   await p2.screenshot({ path: `${SHOTS}/5-shared-link.png` });
-  // Reload keeps work (local storage).
-  await page.reload();
-  expect((await settled(page)).digest).toBe(a.digest);
-  // A corrupted link.
-  const p3 = await other.newPage();
-  watch(p3);
-  await p3.goto(`${BASE}/#m=sandbox&p=Uxyz@@`);
-  await expect(p3.locator('.notice')).toContainText('Could not load the shared plan');
-  // A link from another data set: version mismatch, refused until adopted.
-  const mismatched = await page.evaluate(() => {
-    const sd = (window as any).sendit;
-    const s = sd.store.get();
-    const enc = new URL(sd.shareUrl()).hash;
-    return { enc, data: s.plan.data };
-  });
-  const p4 = await other.newPage();
-  watch(p4);
-  const tampered = await p4.evaluate(({ enc }) => {
-    // Flip the data fingerprint bytes (offset 4..7) in the encoded plan.
-    const p = new URLSearchParams(enc.slice(1)).get('p')!;
-    const b64 = p.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (p.length % 4)) % 4);
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    bytes[4] ^= 0xff;
-    const out = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    return `#m=sandbox&p=${out}`;
-  }, mismatched);
-  await p4.goto(`${BASE}/${tampered}`);
-  await expect(p4.locator('.notice')).toContainText('version mismatch');
-  const c = await settled(p4);
-  expect(c.outcome).toBe('version-mismatch');
-  await p4.screenshot({ path: `${SHOTS}/6-version-mismatch.png` });
   await other.close();
+});
+
+test('a corrupted link and a link from another data set are reported', async ({ page }) => {
+  await fresh(page);
+  const enc = await page.evaluate(() => new URL((window as any).sendit.shareUrl()).hash);
+  expect(enc).toContain('#m=sandbox&p=');
+  // A new page for each link, one open at a time (only the hash differs, so the app would not load again).
+  const open = async (hash: string) => {
+    await page.goto('about:blank');
+    await page.goto(`${BASE}/${hash}`);
+  };
+  // A corrupted link.
+  await open('#m=sandbox&p=Uxyz@@');
+  await expect(page.locator('.notice')).toContainText('Could not load the shared plan');
+  await settled(page);
+  // A link from another data set: version mismatch, refused until adopted.
+  // Flip the data fingerprint bytes (offset 4..7) in the encoded plan.
+  const sent = atob(new URLSearchParams(enc.slice(1)).get('p')!.replace(/-/g, '+').replace(/_/g, '/'));
+  const flipped = [...sent].map((c, i) => (i === 4 ? String.fromCharCode(c.charCodeAt(0) ^ 0xff) : c)).join('');
+  await open(`#m=sandbox&p=${btoa(flipped).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`);
+  await expect(page.locator('.notice')).toContainText('version mismatch');
+  const c = await settled(page);
+  expect(c.outcome).toBe('version-mismatch');
+  await page.screenshot({ path: `${SHOTS}/6-version-mismatch.png` });
 });
 
 test('a link from a launch site that was removed opens with a notice, and flies once another is picked', async ({ page }) => {

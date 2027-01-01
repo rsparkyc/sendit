@@ -560,7 +560,7 @@ test.describe('maneuver gizmo, held still', () => {
       if (n && !n.occluded) return true;
       w.camera.rotate(Math.PI / 6, 0);
       return false;
-    }), { timeout: 30_000 }).toBe(true);
+    })).toBe(true);
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
     await expect(page.getByTestId('gizmo-time')).toBeVisible();
     // Before the drag: the burn's flown time and the drawn position 8 days after the burn.
@@ -733,22 +733,29 @@ test.describe('maneuver gizmo, scrolling during a drag', () => {
     const g = await center(page, 'gizmo-time');
     await page.mouse.move(g.x, g.y);
     await page.mouse.down();
-    // Along the line, then off it, so the wheel turns over the bare map.
-    await page.mouse.move(g.x + 30, g.y + 20, { steps: 10 });
-    await page.mouse.move(g.x + 30, g.y - 20, { steps: 10 });
+    // Along the line, then off it, so the wheel turns over the bare map. Few steps: in software drawing each one costs about
+    // three full draws, over 2 s on a slow CI runner (#455).
+    await page.mouse.move(g.x + 30, g.y + 20, { steps: 3 });
+    await page.mouse.move(g.x + 30, g.y - 20, { steps: 3 });
     await frames(page, 2);
     const far = await distance(page);
     for (let k = 0; k < 3; k++) await page.mouse.wheel(0, -400);
     await expect.poll(() => distance(page)).toBeLessThan(far * 0.5);
     await zoomSettled(page);
     await frames(page, 2);
+    const hidden = (t: number) => page.evaluate((t) => (window as any).sendit.screenAt(t, true) === null, t);
     const t0 = (await node0(page)).t;
-    expect(await page.evaluate((t) => (window as any).sendit.screenAt(t, true), t0), 'the zoom hid the node behind the planet').toBeNull();
-    for (let k = 1; k <= 40; k++) {
-      await page.mouse.move(g.x + 30 + 2 * k, g.y - 20 + 2 * k);
+    expect(await hidden(t0), 'the zoom hid the node behind the planet').toBe(true);
+    let t1 = t0, way = 0;
+    for (let k = 1; k <= 5; k++) {
+      await page.mouse.move(g.x + 30 + 16 * k, g.y - 20 + 16 * k);
       await frames(page, 1);
+      const t = (await node0(page)).t;
+      way ||= Math.sign(t - t1);
+      expect((t - t1) * way, `step ${k}: the node goes on the same way`).toBeGreaterThan(1);
+      t1 = t;
     }
-    const t1 = (await node0(page)).t;
+    expect(await hidden(t1), 'the node is still behind the planet').toBe(true);
     expect(Math.abs(t1 - t0), 'the node follows the pointer').toBeGreaterThan(5);
     expect(Math.abs(t1 - t0), 'and does not leap').toBeLessThan(600);
     expect(await editing(page)).toBe(true);

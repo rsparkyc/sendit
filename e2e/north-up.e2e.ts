@@ -4,6 +4,7 @@
  * above the body's screen center, from any turntable azimuth and elevation.
  */
 import { expect, test, type Page } from './test';
+import { frames } from './view';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = process.env.NORTH_UP_SHOTS ?? 'test-results/north-up';
@@ -21,7 +22,7 @@ async function open(page: Page, hash: string): Promise<void> {
 async function expectNorthUp(page: Page, body: string): Promise<void> {
   for (const [az, el] of [[-Math.PI / 2, 0.45], [0.3, 0.05], [2.4, -0.6], [4.0, 1.1]]) {
     await page.evaluate(([az, el]) => { const c = (window as any).sendit.camera; c.stop(); c.azimuth = az; c.elevation = el; }, [az, el]);
-    await page.waitForTimeout(300);
+    await frames(page, 1);
     const p = await page.evaluate((b) => (window as any).sendit.poleOnScreen(b), body);
     expect(p, `${body} pole on screen at az ${az}`).not.toBeNull();
     expect(Math.abs(p.nx - p.cx), `${body} pole x vs center x at az ${az}, el ${el}`).toBeLessThan(1.5);

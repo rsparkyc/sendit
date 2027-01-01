@@ -13,8 +13,9 @@
  *    with the plan layer's message and not scored.
  * Screenshots go to test-results/vehicles/.
  */
-import { expect, test, type Page, type Route } from './test';
+import { expect, openContext, test, type Page, type Route } from './test';
 import { allWindows, openWindow, reveal, unfold } from './windows';
+import { boxNow } from './view';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -112,7 +113,7 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
       await page.screenshot({ path: `${SHOTS}/${size}-2-high-and-north.png`, fullPage: false });
       // Tap the altitude chart near its left end: the parking orbit goes down, the reserve up.
       await page.locator('.alt-chart svg').scrollIntoViewIfNeeded();
-      const box = (await page.locator('.alt-chart svg').boundingBox())!;
+      const box = await boxNow(page, '.alt-chart svg');
       if (size === 'phone') await page.touchscreen.tap(box.x + box.width * 0.16, box.y + box.height * 0.5);
       else await page.mouse.click(box.x + box.width * 0.16, box.y + box.height * 0.5);
       await expect.poll(async () => page.evaluate(() => (window as any).sendit.store.get().plan.start.params[2])).toBeLessThan(400e3);
@@ -220,7 +221,7 @@ test.describe('desktop flows', () => {
       return w.shareUrl();
     });
     expect(url).toContain('m=geo-from-leo');
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const ctx = await openContext(browser, { viewport: { width: 1440, height: 900 } });
     const p2 = await ctx.newPage();
     await p2.goto(`${BASE}/`);
     await p2.evaluate(() => localStorage.clear());

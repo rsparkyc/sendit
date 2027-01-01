@@ -43,7 +43,7 @@ test('the URL captures the view and a fresh page restores it', async ({ page, br
   }, moon);
   await ready(page);
   // The address bar picks the view up once it holds still; the plan part is unchanged.
-  await expect.poll(() => page.evaluate(() => location.hash), { timeout: 10_000 }).toMatch(/&v=1~moon~/);
+  await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/&v=1~moon~/);
   const url = await page.evaluate(() => location.href);
   expect(url).toContain(h + '&v=');
   const before = await viewOf(page);

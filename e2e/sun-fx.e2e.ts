@@ -5,6 +5,7 @@
  * sun-desktop-<beside|eclipse|deep>.png and sun-disc-<radius in px>.png.
  */
 import { expect, test, type Page } from './test';
+import { frames } from './view';
 
 const BASE = process.env.PW_BASE_URL ?? 'http://localhost:4173';
 const SHOTS = process.env.SUN_SHOTS ?? 'test-results/sun-fx';
@@ -38,6 +39,7 @@ async function view(page: Page, dist: number, tilt: number): Promise<void> {
     s.camera.setDistance(dist, true);
   }, [dist, tilt] as const);
   await page.waitForTimeout(1500);
+  await frames(page, 1);
 }
 
 const state = (page: Page) => page.evaluate(() => ({ ...(window as any).senditSunFx.state }));
@@ -74,7 +76,7 @@ async function atSun(page: Page, px: number): Promise<void> {
     const f = w.scene.lens().f;
     w.camera.setDistance(6.957e8 * Math.hypot(1, f / px), true);
   }, px);
-  await expect.poll(async () => (await state(page)).sunPx, { timeout: 20_000 }).toBeCloseTo(px, 0);
+  await expect.poll(async () => (await state(page)).sunPx).toBeCloseTo(px, 0);
 }
 /** The canvas, r + g + b per pixel, with what moves on the Sun held at `phase` s. */
 const pixels = (page: Page, phase: number): Promise<number[]> => page.evaluate((phase) => {
@@ -90,13 +92,13 @@ const pixels = (page: Page, phase: number): Promise<number[]> => page.evaluate((
   for (let i = 0; i < d.length; i += 4) out.push(d[i] + d[i + 1] + d[i + 2]);
   return out;
 }, phase);
-/** Frames drawn over `ms`: full ones, and those that only moved the Sun's prominences. */
-async function framesOver(page: Page, ms: number): Promise<{ full: number; sun: number }> {
-  const read = () => page.evaluate(() => [(window as any).sendit.renders(), (window as any).sendit.sunFrames()]);
+/** Frames drawn over `ms` or, as a slow runner measures it, somewhat longer (`s`, seconds): full ones, and those that only moved the Sun's prominences. */
+async function framesOver(page: Page, ms: number): Promise<{ full: number; sun: number; s: number }> {
+  const read = () => page.evaluate(() => [(window as any).sendit.renders(), (window as any).sendit.sunFrames(), performance.now()]);
   const a = await read();
   await page.waitForTimeout(ms);
   const b = await read();
-  return { full: b[0] - a[0], sun: b[1] - a[1] };
+  return { full: b[0] - a[0], sun: b[1] - a[1], s: (b[2] - a[2]) / 1000 };
 }
 
 test('from a bright star to a disc with a corona and prominences, without a jump', async ({ page }) => {
@@ -130,13 +132,13 @@ test('an idle page draws the Sun at a low rate up close, and not at all otherwis
   await page.waitForTimeout(3000);
   const near = await framesOver(page, 3000);
   expect(near.sun, 'it moves').toBeGreaterThan(0);
-  expect(near.sun, 'at 15 frames a second at most').toBeLessThanOrEqual(3 * 15 + 5);
-  expect(near.full, 'only the idle heartbeat').toBeLessThanOrEqual(6);
+  expect(near.sun, 'at 15 frames a second at most').toBeLessThanOrEqual(near.s * 15 + 5);
+  expect(near.full, 'only the idle heartbeat').toBeLessThanOrEqual(near.s + 3);
   await page.evaluate(() => { (window as any).senditSunFx.hold = 20; });
-  await page.waitForTimeout(1500); // (the next full frame sees it)
+  await frames(page, 1); // (the next full frame sees it)
   expect((await framesOver(page, 2000)).sun, 'held').toBe(0);
   await page.evaluate(() => { (window as any).senditSunFx.hold = null; });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.waitForTimeout(1500);
+  await frames(page, 1);
   expect((await framesOver(page, 2000)).sun, 'reduced motion').toBe(0);
 });

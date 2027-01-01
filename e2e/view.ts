@@ -9,10 +9,13 @@
  */
 import { expect, type Page } from '@playwright/test';
 
-/** Wait until the app has drawn `k` more frames. */
+/**
+ * Wait until the app has drawn `k` more frames. After a change to the store, the camera or the page, one is enough for the map,
+ * its names and its positions on screen to be of that change, however slow the machine (an idle map draws once a second).
+ */
 export async function frames(page: Page, k = 2): Promise<void> {
   const n0 = await page.evaluate(() => (window as any).sendit.renders());
-  await page.waitForFunction(([n, kk]) => (window as any).sendit.renders() >= n + kk, [n0, k] as const, { timeout: 10_000 });
+  await page.waitForFunction(([n, kk]) => (window as any).sendit.renders() >= n + kk, [n0, k] as const, { timeout: 60_000 });
 }
 
 /** Wait until the camera has stopped moving (focus glides and zoom smoothing take seconds) and that view is drawn. */
@@ -20,6 +23,17 @@ export async function settleCamera(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as any).sendit.camera.settled(), undefined, { timeout: 30_000 });
   await frames(page);
 }
+
+/**
+ * The box of the first element that matches, found and measured in one step in the page. For what the app replaces whenever it draws
+ * (the timeline's marks, a chart's `<svg>`): `locator.boundingBox()` finds the element first and measures it then, and has no box for
+ * one that was replaced in between (#63, #415).
+ */
+export const boxNow = (page: Page, css: string): Promise<{ x: number; y: number; width: number; height: number }> => page.evaluate((q) => {
+  const r = document.querySelector(q)?.getBoundingClientRect();
+  if (!r || (!r.width && !r.height)) throw new Error(`not on the page, or not drawn: ${q}`);
+  return { x: r.x, y: r.y, width: r.width, height: r.height };
+}, css);
 
 export interface Spot { x: number; y: number; t: number; azimuth: number; elevation: number }
 

@@ -35,7 +35,7 @@ async function settled(page: Page): Promise<void> {
 /** Wait until the app has drawn `k` more frames, so screen positions read next match the camera. */
 async function frames(page: Page, k = 2): Promise<void> {
   const n0 = await page.evaluate(() => (window as any).sendit.renders());
-  await page.waitForFunction(([n, kk]) => (window as any).sendit.renders() >= n + kk, [n0, k] as const, { timeout: 10_000 });
+  await page.waitForFunction(([n, kk]) => (window as any).sendit.renders() >= n + kk, [n0, k] as const, { timeout: 60_000 });
 }
 
 /** Wait until the camera has stopped moving (focus glides and zoom smoothing are time-based, seconds long) and that view

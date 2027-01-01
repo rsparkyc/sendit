@@ -5,7 +5,7 @@
  * No pixel assertions: screenshots go to $ATMO_SHOTS (default test-results/atmosphere) for a human to look at,
  * named atmo-<desktop|phone>-<deep|half|day400|terminator400>.png.
  */
-import { expect, test, type Page } from './test';
+import { expect, openContext, test, type Page } from './test';
 
 const BASE = process.env.PW_BASE_URL ?? 'http://localhost:4173';
 const SHOTS = process.env.ATMO_SHOTS ?? 'test-results/atmosphere';
@@ -59,9 +59,8 @@ test('desktop: atmosphere and clouds exist, the cloud tier loads', async ({ page
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, 't=0&frame=in:earth&focus=earth&dist=2e7');
   await view(page, 3.2 * R, 0.6);
+  await expect.poll(() => layers(page)).toMatchObject({ atmosphere: true, clouds: true });
   const l = await layers(page);
-  expect(l.atmosphere).toBe(true);
-  expect(l.clouds).toBe(true);
   expect(l.cloudTiers[0]).toBe(1024);
   const top = l.cloudTiers.at(-1);
   // The bundled tier, then (when the build streamed tiers) the 2048 one once the page is idle.
@@ -75,7 +74,7 @@ test('desktop: atmosphere and clouds exist, the cloud tier loads', async ({ page
 
 test('phone: clouds stay on the bundled tier', async ({ browser }) => {
   test.skip(true, 'mobile support dropped');
-  const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, screen: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const ctx = await openContext(browser, { viewport: { width: 360, height: 740 }, screen: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await open(page, 't=0&frame=in:earth&focus=earth&dist=2e7');
   await view(page, 3.2 * R, 0.6);

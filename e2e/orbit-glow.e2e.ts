@@ -101,11 +101,11 @@ test('the glow moves along the lines, pauses, and stops with the toggle', async 
   expect(await glowOn(page)).toBe(false);
   expect(await bright()).toBeCloseTo(0.9, 6);
   await page.waitForTimeout(500);
-  const f0 = await page.evaluate(() => [(window as any).sendit.glow.frames(), (window as any).sendit.renders()]);
+  const f0 = await page.evaluate(() => [(window as any).sendit.glow.frames(), (window as any).sendit.renders(), performance.now()]);
   await page.waitForTimeout(2000);
-  const f1 = await page.evaluate(() => [(window as any).sendit.glow.frames(), (window as any).sendit.renders()]);
+  const f1 = await page.evaluate(() => [(window as any).sendit.glow.frames(), (window as any).sendit.renders(), performance.now()]);
   expect(f1[0]).toBe(f0[0]);
-  expect(f1[1] - f0[1], 'only the idle heartbeat').toBeLessThanOrEqual(4);
+  expect(f1[1] - f0[1], 'only the idle heartbeat, once a second').toBeLessThanOrEqual((f1[2] - f0[2]) / 1000 + 2);
   // The choice is kept.
   await page.reload();
   await open(page);

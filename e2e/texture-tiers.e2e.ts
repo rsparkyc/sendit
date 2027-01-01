@@ -7,7 +7,7 @@
  * 4096 then 8192 on a desktop, that a phone stops at 4096, and takes the "after" screenshots.
  * Screenshots: $TEXTURE_SHOTS (default test-results/textures), named textures-<before|after>-<desktop|phone>.png.
  */
-import { expect, test, type Page } from './test';
+import { expect, openContext, test, type Page } from './test';
 
 const BASE = process.env.PW_BASE_URL ?? 'http://localhost:4173';
 const SHOTS = process.env.TEXTURE_SHOTS ?? 'test-results/textures';
@@ -77,16 +77,16 @@ test('desktop: base tier renders, then zooming in streams 4096 and 8192', async 
   // Back out: once the camera has stayed away for KEEP_MS (5 s), the superseded 4096 tier is freed by the
   // timer, and the next frame drops back to a bundled tier, after which 8192 goes too.
   await dayside(page, 2e8);
-  await page.waitForFunction(() => (window as any).senditVisuals.stats.frees >= 1, null, { timeout: 20_000 });
+  await page.waitForFunction(() => (window as any).senditVisuals.stats.frees >= 1, null, { timeout: 60_000 });
   await page.waitForTimeout(5500);
   await dayside(page, 2.1e8); // draw a frame
-  await page.waitForFunction(() => (window as any).senditVisuals.stats.frees >= 2, null, { timeout: 20_000 });
+  await page.waitForFunction(() => (window as any).senditVisuals.stats.frees >= 2, null, { timeout: 60_000 });
   expect(await shown(page)).toBeLessThanOrEqual(2048);
 });
 
 test('phone (360 px): capped at 4096 up close, never the top tier', async ({ browser }) => {
   test.skip(true, 'mobile support dropped');
-  const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, screen: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const ctx = await openContext(browser, { viewport: { width: 360, height: 740 }, screen: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   // Chromium reports navigator.deviceMemory; an iPhone does not. Hide it, as on iOS (phone cap 4096).
   await page.addInitScript(() => {

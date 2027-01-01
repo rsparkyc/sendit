@@ -8,7 +8,7 @@ import missionData from '../core/data/mission-data.json' with { type: 'json' };
 import { answer, question } from './ask';
 import { settled } from './flight';
 import { buildHarness, serve } from './leaderboard-build';
-import { expect, test, type Page } from './test';
+import { expect, openContext, test, type Page } from './test';
 import { variantSite } from './variant-site';
 
 const SHOTS = 'test-results/variants';
@@ -87,7 +87,7 @@ test('picking one opens it like a mission, asks before a plan is lost, and survi
   // In a browser that has never been here.
   const link = await page.evaluate(() => (window as any).sendit.shareUrl() as string);
   expect(link).toContain(`#m=${LIGHT}&`);
-  const other = await browser.newContext();
+  const other = await openContext(browser);
   const guest = await other.newPage();
   await guest.goto(link);
   await settled(guest);

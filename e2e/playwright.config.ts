@@ -23,6 +23,11 @@ export default defineConfig({
   testMatch: SUITE === 'engines' ? ENGINE_FILES : '**/*.e2e.ts',
   testIgnore: SUITE === 'ui' ? ENGINE_FILES : undefined,
   timeout: 180_000,
+  // Playwright's 5 s is too little for a CI runner, where two workers share the cores and WebGL draws in software: one read
+  // of a field has taken 5.2 s there and given the right value (#407). In 14 CI runs of December 2026 one click or key press
+  // in a thousand took over 13 to 19 s, and the slowest 32 s. A wait ends as soon as it is met, so only a
+  // failing test takes longer. What must be quick is measured in the page, not by this limit.
+  expect: { timeout: 30_000 },
   fullyParallel: true,
   workers: WORKERS,
   forbidOnly: !!process.env.CI,

@@ -21,6 +21,7 @@
 import { expect, test, type Locator, type Page } from './test';
 import { allWindows, openWindow } from './windows';
 import { solveGeo } from './geo';
+import { frames } from './view';
 import { planHash } from '../src/app/share';
 import { encodePlan, makePlan } from '../src/mission/plan';
 import { WORLD_FINGERPRINT } from '../src/mission/world';
@@ -53,13 +54,13 @@ async function setMode(page: Page, m: Mode): Promise<void> {
   // A click toggles MET and UTC only; TDB is chosen in View. Set it directly.
   await page.evaluate((x) => (window as any).sendit.setTimeMode(x), m);
   await page.waitForTimeout(200);
+  await frames(page, 1);
 }
 
 /** Hover and pin the drawn trajectory near mission time tm: the readouts' text. */
 async function trajectoryReadouts(page: Page, tm: number): Promise<string[]> {
   const out: string[] = [];
-  const n0 = await page.evaluate(() => (window as any).sendit.renders());
-  await page.waitForFunction((n) => (window as any).sendit.renders() >= n + 3, n0, { timeout: 15_000 }).catch(() => {});
+  await frames(page, 3);
   const p = await page.evaluate((t0) => {
     const w = (window as any).sendit;
     for (let k = 0; k < 40; k++) for (const t of [t0 + 120 * k, t0 - 120 * k]) {
@@ -72,10 +73,10 @@ async function trajectoryReadouts(page: Page, tm: number): Promise<string[]> {
   await page.mouse.move(p.x + 200, p.y + 200);
   await page.mouse.move(p.x, p.y, { steps: 4 });
   const hover = page.locator('.hover-read');
-  await hover.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
+  await hover.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {});
   if (await hover.isVisible()) out.push(`[hover] ${await hover.innerText()}`);
   await page.mouse.click(p.x, p.y);
-  await page.waitForTimeout(200);
+  await frames(page, 1);
   const pop = page.locator('.tap-pop');
   if (await pop.isVisible()) out.push(`[pinned] ${await pop.innerText()}`);
   await page.keyboard.press('Escape');
@@ -156,9 +157,9 @@ async function audit(page: Page, name: string, tm: number): Promise<void> {
       // The same state in every mode (picking a trajectory point moves the cursor; Escape drops a selection).
       await page.evaluate((st) => (window as any).sendit.store.set(st), state);
       await setMode(page, m);
-      await page.waitForTimeout(300);
       await allWindows(page, true);
       await page.waitForTimeout(200);
+      await frames(page, 1);
       const texts = await collect(page);
       await allWindows(page, false);
       const uiCount = violations(texts, m).count;
@@ -166,6 +167,7 @@ async function audit(page: Page, name: string, tm: number): Promise<void> {
       // The planner (open over the map), its transfer tab.
       await page.evaluate(() => (window as any).sendit.planner.open?.());
       await page.waitForTimeout(300);
+      await frames(page, 1);
       texts.push(...(await collect(page)).filter((t) => t.where === 'planner'));
       await page.screenshot({ path: `${SHOTS}/${name}-${size}-${m}-planner.png` });
       await page.evaluate(() => (window as any).sendit.planner.close?.());

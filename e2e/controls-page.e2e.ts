@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { answer } from './ask';
+import { measure } from './orbit-map';
 import { expect, test, type BrowserContext, type Locator, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
@@ -256,10 +257,11 @@ test('the map of orbits is pointed at, clicked, gone over with the keys and enla
   await open(page);
   const map = item(page, 'Map of orbits'), text = map.locator('.pl-where-text'), pic = map.locator('.pl-where-pic');
   await map.scrollIntoViewIfNeeded();
-  const dot = (await map.locator('.pl-mark[data-ratio="1:1"]').boundingBox())!;
-  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await expect(map.locator('.pl-mark[data-ratio="1:1"]')).toBeAttached();
+  const [{ at }] = await measure(map.locator('.pl-where'), ['.pl-mark[data-ratio="1:1"]']);
+  await page.mouse.move(...at);
   await expect(text).toContainText(/AU, period 22[45] days/);
-  await page.mouse.click(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await page.mouse.click(...at);
   await expect(map.locator('.cx-holds b')).toHaveText('return:1:1');
   await page.mouse.move(5, 5);
   await expect(text).toContainText('Thick line: one pass of Venus');
