@@ -1490,6 +1490,29 @@ To see the plan for the tests as they are:
 then `node scripts/ci-shards.mjs plan tests.json shard-plan`. To run one CI shard's tests, download the run's artifact
 `shard-plan` and use `PW_SUITE=ui pnpm test:browsers --project=webkit --test-list=shard-plan/webkit-1.txt`.
 
+### Repeating a browser test
+
+One green run says little about a test that fails 1 time in 50. `.github/workflows/repeat.yml` runs chosen tests many times on
+several runners, set up like the `ui` jobs (two workers, WebGL in software, no retries), and is started by hand:
+
+```sh
+gh workflow run repeat.yml --ref my-branch -f files=gizmo.e2e.ts -f grep='behind the planet' -f engine=chromium -f repeats=100 -f runners=4
+```
+
+- **Inputs.** `files`: one or more UI specs, separated by spaces. `grep`: a regular expression for the titles (empty: all
+  tests of the files). `engine`: `chromium`, `webkit` or `both`. `repeats`: runs of each test on each engine over all runners, at most 200.
+  `runners`: per engine, at most 5. `--ref` is the branch to test, which must have the workflow file.
+- **Time.** The plan's summary estimates it. The tests of a runner stop after 50 min, and what ran until then is
+  reported; a plan that would take more than twice as long is refused.
+- **Neighbors.** Each runner repeats the tests on both workers, so they run beside each other. Tests that take a lock (`planner.e2e.ts`) cannot, so
+  tests of other specs run beside them, and the summary marks those as neighbors.
+- **Result.** The run's Summary page has the runs, failures, median and slowest time of each test. The run is red when one
+  failed or not everything ran; then the reports and traces are its artifacts `repeat-report-<engine>-<runner>`.
+- **Serial files** (`editor.e2e.ts`): a filter also leaves out the earlier tests that a chosen one may build on.
+
+It has nothing to do with "CI passed" or the deploy, and its times do not go into the shard plans. `scripts/ci-repeat.mjs` plans the
+run and writes the summary.
+
 ### Shared controls
 
 Every control of the interface, its look and every chart is made in one place, and `/controls.html` shows them. Two checks keep it so:
