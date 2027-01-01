@@ -17,11 +17,10 @@ import { limitTo, type Limits } from './step';
 import { draggedLength, EDGE_PX, grownEdge, grownLength } from './flight-end-drag';
 import { nowMet } from './flight';
 import { HISTORICAL_VIEW_ONLY, isHistorical, missionById } from './missions';
-import { LIMITS } from './mission-layer';
+import { isoDate, LIMITS } from './mission-layer';
 import { closePopover, showPopover } from './popover';
 import { endWords } from './status';
 import type { AppState, Store } from './store';
-import { DAY } from './time';
 import { fmtTime } from './timefmt';
 
 /** What it needs of the timeline. */
@@ -62,7 +61,13 @@ export function earlyEnd(s: Pick<AppState, 'plan' | 'replay'>): { t: number; how
 /** The longest flight the mission allows, s; null in Sandbox. */
 const missionMost = (s: AppState): number | null => missionById(s.missionId)?.def?.maxDuration ?? null;
 
+/** The longest a Sandbox flight can be, s: to where the planet positions end. */
+export const sandboxMost = (epoch: number): number => Math.min(LIMITS.maxDuration, LIMITS.latest - epoch);
+
 const lengthText = (t: number): string => showDuration(t, 'minute').text;
+
+/** The year the planet positions end at the start of. */
+const LAST_YEAR = isoDate(LIMITS.latest).slice(0, 4);
 
 export class FlightEnd {
   readonly root = el('button', { className: 'tl-end', type: 'button' });
@@ -111,11 +116,12 @@ export class FlightEnd {
   }
 
   private most(): number {
-    return missionMost(this.store.get()) ?? LIMITS.maxDuration;
+    const s = this.store.get();
+    return missionMost(s) ?? sandboxMost(s.plan.epoch);
   }
 
   private mostIs(): string {
-    return missionMost(this.store.get()) === null ? 'the longest a flight can be' : 'this mission’s maximum';
+    return missionMost(this.store.get()) === null ? `the longest it can be: planet positions end in ${LAST_YEAR}` : 'this mission’s maximum';
   }
 
   /** The time cursor stays on the flight. */
@@ -157,7 +163,7 @@ export class FlightEnd {
     const most = missionMost(s);
     this.longest.disabled = most === null;
     setText(this.early, early ? `${early.how} at ${fmtTime(early.t - s.plan.epoch, 0)}: the flight ends there, before its planned end. A greater length does not change that.` : '');
-    setText(this.note, most !== null ? `At most ${durationWords(most)} in this mission. An objective that needs time in orbit needs the flight to run long enough.` : `Sandbox: up to ${LIMITS.maxDuration / (365.25 * DAY)} years (long flights take longer to replay).`);
+    setText(this.note, most !== null ? `At most ${durationWords(most)} in this mission. An objective that needs time in orbit needs the flight to run long enough.` : `Sandbox: as long as it ends before ${LAST_YEAR}, where the planet positions end. The first flight of a hundred years or more takes a while to load.`);
   }
 
   // --- The drag -----------------------------------------------------------------------------------------------------

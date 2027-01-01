@@ -10,7 +10,7 @@
 //! with the plan, mapped through `verdict` and submit's status checks.
 //! The wall-clock deadline of the former TypeScript engine is replaced by
 //! deterministic bounds (a verdict must not depend on the machine's speed):
-//! the integrator step budget and the plan layer's span limits; see Verifier.
+//! the integrator step budget and the limits on a flight's span; see Verifier.
 //! The leaderboard Lambda (server/leaderboard) calls `check` and `fly`
 //! separately through src/bin/lambda.rs, around its rate limits and score cache.
 
@@ -143,16 +143,18 @@ pub struct Flight {
 }
 
 /// Most built ephemeris chunks kept between verifications by default (the
-/// TypeScript engine's MAX_CHUNKS). A plan's own span (at most the plan
-/// layer's maxDuration, about 116 chunks of 128 days) always fits.
+/// TypeScript engine's MAX_CHUNKS). A plan's own span (at most the server
+/// rules' maxDuration, 40 years or about 116 chunks of 128 days, or its
+/// mission's: `check_rules`) always fits.
 pub const DEFAULT_MAX_CHUNKS: usize = 160;
 const CHUNK_MARGIN: f64 = 3600.0;
 
 /// The verifier: the world (ephemeris with chunks built on demand, from the
 /// checkpoint asset when given) and the pole tables, kept across calls.
 /// The work of one verification is bounded deterministically: by `max_steps`
-/// integrator steps (the replay's step-limit) and by the plan layer's limits
-/// on the flight's span (the chunks it can need). Built chunks are kept LRU,
+/// integrator steps (the replay's step-limit) and by `check_rules`' limits on
+/// the flight's length and dates (the chunks it can need, all from checkpoints
+/// of 1950 to 2100: the verifier has no later ones). Built chunks are kept LRU,
 /// at most `max_chunks` of them between verifications (the current plan's
 /// span is never evicted; chunks rebuild bit-identically from checkpoints).
 pub struct Verifier<'d> {

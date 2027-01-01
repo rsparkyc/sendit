@@ -929,8 +929,9 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
   }
   let why = `no correction of the flight brings it to ${name}`;
   let lacks: LegOption['burn'] = null;
-  /** The burn closed in on the pass and flown in the replay; null, with the reason in `why`. */
-  const fly = ({ way, s, aim }: Found): LegOption | null => {
+  /** The burn closed in on the pass and flown in the replay; null, with the reason in `why`. `again`: aimed beside it already. */
+  const fly = (q: Found, again = false): LegOption | null => {
+    const { way, s, aim } = q;
     const { altitude } = aim;
     const b: LegBurn | null = s.refine();
     if (!b || Math.abs(b.rp - aim.goal.rp) > flownTolerance(altitude)) { why = `a correction reaches ${name}, but not the altitude asked`; return null; }
@@ -949,6 +950,12 @@ async function leg(m: Extract<ToPlanner, { type: 'leg' }>): Promise<void> {
     const was = way.days ? null : measuredClosest(rr.events.filter((e) => Math.abs(e.t - tFlyby) < 2 * tick), seq[at]);
     if (was && !(was.altitude > 0.9 * m.altitude && !was.impact)) { why = 'the burn at the flyby takes the ship too low there'; return null; }
     const meas = measuredClosest(rr.events, body, tFlyby + 0.5 * span);
+    if (!onTarget(meas, altitude) && meas && !meas.impact && !again && Math.abs(meas.altitude - altitude) < 20 * flownTolerance(altitude)) {
+      // Over a leg of decades the two paths end some tens of km apart: aim as much to the other side.
+      const goal = { ...aim.goal, rp: aim.goal.rp + altitude - meas.altitude };
+      const beside = way.solve(goal, b.dv);
+      if (beside) return fly({ ...q, s: beside, aim: { ...aim, goal } }, true);
+    }
     if (!onTarget(meas, altitude)) { why = meas ? `the flight passes at ${(meas.altitude / 1e3).toFixed(0)} km altitude, not the ${(altitude / 1e3).toFixed(0)} km altitude requested` : `the replay shows no approach to ${name}`; return null; }
     return { plan: next, burn, days: way.days, measured: { ...meas!, outcome: rr.outcome }, side: b.side, after: restAt(meas!.t), ...as(aim) };
   };

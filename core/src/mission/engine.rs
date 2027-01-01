@@ -359,8 +359,8 @@ const STALL_STEPS: u64 = 20_000;
 const STALL_SPAN: f64 = 200.0;
 /// The most steps of one such propagation: as many as have records in 1 GiB, past which they overflowed (FULL_SAMPLES).
 const MAX_RECORDED: u64 = 2_000_000;
-/// Times flown, s from J2000: further than any plan reaches (plan.rs limits: 200 years, and 40 flown).
-const MAX_TIME: f64 = 250.0 * 365.25 * 86400.0;
+/// Times flown, s from J2000: further than any plan reaches (plan.ts LIMITS: 200 years before, 500 after).
+const MAX_TIME: f64 = 550.0 * 365.25 * 86400.0;
 
 /// Floats per step record: t, tPrev, y[7], yOld[7], dense (0/1), h, F[7 * 7] (h and F zero when dense is 0).
 pub const STEP_RECORD: usize = 4 + 7 + 7 + 7 * 7;

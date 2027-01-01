@@ -17,7 +17,7 @@ function reason(x: PanicExports, e: unknown): string {
   const seen = e instanceof Error ? e.message : String(e);
   try {
     const n = x.panic_len();
-    if (n > 0) return new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.panic_ptr(), n)).replace(/\s+/g, ' ');
+    if (n > 0) return new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.panic_ptr() >>> 0, n)).replace(/\s+/g, ' ');
   } catch { /* the browser's words then */ }
   return seen;
 }

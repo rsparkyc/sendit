@@ -341,6 +341,17 @@ pub fn build_chunk(layout: &Layout, gm: &[f64], physics: &Physics, bases: &HashM
     (fitter.coeffs, end)
 }
 
+/// The far checkpoint of chunk k alone, without fitting the chunk (build_chunk's, bit for bit).
+pub fn far_checkpoint(layout: &Layout, gm: &[f64], physics: &Physics, t0: f64, k: i64, start: &Checkpoint) -> Checkpoint {
+    let fwd = k >= 0;
+    assert_eq!(start.boundary, if fwd { k } else { k + 1 }, "chunk {k}: wrong start checkpoint {}", start.boundary);
+    let mut it = restore_integrator(gm, physics, start, layout, t0, if fwd { 1.0 } else { -1.0 });
+    for _ in 0..layout.chunk_steps {
+        it.step();
+    }
+    Checkpoint { boundary: if fwd { k + 1 } else { k }, data: it.export_state() }
+}
+
 /// What the ephemeris needs to build its own chunks: the physics, the known checkpoints.
 pub struct ChunkBuilder {
     pub layout: Layout,
@@ -441,4 +452,21 @@ pub fn decode_checkpoint_asset(bytes: &[u8]) -> Result<CheckpointAsset, String> 
         checkpoints.push(Checkpoint { boundary: first + i as i64, data });
     }
     Ok(CheckpointAsset { version, bodies, h: num("h")?, chunk_steps: num("chunkSteps")?, t0: num("t0")?, first, checkpoints })
+}
+
+/// A checkpoint asset's bytes (decode_checkpoint_asset reads them): `cps` at successive boundaries.
+pub fn encode_checkpoint_asset(version: &str, bodies: &[String], layout: &Layout, t0: f64, cps: &[&Checkpoint]) -> Vec<u8> {
+    use crate::mission::jsfmt::num;
+    let first = cps.first().expect("a checkpoint").boundary;
+    assert!(cps.iter().enumerate().all(|(i, c)| c.boundary == first + i as i64 && c.data.len() == 12 * bodies.len()), "checkpoints not in order, or of other bodies");
+    let names: Vec<String> = bodies.iter().map(|b| format!("\"{b}\"")).collect();
+    let header = format!("{{\"version\":\"{version}\",\"bodies\":[{}],\"h\":{},\"chunkSteps\":{},\"t0\":{},\"first\":{first},\"count\":{}}}", names.join(","), num(layout.h), layout.chunk_steps, num(t0), cps.len());
+    let mut out = b"SNDCKPT1".to_vec();
+    out.extend_from_slice(&(header.len() as u32).to_le_bytes());
+    out.extend_from_slice(header.as_bytes());
+    out.resize(out.len().div_ceil(8) * 8, 0);
+    for v in cps.iter().flat_map(|c| &c.data) {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out
 }

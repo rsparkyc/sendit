@@ -72,6 +72,8 @@ pub struct Limits {
     pub max_launch_params: usize,
     pub max_duration: f64,
     pub max_epoch: f64,
+    /// The latest a flight may end; infinity in the data of releases that did not say.
+    pub latest: f64,
     pub min_rtol: f64,
     pub max_rtol: f64,
     pub max_mass: f64,
@@ -319,6 +321,7 @@ impl MissionData {
                 max_launch_params: l.num("maxLaunchParams") as usize,
                 max_duration: l.num("maxDuration"),
                 max_epoch: l.num("maxEpoch"),
+                latest: opt_num(l, "latest").unwrap_or(f64::INFINITY),
                 min_rtol: l.num("minRtol"),
                 max_rtol: l.num("maxRtol"),
                 max_mass: l.num("maxMass"),

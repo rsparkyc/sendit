@@ -44,6 +44,58 @@ describe('ReplayClient cancel (#72)', () => {
   });
 });
 
+describe('ReplayClient: a flight of decades', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); FakeWorker.all = []; });
+  /** A client whose page has no chunks, one chunk a second; with what it asks of the pool. */
+  async function long() {
+    vi.useFakeTimers();
+    vi.stubGlobal('Worker', FakeWorker);
+    const { ReplayClient, CANCEL_AFTER_MS, DEBOUNCE_MS } = await import('./replay-client');
+    const eph = { chunkIndex: (t: number) => Math.floor(t), chunk: () => null } as any;
+    const fed: { ks: number[]; give: (k: number, c: Float64Array) => void; stop: ReturnType<typeof vi.fn> }[] = [];
+    const loading: unknown[] = [];
+    const c = new ReplayClient(eph, {
+      onResult: () => {}, onChunk: () => {}, onStatus: () => {}, onError: () => {}, onLoading: (x) => loading.push(x),
+      feed: (ks, give) => { const stop = vi.fn(); fed.push({ ks, give, stop }); return stop; },
+    });
+    const ask = (n: number) => { c.request({ epoch: 0, duration: n } as any, 'm'); vi.advanceTimersByTime(DEBOUNCE_MS); };
+    const w = FakeWorker.all[0], runs = () => w.sent.filter((m) => m.type === 'run');
+    return { c, w, ask, runs, fed, loading, CANCEL_AFTER_MS };
+  }
+
+  it('hands the worker what the pool builds of it, until it has them all', async () => {
+    const { w, ask, runs, fed, loading } = await long();
+    ask(400);
+    const id = runs()[0].id;
+    w.say({ type: 'wants', id, ks: [0, 1, 2, 3] });
+    expect(fed[0].ks).toEqual([0, 1, 2, 3]);
+    fed[0].give(3, new Float64Array(2));
+    expect(w.sent.at(-1)).toMatchObject({ type: 'chunks', chunks: [{ k: 3 }] });
+    w.say({ type: 'loading', id, left: 3, total: 4 });
+    w.say({ type: 'chunk', k: 0, coeffs: new Float64Array(2) });
+    expect(fed[0].stop).toHaveBeenLastCalledWith(1); // (1 is being built there)
+    w.say({ type: 'replaying', id, chunkMs: 0 });
+    expect(fed[0].stop).toHaveBeenLastCalledWith();
+    expect(loading).toEqual([{ left: 3, total: 4 }, null]);
+  });
+
+  it('gives way to a newer edit while it loads, and its worker is not given up with its chunks once it flies', async () => {
+    const { c, w, ask, runs, fed, CANCEL_AFTER_MS } = await long();
+    ask(400);
+    w.say({ type: 'wants', id: runs()[0].id, ks: [0, 1, 2, 3] });
+    ask(300);
+    expect(runs().map((r) => r.plan.duration)).toEqual([400, 300]);
+    w.say({ type: 'wants', id: runs()[1].id, ks: [1, 2] });
+    expect(fed.map((f) => f.stop.mock.calls.length)).toEqual([1, 0]);
+    w.say({ type: 'replaying', id: runs()[1].id, chunkMs: 0 });
+    vi.advanceTimersByTime(CANCEL_AFTER_MS + 5);
+    ask(301);
+    expect([c.stats.cancels, w.terminated, runs().length]).toEqual([0, false, 2]);
+    w.say({ type: 'error', id: runs()[1].id, message: 'x' });
+    expect(runs().at(-1).plan.duration).toBe(301);
+  });
+});
+
 it('tells every worker which lunar field drag previews fly, unless the address turns it off (rough-preview.ts)', async () => {
   vi.stubGlobal('Worker', FakeWorker);
   const { ReplayClient } = await import('./replay-client');

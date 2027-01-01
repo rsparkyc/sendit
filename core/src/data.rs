@@ -81,6 +81,23 @@ pub const FAR_REACH: [(&str, f64); 9] = [
     ("pluto", 4e9),
 ];
 
+/// Give a builder the checkpoints of an asset: the one from 1950 to 2100, or the later one (src/data/checkpoints-*.bin).
+pub fn add_checkpoints(b: &mut ChunkBuilder, bodies: &[String], bytes: &[u8], expected_version: Option<&str>) -> Result<(), String> {
+    let a = decode_checkpoint_asset(bytes)?;
+    if let Some(v) = expected_version {
+        if a.version != v {
+            return Err(format!("checkpoint asset version {} does not match this ephemeris ({v})", a.version));
+        }
+    }
+    if a.bodies != bodies {
+        return Err("checkpoint asset body list does not match".into());
+    }
+    for cp in a.checkpoints {
+        b.add_checkpoint(cp);
+    }
+    Ok(())
+}
+
 /// An ephemeris that builds its own chunks (from the epoch, or from the
 /// checkpoint asset's checkpoints when `asset` is given), and the spacecraft
 /// force model, of a world.
@@ -102,18 +119,7 @@ pub fn ephemeris_with(world: &World, asset: Option<&[u8]>, expected_version: Opt
     let mut eph = ChebEphemeris::new(world.layout.clone(), world.gm.clone(), world.t0);
     let mut b = ChunkBuilder::new(world.layout.clone(), world.gm.clone(), world.nbody.clone(), world.t0, initial_checkpoint(&world.initial));
     if let Some(bytes) = asset {
-        let a = decode_checkpoint_asset(bytes)?;
-        if let Some(v) = expected_version {
-            if a.version != v {
-                return Err(format!("checkpoint asset version {} does not match this ephemeris ({v})", a.version));
-            }
-        }
-        if a.bodies != world.body_ids {
-            return Err("checkpoint asset body list does not match".into());
-        }
-        for cp in a.checkpoints {
-            b.add_checkpoint(cp);
-        }
+        add_checkpoints(&mut b, &world.body_ids, bytes, expected_version)?;
     }
     eph.builder = Some(b);
     let small = SmallMoons::new(small_moons::parse(small_moons::MARS_MOONS_TXT), &world.layout, |id| world.body(id));

@@ -211,6 +211,10 @@ function cases(): Case[] {
   bad('format-staged-in-1', V2, ['format'], (c) => { c.format = 1; });
   bad('format-direct-in-2', D3, ['format'], (c) => { c.format = 2; });
   bad('range-epoch-nan', S1, ['range'], (c) => { c.epoch = NaN; });
+  bad('range-epoch-late', S1, ['range'], (c) => { c.epoch = LIMITS.latest + 1; });
+  bad('range-epoch-early', S1, ['range'], (c) => { c.epoch = -LIMITS.maxEpoch - 1; });
+  bad('range-end-late', S1, ['range'], (c) => { c.epoch = LIMITS.latest - 86399; });
+  bad('range-duration-long', S1, ['range'], (c) => { c.duration = LIMITS.maxDuration + 1; });
   bad('range-duration-zero', S1, ['range'], (c) => { c.duration = 0; });
   bad('range-rtol', S1, ['range'], (c) => { c.rtol = 1e-3; });
   bad('range-state', S1, ['range'], (c) => { c.start.state[0] = 1e30; });

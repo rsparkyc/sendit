@@ -157,10 +157,10 @@ test('the flight’s length: what is not shown is kept, a held button, a drag an
   expect(await flight(page)).toBe(3 * DAY);
   expect(await undos(page)).toBe(n + 3);
   // Sandbox: no mission maximum, only the longest a plan can be.
-  await expect(flightLength(page).locator('.flight-length-note:not(.early)')).toHaveText('Sandbox: up to 40 years (long flights take longer to replay).');
-  await i.fill('20000');
+  await expect(flightLength(page).locator('.flight-length-note:not(.early)')).toHaveText('Sandbox: as long as it ends before 2500, where the planet positions end. The first flight of a hundred years or more takes a while to load.');
+  await i.fill('200000');
   await i.press('Enter');
-  expect(await flight(page)).toBe(40 * 365.25 * DAY);
+  expect(await page.evaluate(() => { const p = (window as any).sendit.store.get().plan; return p.epoch + p.duration; })).toBeCloseTo(182_621.5 * DAY, 3);
   await i.fill('3');
   await i.press('Enter');
   // The jumps.

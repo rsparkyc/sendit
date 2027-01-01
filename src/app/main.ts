@@ -94,7 +94,7 @@ import { VehiclePanel, ascentMetrics } from './vehicle-ui';
 import { nearestSample, pathBlocks, type PathBlocks } from './path-pick';
 import { anchorRuns, anchorSegments, bodyPath, boundOf, coneFill, CONE_FILL_RINGS, frameAt, pathArcs, refineRuns, trajectoryPath, type AnchoredSegment, type Bound, type ConeMesh, type FrameContext, type FramePath, type SlicedJob } from './paths';
 import { isEven, LineSegments, sameEnd, sameVertices, sharedSamples, sharing, smoothPath, smoothStale, smoothTrajectoryJob, type SmoothPath } from './smooth-path';
-import { BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
+import { assetChunkRange, BODIES, BODY_DATA, BODY_GM, bodyIndex, Ephemeris } from './physics';
 import { coreFailure } from './core-failure';
 import { ChunkPool } from './chunk-pool';
 import { EphemerisGaps } from './ephemeris-gaps';
@@ -149,10 +149,10 @@ const metrics = {
   errors: [] as string[],
 };
 let coverageVersion = 0;
-/** Viewable dates: 1900 to 2150 (outside the 1950-2100 checkpoint asset chunks integrate outward, slowly). */
+/** Viewable dates: from 1900 (before 1950, where the checkpoints begin, chunks integrate outward, slowly) to their end. */
 const VIEW_LIMIT = {
   lo: eph.chunkIndex(calendarToTdb({ year: 1900, month: 1, day: 1, hour: 0, minute: 0, second: 0 })),
-  hi: eph.chunkIndex(calendarToTdb({ year: 2150, month: 1, day: 1, hour: 0, minute: 0, second: 0 })),
+  hi: assetChunkRange(eph.chunkSpan).hi,
 };
 /** Phones and small tablets: fewer chunk workers and a smaller chunk budget, whatever the core count claims. */
 const smallTouch = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
@@ -1250,6 +1250,10 @@ const replayClient = new ReplayClient(eph, {
   },
   onStatus(s) {
     store.set({ replayStatus: s });
+  },
+  feed: (ks, give) => pool.feed(ks, give),
+  onLoading(x) {
+    store.set({ flightLoading: x });
   },
   onError(message) {
     settling = false;
@@ -4050,7 +4054,7 @@ function tick(now: number): void {
     direction: rate > 0 ? 1 : 0,
     // Two seconds of warp ahead (at least the next chunk), capped.
     ahead: rate > 0 ? Math.min(12, Math.ceil((2 * rate) / eph.chunkSpan) + 1) : 0,
-    flight: Number.isFinite(pl.epoch) && pl.duration > 0 ? { lo: eph.chunkIndex(pl.epoch), hi: eph.chunkIndex(pl.epoch + Math.min(pl.duration, 50 * JULIAN_YEAR)) } : { lo: 0, hi: -1 },
+    flight: Number.isFinite(pl.epoch) && pl.duration > 0 ? { lo: eph.chunkIndex(pl.epoch), hi: eph.chunkIndex(pl.epoch + pl.duration) } : { lo: 0, hi: -1 },
   });
   if (s.loadingTarget !== null && coverageVersion !== lastCoverageForWant) {
     lastCoverageForWant = coverageVersion;

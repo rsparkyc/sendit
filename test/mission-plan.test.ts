@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LATER_LAST_DAY } from '../src/physics/checkpoint-asset';
 import { decodePlan, encodePlan, fromBase64Url, LIMITS, makePlan, PlanError, toBase64Url, validatePlan, type MissionPlan, type PlanBurn } from '../src/mission/plan';
 
 const burn = (start: number, i = 0): PlanBurn => ({
@@ -127,4 +128,16 @@ describe('mission plan encoding', () => {
     expect(() => decodePlan(toBase64Url(Uint8Array.of(0x53, 7)))).toThrow(/format 7/);
   });
 
+});
+
+describe('long flights', () => {
+  const year = 365.25 * 86400;
+  it('may last as long as the shipped planet positions go, and no longer', () => {
+    expect(LIMITS.latest).toBe(LATER_LAST_DAY * 86400);
+    const p = { ...plan(1), epoch: 28 * year };
+    for (const years of [41, 161, 471]) expect(validatePlan({ ...p, duration: years * year })).toEqual([]);
+    expect(validatePlan({ ...p, duration: LIMITS.latest - p.epoch })).toEqual([]);
+    expect(validatePlan({ ...p, duration: LIMITS.latest - p.epoch + 1 }).join()).toMatch(/must end by 2500-01-01, where the planet positions end/);
+    expect(validatePlan({ ...p, epoch: LIMITS.latest + 1 }).join()).toMatch(/epoch/);
+  });
 });

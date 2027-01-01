@@ -196,7 +196,8 @@ export const SERVER_RULES: ServerRules = {
   launchOnlyByDefault: true,
   earliest: ASSET_FIRST_DAY * DAY,
   latest: ASSET_LAST_DAY * DAY,
-  maxDuration: LIMITS.maxDuration,
+  // (Not plan.ts LIMITS.maxDuration, which lets a Sandbox flight last centuries: this bounds what a submission costs to verify.)
+  maxDuration: 40 * 365.25 * DAY,
   minRtol: 1e-12,
   maxRtol: 1e-10,
 };

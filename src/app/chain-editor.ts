@@ -59,12 +59,12 @@ import { openingChain } from './opening-chain';
 import { loadingOf, setByFlight, setDated, settledStops, type DatedStop, type KnownReturns } from './return-dates';
 import type { ChainThere } from './moon-editor';
 import { chainArrival, hasTour, looseCapture, moonsTooSmall, type FoundArrival } from './moon-view';
-import { DAY } from './time';
+import { DAY, JULIAN_YEAR } from './time';
 import { TimeField } from './time-field';
 import { DAY_SLACK, dayAt, dayStart, fmtDay } from './timefmt';
 import { fromSurface, onDistanceMode } from './units';
 import { busyLine, FlybyDistance, fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
-import type { MissionPlan } from './mission-layer';
+import { LIMITS, type MissionPlan } from './mission-layer';
 
 const DEG = 180 / Math.PI;
 type ChainMsg = Extract<FromPlanner, { type: 'chain' }>;
@@ -272,7 +272,7 @@ export class ChainEditor {
   private rest: number[] = [];
   private history: { stops: Stop[]; legs: LegSpec[]; capture: Arrival | null; asked: Asked | null }[] = [];
   private readonly solver: ChainSolver;
-  /** Dates the plots cover (1950 to 2100): the ephemeris builds quickly only where the shipped checkpoints are. */
+  /** Dates the plots cover: where the shipped checkpoints are, as chunks of positions build quickly only there. */
   private readonly range: { from: number; to: number };
   /** Ephemeris held for the plots, and more of it on its way: what is held stays until that is there. */
   private cover: Cover | null = null;
@@ -357,7 +357,7 @@ export class ChainEditor {
     this.searchYears = range.usual;
     [this.budget.min, this.budget.max, this.budget.step, this.budget.value] = [1, 30, 0.1, 10].map((v) => String(Number((v * speed).toPrecision(3))));
     const asset = assetChunkRange(eph.chunkSpan);
-    this.range = { from: eph.chunkStart(asset.lo), to: eph.chunkStart(asset.hi + 1) - 1 };
+    this.range = { from: eph.chunkStart(asset.lo), to: Math.min(eph.chunkStart(asset.hi + 1) - 1, LIMITS.latest) };
     this.solver = new ChainSolver(eph.physics, BODY_DATA, this.range, view.central);
     this.stops = this.opening();
     this.legs = [{ type: 'auto' }, { type: 'auto' }];
@@ -1272,7 +1272,7 @@ export class ChainEditor {
     const r = this.local(t);
     const rows = [this.view.long(p.y * this.view.tick)];
     const title = `${this.view.date(t[k])} → ${this.view.date(t[k + 1])}`;
-    if (!r) return { title, rows: [...rows, t[0] < this.range.from || t[t.length - 1] > this.range.to ? 'Outside 1950 to 2100' : 'Loading planet positions'] };
+    if (!r) return { title, rows: [...rows, t[0] < this.range.from || t[t.length - 1] > this.range.to ? `Outside ${this.rangeText()}` : 'Loading planet positions'] };
     const { total, flyable } = this.costOf(r);
     const vOut = k === 0 ? Math.sqrt(r.c3) : r.flybys[k - 1].vInfOutMag;
     if (this.mode === 'leg' && Number.isFinite(vOut)) rows.push(`Leaves at v∞ ${kms(vOut)}`);
@@ -1485,6 +1485,12 @@ export class ChainEditor {
     this.dropJobs();
     this.dropExplored();
     this.routes.pause();
+  }
+
+  /** The years of `range`, "1950 to 2500" (it begins and ends within a chunk of the turn of a year). */
+  private rangeText(): string {
+    const year = (t: number) => Math.round(2000 + t / JULIAN_YEAR);
+    return `${year(this.range.from)} to ${year(this.range.to)}`;
   }
 
   /** The legs' plots. */
@@ -1791,7 +1797,7 @@ export class ChainEditor {
   /** The map, the passes and the launch at the dates shown. */
   private drawings(known: ChainResult | null): void {
     const t = this.times;
-    const why = t[t.length - 1] > this.range.to || t[0] < this.range.from ? 'The plots cover 1950 to 2100: part of this chain is outside' : 'Loading planet positions…';
+    const why = t[t.length - 1] > this.range.to || t[0] < this.range.from ? `Planet positions are known from ${this.rangeText()}: part of this chain is outside` : 'Loading planet positions…';
     const seq = this.stops.map((s) => s.id);
     if (!this.routes.root.hidden) this.routes.update(seq);
     else if (!this.where.root.hidden) this.where.update(seq, known, why, this.answer());

@@ -32,7 +32,7 @@ import { aboveZero, NumberField, type Way } from './number-field';
 import { wrapDegrees } from './number-parts';
 import type { Limits } from './step';
 import { parseDecimal } from './decimal';
-import { tooShort, objectiveBodies, finalOrbit, heldSoFar, inclinationAt } from './status';
+import { loadingWords, tooShort, objectiveBodies, finalOrbit, heldSoFar, inclinationAt } from './status';
 import { doneKey, doneNow } from './objective-done';
 import { deltaVText, heldLine, standOf, timeLine } from './goal-text';
 import { lineNodes, markElement, marksNote, objectiveMark, partRows } from './objective-mark';
@@ -1514,7 +1514,7 @@ export class ResultsPanel {
     this.share.append(copy);
     this.root = section('Flight', 'results', this.status, this.outcome, this.evidence, this.budget, this.share, this.record);
     ctx.store.subscribe((s, p) => {
-      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p) || doneKey(s) !== doneKey(p)) this.render();
+      if (s.replay !== p.replay || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || s.flightLoading !== p.flightLoading || progressKey(s) !== progressKey(p) || heldSoFar(s) !== heldSoFar(p) || doneKey(s) !== doneKey(p)) this.render();
     });
     this.render();
   }
@@ -1528,6 +1528,7 @@ export class ResultsPanel {
     const preview = r?.preview ?? null;
     setText(this.status, invalid
       ? 'Plan has errors (see Burns and Launch): showing the last valid flight.'
+      : s.replayStatus === 'chunks' && s.flightLoading ? `${loadingWords(s.flightLoading)} for this flight…`
       : s.replayStatus === 'chunks' ? 'Preparing the ephemeris for this flight…'
       : preview !== null && current ? `Preview: first ${(preview / DAY).toFixed(1)} of ${(s.plan.duration / DAY).toFixed(1)} days flown; refining…`
       : s.replayStatus === 'running' || !current ? 'Replaying…' : '');

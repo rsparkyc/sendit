@@ -2270,7 +2270,7 @@ test('flyby chain: why the Tisserand Graph waits stands over nothing and moves n
         style.textContent = `.planner .pl-where :not(svg, svg *) { ${font} !important; }`;
         Object.assign(root.style, { left: '8px', top: '40px', width: `${width}px`, height: '865px' });
       }, { font, width });
-      const said = await noteTrouble(pl.locator('.pl-where'), ['chainUi', 'where', 'map'], ['Loading planet positions…', 'The plots cover 1950 to 2100: part of this chain is outside']);
+      const said = await noteTrouble(pl.locator('.pl-where'), ['chainUi', 'where', 'map'], ['Loading planet positions…', 'Planet positions are known from 1950 to 2500: part of this chain is outside']);
       wrong.push(...said.map((s) => `${width} px wide, ${large ? 'enlarged' : 'small'}, ${font}: ${s}`));
     }
   }

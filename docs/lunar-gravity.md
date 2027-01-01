@@ -324,6 +324,8 @@ The last three are model 6 only. They change its results by rounding: at toleran
   (a day; 3 h around the Moon), so they depend on the time alone, and a flight resumed in slices has the same bits.
 - What is left out is about 3 GM d²/r⁴ for a body r from the center and a craft d from it. `FAR_REACH` ends each place where that comes to 1e-11 m/s² on the worst date from 1950 to 2100. Beyond, all bodies pull one by one.
 
+From 2100 to 2500 it is under 1.2e-11 at the edges, and under 5e-13 at a twentieth of the reach, as the same test shows.
+
 Largest difference from taking the bodies one by one, over every chunk of the ephemeris from 1950 to 2100 (`FAR_EVERY=1 cargo test --release --lib far_bodies`), m/s²:
 
 | Center | Reach, km | At 1/20 of the reach | At its edge |

@@ -447,6 +447,25 @@ pub extern "C" fn engine_new() -> u32 {
     }
 }
 
+/// Give the engine the checkpoints of a second asset, the one from 2100 on: chunks there then build at once, each from its own.
+/// Returns 0, or 1 with the reason in report_ptr/report_len.
+#[unsafe(no_mangle)]
+pub extern "C" fn engine_add_checkpoints(ptr: *const u8, len: usize) -> u32 {
+    let w = crate::data::world();
+    ENGINE.with(|e| {
+        let mut g = e.borrow_mut();
+        let en = g.as_mut().expect("engine_new first");
+        let version = &en.world.d.checkpoint_version;
+        match crate::data::add_checkpoints(en.world.eph.builder.as_mut().expect("a builder"), &w.body_ids, bytes(ptr, len), Some(version)) {
+            Ok(()) => 0,
+            Err(m) => {
+                REPORT.with(|rep| *rep.borrow_mut() = m);
+                1
+            }
+        }
+    })
+}
+
 /// Install chunk k (little-endian float64 bytes), unless the engine has it.
 #[unsafe(no_mangle)]
 pub extern "C" fn engine_add_chunk(k: i32, ptr: *const u8, len: usize) {

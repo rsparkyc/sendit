@@ -92,6 +92,34 @@ export class ChunkPool {
     return { ready, release: () => { this.pins.delete(pin); } };
   }
 
+  /** What a long flight's replay worker is missing, in order (see feed), and those of it being built here. */
+  private fed: { ks: number[]; give: (k: number, coeffs: Float64Array) => void } | null = null;
+  private readonly feeding = new Set<number>();
+
+  /**
+   * The replay worker builds the chunks a flight needs one after another, from its start. For a flight of decades the
+   * free workers here build `ks` from the end meanwhile, and hand them over: the page keeps a copy only while it has room.
+   * The answer stops it, or with an argument leaves out the chunks up to that one.
+   */
+  feed(ks: number[], give: (k: number, coeffs: Float64Array) => void): (upTo?: number) => void {
+    const mine = (this.fed = { ks: [...ks], give });
+    this.pump();
+    return (upTo = Infinity) => {
+      mine.ks = mine.ks.filter((k) => k > upTo);
+      if (upTo === Infinity && this.fed === mine) this.fed = null;
+    };
+  }
+
+  /** The next chunk for it to build; those the page has are handed over at once. */
+  private nextFed(inFlight: ReadonlySet<number>): number | null {
+    for (let k = this.fed?.ks.pop(); k !== undefined; k = this.fed!.ks.pop()) {
+      const c = this.eph.chunk(k);
+      if (c) this.fed!.give(k, c.slice());
+      else if (!inFlight.has(k) && !outsideAsset(k, this.asset)) return k;
+    }
+    return null;
+  }
+
   /** Chunks of `range` not yet installed. */
   missing(range: ChunkRange): number {
     return chunksMissing(new Set(this.eph.chunks()), range);
@@ -137,6 +165,15 @@ export class ChunkPool {
       slot.busy = k;
       slot.worker.postMessage({ type: 'build', k } satisfies ToWorker);
     }
+    if (!this.fed) return;
+    for (const slot of this.slots) {
+      if (slot.busy !== null) continue;
+      const k = this.nextFed(new Set(this.slots.map((s) => s.busy ?? NaN)));
+      if (k === null) return;
+      slot.busy = k;
+      this.feeding.add(k);
+      slot.worker.postMessage({ type: 'build', k } satisfies ToWorker);
+    }
   }
 
   private evict(): void {
@@ -162,6 +199,12 @@ export class ChunkPool {
 
   private onMessage(slot: Slot, m: FromWorker): void {
     if (m.type === 'chunk') {
+      if (this.feeding.delete(m.k) && this.fed) {
+        // (The page keeps one too while it has room.)
+        if (this.eph.chunks().length < this.budget && this.eph.install(m.k, m.coeffs.slice())) this.hooks.onInstall();
+        this.fed.give(m.k, m.coeffs);
+        return;
+      }
       if (this.eph.install(m.k, m.coeffs)) {
         this.stats.built++;
         if (m.ms > 0) {
@@ -187,6 +230,7 @@ export class ChunkPool {
     // After a core failure every build answers with the same error: the banner already says it.
     if (m.type === 'error' && !this.failed && !pageLeaving()) this.hooks.onError(m.message);
     if (m.type === 'done' || (m.type === 'error' && m.k !== undefined)) {
+      this.feeding.delete(m.k!);
       slot.busy = null;
       this.evict();
       this.check();

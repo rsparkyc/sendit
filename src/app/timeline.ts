@@ -40,7 +40,7 @@ import { centerWindow, clampWindow, followWindow, keyTime, overviewBox, overview
 import { formatCalendar, tdbToCalendar } from './time';
 
 /** Nice axis steps, s. */
-const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 5 * 86400, 10 * 86400, 30 * 86400, 100 * 86400, 365.25 * 86400, 5 * 365.25 * 86400];
+const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 5 * 86400, 10 * 86400, 30 * 86400, 100 * 86400, 365.25 * 86400, ...[5, 10, 20, 50, 100].map((y) => y * 365.25 * 86400)];
 export const MIN_WINDOW = 20; // s
 /** Burns of a tour closer than this on average are drawn as one band. */
 const BAND_PX = 12;
