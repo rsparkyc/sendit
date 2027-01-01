@@ -1280,7 +1280,7 @@ function chain(m: Extract<ToPlanner, { type: 'chain' }>): void {
     r = o.result;
     evaluations = o.evaluations;
   } else {
-    r = evaluateChain(ephem, BODY_DATA, m.seq, m.times, settings);
+    r = evaluateChain(ephem, BODY_DATA, m.seq, m.times, { ...settings, headStart: m.headStart });
     times = r.times;
   }
   post({ type: 'chain', id: m.id, times, result: r, flyable: flyable(r), sides: sidesOf(r), evaluations, ms: performance.now() - t0 });
