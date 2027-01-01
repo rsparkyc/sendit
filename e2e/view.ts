@@ -24,6 +24,17 @@ export async function settleCamera(page: Page): Promise<void> {
   await frames(page);
 }
 
+/**
+ * The box of the first element that matches, found and measured in one step in the page. For what the app replaces whenever it draws
+ * (the timeline's marks, a chart's `<svg>`): `locator.boundingBox()` finds the element first and measures it then, and has no box for
+ * one that was replaced in between (#63, #415).
+ */
+export const boxNow = (page: Page, css: string): Promise<{ x: number; y: number; width: number; height: number }> => page.evaluate((q) => {
+  const r = document.querySelector(q)?.getBoundingClientRect();
+  if (!r || (!r.width && !r.height)) throw new Error(`not on the page, or not drawn: ${q}`);
+  return { x: r.x, y: r.y, width: r.width, height: r.height };
+}, css);
+
 export interface Spot { x: number; y: number; t: number; azimuth: number; elevation: number }
 
 /** Camera directions tried in turn after the current one: from above and below the orbit plane, then edge-on-ish. */

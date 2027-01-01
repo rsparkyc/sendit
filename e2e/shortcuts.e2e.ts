@@ -13,6 +13,7 @@
 import { expect, test, type Page } from './test';
 import { BINDINGS, comboCap } from '../src/app/shortcuts';
 import { dragSeparationLater, solveGeo } from './geo';
+import { boxNow } from './view';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/shortcuts';
@@ -322,7 +323,7 @@ test.describe('timeline marks', () => {
     expect(t).toBeGreaterThan(0.5);
     expect(t).toBeLessThan(0.7);
     // A drag that starts on a mark scrubs too.
-    const mb = (await page.locator('.scrub-ticks [data-tip]').first().boundingBox())!;
+    const mb = await boxNow(page, '.scrub-ticks [data-tip]');
     await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
     await page.mouse.down();
     await page.mouse.move(rb.x + rb.width * 0.9, mb.y + mb.height / 2, { steps: 8 });
