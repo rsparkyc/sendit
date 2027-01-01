@@ -54,6 +54,7 @@ import { TOOLS } from './tools';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
+import { AWAKE_DRAW_MS, MapLoop, REST_DRAW_MS, wakeOnUse } from './map-loop';
 import { CoreEngine } from './core-engine';
 import { newNodeFrame, nodeGroundAxes, overGround, stopOverGround, type Axes, type GroundWorld, type NodeFrame } from './ground';
 import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
@@ -149,6 +150,9 @@ const metrics = {
   errors: [] as string[],
 };
 let coverageVersion = 0;
+/** Runs `tick` while there is something to draw or to animate; `wake` it when something the map shows has changed (map-loop.ts). */
+const loop = new MapLoop();
+const wake = () => loop.wake();
 /** Viewable dates: from 1900 (before 1950, where the checkpoints begin, chunks integrate outward, slowly) to their end. */
 const VIEW_LIMIT = {
   lo: eph.chunkIndex(calendarToTdb({ year: 1900, month: 1, day: 1, hour: 0, minute: 0, second: 0 })),
@@ -161,6 +165,7 @@ const sizing = smallTouch ? { workers: Math.min(2, sizing0.workers), budget: Mat
 const pool = new ChunkPool(eph, VIEW_LIMIT, {
   onInstall() {
     coverageVersion++;
+    wake();
   },
   onError(message) {
     metrics.errors.push(message);
@@ -269,6 +274,7 @@ installTapLayer(); // every button-like control acts once per clean touch tap, e
 const layout = new Layout(hudRoot, ['readouts', 'mission'], () => mapKeepsClear());
 document.documentElement.classList.toggle('touch', matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+reducedMotion.addEventListener?.('change', wake);
 
 /** Startup failed for good (no WebGL): say so on the page instead of leaving it blank, and stop. */
 function startupFailed(message: string, e: unknown): never {
@@ -292,6 +298,11 @@ const scene = sceneView;
 // Device pixel ratio: 2 at most, 1.5 on small touch screens (fill rate, battery).
 const DPR_CAP = smallTouch ? 1.5 : 2;
 scene.renderer.setPixelRatio(Math.min(DPR_CAP, window.devicePixelRatio || 1));
+wakeOnUse(wake, canvas);
+canvas.addEventListener('webglcontextrestored', () => { viewDirty = true; });
+/** A body's map has come, or can be asked for: to be drawn, though not a sign of use. */
+let mapsCame = false;
+scene.visuals.onChange = () => { mapsCame = true; };
 const camera = new OrbitCamera();
 camera.inertia = !reducedMotion.matches;
 reducedMotion.addEventListener?.('change', () => (camera.inertia = !reducedMotion.matches));
@@ -918,11 +929,14 @@ const legend = new MapLegend(store);
 layout.bottom.prepend(el('div', { className: 'map-strip' }, orbitPanel.strip, legend.root));
 
 let viewDirty = true;
-scene.sky.onLoad = () => { viewDirty = true; };
+scene.sky.onLoad = () => { viewDirty = true; wake(); };
 /** Size the canvas and center the camera's focus in the part of the map between the bars. */
 function resize(): void {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
+  // The window may have moved to another screen: no more pixels than that one has, and no fewer.
+  const ratio = Math.min(DPR_CAP, window.devicePixelRatio || 1);
+  if (scene.renderer.getPixelRatio() !== ratio) scene.renderer.setPixelRatio(ratio);
   scene.resize(w, h);
   const f = layout.freeRect();
   const cx = (f.left + (window.innerWidth - f.right)) / 2;
@@ -930,12 +944,19 @@ function resize(): void {
   scene.camera.setViewOffset(w, h, Math.round(w / 2 - cx), Math.round(h / 2 - cy), w, h);
   scene.camera.updateProjectionMatrix();
   viewDirty = true;
+  wake(); // (the canvas is empty now)
 }
+/** A screen with other pixels need not change the window's size. */
+function watchRatio(): void {
+  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener?.('change', () => { resize(); watchRatio(); }, { once: true });
+}
+watchRatio();
 window.addEventListener('resize', resize);
 layout.onChange(resize);
 resize();
 store.subscribe(() => {
   viewDirty = true;
+  wake();
 });
 document.addEventListener('visibilitychange', () => {
   last = performance.now();
@@ -1197,6 +1218,7 @@ const replayClient = new ReplayClient(eph, {
     else if (had) rest[rest.length - 1] = slices;
     else rest.push(slices);
     viewDirty = true;
+    wake();
     if (dragPreview.letGo && newest.done && newest.plan === store.get().plan) dragPreview.ended = true;
   },
   onBand(d) {
@@ -1210,6 +1232,7 @@ const replayClient = new ReplayClient(eph, {
     }
     bandDirty = true;
     viewDirty = true;
+    wake();
   },
   onResult(d) {
     // The first look at a long flight, when a drag has already flown more of this very plan: what is drawn stays until the whole
@@ -1246,6 +1269,7 @@ const replayClient = new ReplayClient(eph, {
     if (eph.install(k, coeffs)) {
       coverageVersion++;
       pool.installed();
+      wake();
     }
   },
   onStatus(s) {
@@ -1826,6 +1850,7 @@ function gotWay(plan: MissionPlan, k: number, coast: Float64Array): void {
   if (way.extend(coast)) {
     wayLine = null;
     viewDirty = true;
+    wake();
   }
 }
 /** The way of burn i, from the latest full flight; the one there is while its drag lasts, and until there is a coast for the next. */
@@ -2421,11 +2446,15 @@ function applyGlow(): void {
   if (on === glowOn) return;
   glowOn = on;
   scene.setGlow(on);
-  if (!on) orbitGlow.clear();
+  if (!on) {
+    orbitGlow.clear();
+    glowShown = false;
+  }
   // The lines are rebuilt with or without their phases (updatePaths compares pathState.glow).
   trajectoryDirty = true;
   pathsPending = true;
   viewDirty = true;
+  wake();
 }
 reducedMotion.addEventListener?.('change', applyGlow);
 
@@ -3970,14 +3999,21 @@ let drewLast = false;
 let glowFrames = 0;
 let lastGlowDraw = 0;
 let glowShown = false;
-/** Tests: wall time (s) the glow is held at, or null for the real clock. */
+/** Tests: time (s) the glow is held at, or null for the animations' clock (map-loop.ts). */
 let glowHold: number | null = null;
 let heldDrawn: number | null = null;
+/** The glow as it is now, held or not: the quickest pace showing (orbit-glow.ts), 0 if nothing is lit. */
+function moveGlow(t: number): number {
+  const level = glowHold === null ? loop.rest.level : 1;
+  scene.glowLevel.value = level;
+  const fastest = orbitGlow.update(glowHold ?? loop.rest.seconds, t);
+  return level > 0 ? fastest : 0;
+}
 /** Between full frames: redraw only when a glow has moved, at about 60 fps for quick sweeps and 30 for slow ones. */
 function glowTick(now: number, t: number): void {
   if (glowHold !== null && glowHold === heldDrawn) return;
-  const fastest = orbitGlow.update(glowHold ?? now / 1000, t);
-  // Every line in its pause: nothing changes (after one last frame without the glow).
+  const fastest = moveGlow(t);
+  // Every line in its pause, or the map at rest: nothing changes (after one last frame without the glow).
   if (!fastest && !glowShown) return;
   if (glowHold === null && now - lastGlowDraw < (fastest && fastest < GLOW_QUICK ? 1000 / 60 : 1000 / 30) - 4) return;
   heldDrawn = glowHold;
@@ -3993,7 +4029,7 @@ const SUN_FRAME_MS = 1000 / 15;
 let sunFrames = 0;
 let lastSunDraw = 0;
 function sunTick(now: number): void {
-  if (!scene.sunFx.animating || now - Math.max(lastSunDraw, lastGlowDraw, lastRender) < SUN_FRAME_MS - 4) return;
+  if (!scene.sunFx.animating || loop.rest.level === 0 || now - Math.max(lastSunDraw, lastGlowDraw, lastRender) < SUN_FRAME_MS - 4) return;
   lastSunDraw = now;
   sunFrames++;
   scene.redraw();
@@ -4001,14 +4037,14 @@ function sunTick(now: number): void {
 let renderCount = 0;
 const busyLabel = () => (store.get().paused && camera.settled() ? 'idle when still · ' : '');
 let renderedCoverage = -1;
-/** Chunks often come several at a time: what lacked them is worked out again at most this often, ms (an idle map looks again on its heartbeat). */
+/** Chunks often come several at a time: what lacked them is worked out again at most this often, ms (an idle map then draws itself once more). */
 const REFILL_MS = 1000;
 let refilled = -Infinity;
+const refillDue = (now: number): boolean => now - refilled >= REFILL_MS && ((!crossingWork && crossingGaps.filled()) || markerGaps.filled() || lineGaps.filled() || !!band?.drawn?.gaps.filled());
 /** Work out again what had to do without ephemeris that has come since, also while it was being worked out (#128). */
 function refill(now: number): void {
-  if (now - refilled < REFILL_MS) return;
+  if (!refillDue(now)) return;
   const nodes = !crossingWork && crossingGaps.filled(), events = markerGaps.filled(), line = lineGaps.filled(), rails = !!band?.drawn?.gaps.filled();
-  if (!nodes && !events && !line && !rails) return;
   refilled = now;
   if (nodes) crossingsDirty = true;
   if (events) {
@@ -4022,10 +4058,12 @@ function refill(now: number): void {
   }
 }
 let pathsPending = true;
-function tick(now: number): void {
-  const dtReal = Math.min(0.25, (now - last) / 1000);
+/** One turn of the loop (map-loop.ts Tick). */
+function tick(now: number, steady: boolean): boolean {
+  const dtReal = steady ? Math.min(0.25, Math.max(0, (now - last) / 1000)) : 0;
   last = now;
-  if (drewLast) metrics.frameIntervalMs = averageInterval(metrics.frameIntervalMs, now - lastRender);
+  scene.clock = loop.rest.seconds;
+  if (drewLast && steady) metrics.frameIntervalMs = averageInterval(metrics.frameIntervalMs, now - lastRender);
   drewLast = false;
   const cpu0 = performance.now();
   updateTracking(now);
@@ -4063,15 +4101,17 @@ function tick(now: number): void {
 
   const t = s.t;
   // Render only when something can have changed: time running, the view or store touched,
-  // camera moving, new ephemeris coverage, paths or trajectory pending. A slow heartbeat
-  // picks up anything else (textures arriving). requestAnimationFrame already stops in hidden tabs.
+  // camera moving, new ephemeris coverage, paths or trajectory pending. That also keeps the map awake (map-loop.ts);
+  // the bodies' maps, as they come, fade in or are no longer wanted, do not. A heartbeat picks up anything else, a very
+  // slow one at rest. requestAnimationFrame already stops in hidden tabs.
   const busy = !s.paused || s.loadingTarget !== null || viewDirty || !camera.settled() || coverageVersion !== renderedCoverage || trajectoryDirty || markersDirty || pathsPending || pathJob !== null || smoothJob !== null || coastJob !== null || crossingWork !== null || profileMap.pending;
-  if (!busy && now - lastRender < 1000) {
+  if (busy) loop.rest.stir(now);
+  if (!busy && !mapsCame && !scene.visuals.fading && !scene.visuals.due && !refillDue(now) && now - lastRender < (loop.rest.atRest(now) ? REST_DRAW_MS : AWAKE_DRAW_MS)) {
     if (glowOn) glowTick(now, t);
     sunTick(now);
-    requestAnimationFrame(tick);
-    return;
+    return unfinished();
   }
+  mapsCame = false;
   viewDirty = false;
   if (coverageVersion !== renderedCoverage) targetKnown();
   refill(now);
@@ -4143,7 +4183,7 @@ function tick(now: number): void {
     camera.update(dtReal, focusPos, minDist);
     scene.visuals.setTime(t, fs.axes);
     if (glowOn) {
-      glowShown = orbitGlow.update(glowHold ?? now / 1000, t) > 0;
+      glowShown = moveGlow(t) > 0;
       heldDrawn = glowHold;
       lastGlowDraw = now;
     }
@@ -4363,15 +4403,17 @@ if (burnGone) cutCrossings();
         (metrics.errors.length ? ` · WORKER ERROR: ${metrics.errors[0]}` : ''),
     );
   }
-  requestAnimationFrame(tick);
+  return unfinished();
 }
+/** Whether what moves by itself has more frames to draw, also at rest: the glow's last, or a map's fading in. */
+const unfinished = (): boolean => glowShown || glowHold !== null || scene.visuals.fading;
 applyGlow();
 layout.start();
 // A notice stands in the Mission window: it must not go unseen because that is closed.
 const showNotice = () => { if (store.get().notice && !layout.isOpen('mission')) layout.openWindow('mission', false); };
 store.subscribe((s, p) => { if (s.notice !== p.notice) showNotice(); });
 showNotice();
-requestAnimationFrame(tick);
+loop.start(tick);
 
 // For automated checks and debugging from the console.
 Object.assign(window, {
@@ -4516,7 +4558,9 @@ Object.assign(window, {
     /** Frames actually rendered so far (render-on-demand check). */
     renders: () => renderCount,
     /** The orbit lines' glow: frames that only moved it, and a fixed wall time (s) to hold it at (null: run). */
-    glow: { on: () => glowOn, frames: () => glowFrames, hold: (s: number | null): void => { glowHold = s; } },
+    glow: { on: () => glowOn, frames: () => glowFrames, hold: (s: number | null): void => { glowHold = s; wake(); } },
+    /** Whether the map rests (map-loop.ts): nothing moves and no animation frames are asked for. */
+    atRest: () => loop.rest.atRest(performance.now()),
     /** Frames that only moved the Sun's prominences. */
     sunFrames: () => sunFrames,
     /** Map pick at a client point: the candidates (kinds, keys) and the winner by the precedence in pick.ts. */
