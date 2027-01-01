@@ -543,7 +543,7 @@ test('a tour of moons: the map says what an orbit on it is, a stop is looked at 
     look();
   });
   await page.keyboard.press('Enter');
-  await expect.poll(() => page.evaluate(() => (window as any).waits.join()), { message: 'the map waits, and says for what, once a pass is taken with Enter', timeout: 10_000 }).toContain('Looking for the passes that can come next');
+  await expect.poll(() => page.evaluate(() => (window as any).waits.join()), { message: 'the map waits, and says for what, once a pass is taken with Enter' }).toContain('Looking for the passes that can come next');
   await expect(rows).toHaveCount(3);
   await idle(page);
   await expect(tour.locator('.pl-where')).not.toHaveClass(/waiting/);

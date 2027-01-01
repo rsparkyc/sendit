@@ -8,7 +8,8 @@
  */
 import { expect, openContext, test, type Page } from './test';
 import { openWindow, reveal, setFlightLength } from './windows';
-import { clickableTrajectoryPoint } from './view';
+import { hear } from './said';
+import { clickableTrajectoryPoint, frames } from './view';
 import { enterCenter, flyGeo, solveGeo } from './geo';
 import { CAMPAIGN } from '../src/mission/campaign';
 import { initialMissionPlan } from '../src/mission/objectives';
@@ -91,12 +92,6 @@ async function lunarSetup(page: Page): Promise<void> {
   await settled(page);
 }
 
-/** Wait until the app has drawn `k` more frames (screen positions read after this match the camera). */
-async function frames(page: Page, k = 2): Promise<void> {
-  const n0 = await page.evaluate(() => (window as any).sendit.renders());
-  await page.waitForFunction(([n, kk]) => (window as any).sendit.renders() >= n + kk, [n0, k] as const);
-}
-
 async function addNodeByClick(page: Page, tMission: number): Promise<void> {
   // Look at the parking orbit from above so the click lands on it.
   await page.evaluate(() => { const w = (window as any).sendit; w.camera.setDistance(4e7, true); w.store.set({ paused: true }); });
@@ -130,8 +125,9 @@ test('launch from a site: inclination follows azimuth, range safety is enforced'
   await page.screenshot({ path: `${SHOTS}/1-launch-inclination.png` });
   // Typed outside the corridor: the editor keeps the nearest limit and says so; nothing is refused.
   const azField = page.locator('input[title^="Inertial launch azimuth"]');
+  const heard = await hear(page.locator('.ui-number', { has: azField }).locator('.ui-number-said'));
   await enter(page, 'input[title^="Inertial launch azimuth"]', '200');
-  await expect(page.locator('section.start .ui-number-said:visible')).toContainText('Azimuth kept within');
+  await heard('Azimuth kept within');
   expect(await page.locator('section.start .ui-note.error').allTextContents(), 'no refusal').not.toContainEqual(expect.stringContaining('outside'));
   const kept = await page.evaluate(() => (window as any).sendit.store.get().plan.start.params[1] as number);
   expect(kept).toBeLessThan(200);
@@ -330,7 +326,7 @@ test('a corrupted link and a link from another data set are reported', async ({ 
   };
   // A corrupted link.
   await open('#m=sandbox&p=Uxyz@@');
-  await expect(page.locator('.notice')).toContainText('Could not load the shared plan', { timeout: 30_000 });
+  await expect(page.locator('.notice')).toContainText('Could not load the shared plan');
   await settled(page);
   // A link from another data set: version mismatch, refused until adopted.
   // Flip the data fingerprint bytes (offset 4..7) in the encoded plan.
@@ -338,7 +334,7 @@ test('a corrupted link and a link from another data set are reported', async ({ 
   const bytes = Buffer.from(params.get('p')!, 'base64url');
   bytes[4] ^= 0xff;
   await open(`#m=sandbox&p=${bytes.toString('base64url')}`);
-  await expect(page.locator('.notice')).toContainText('version mismatch', { timeout: 30_000 });
+  await expect(page.locator('.notice')).toContainText('version mismatch');
   const c = await settled(page);
   expect(c.outcome).toBe('version-mismatch');
   await page.screenshot({ path: `${SHOTS}/6-version-mismatch.png` });
@@ -352,7 +348,7 @@ test('a link from a launch site that was removed opens with a notice, and flies 
   const burn = { start: 3000, duration: 60, stage: 1, engine: 0, direction: [1, 0, 0], frame: { kind: 'orbital', body: 'earth' } } as const;
   const old = { ...plan, model: 4, start: { ...plan.start, site: 'equator' }, burns: [burn] } as unknown as MissionPlan;
   await page.goto(`${BASE}/#m=lunar-flyby&p=${encodePlan(old)}`);
-  await expect(page.locator('.notice').filter({ hasText: 'launch site that was removed from the game' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.notice').filter({ hasText: 'launch site that was removed from the game' })).toBeVisible();
   const site = await reveal(page, 'select[title="Launch site"]');
   await expect(site).toHaveValue(''); // none stands in for it
   await expect(site.locator('option[value="equator"]')).toHaveCount(0);

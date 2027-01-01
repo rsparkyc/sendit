@@ -281,7 +281,7 @@ async function tapAndFrame(page: Page, touch: boolean): Promise<void> {
     }, { x: g.x, y: g.y, type: touch ? 'touch' : 'mouse' });
     expect(await node0(page)).toEqual(before);
     expect(await undoDepth(page), 'a tap is no edit').toBe(depth);
-    await expect.poll(() => page.evaluate(() => (window as any).sendit.camera.targetDistance), { timeout: 30_000 }).not.toBe(d0);
+    await expect.poll(() => page.evaluate(() => (window as any).sendit.camera.targetDistance)).not.toBe(d0);
     await page.evaluate(() => (window as any).sendit.camera.setDistance(4e6, true));
   }
 
@@ -524,7 +524,7 @@ for (const touch of [false, true]) {
       }
       if (touch) await fire('pointerup', c.x + dx, c.y + dy, 0);
       else await page.mouse.up();
-      await expect.poll(() => stemGap(page, id), { message: 'after release', timeout: 30_000 }).toBeLessThan(3);
+      await expect.poll(() => stemGap(page, id), { message: 'after release' }).toBeLessThan(3);
     });
   });
 }
@@ -560,7 +560,7 @@ test.describe('maneuver gizmo, held still', () => {
       if (n && !n.occluded) return true;
       w.camera.rotate(Math.PI / 6, 0);
       return false;
-    }), { timeout: 30_000 }).toBe(true);
+    })).toBe(true);
     await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
     await expect(page.getByTestId('gizmo-time')).toBeVisible();
     // Before the drag: the burn's flown time and the drawn position 8 days after the burn.
@@ -740,7 +740,7 @@ test.describe('maneuver gizmo, scrolling during a drag', () => {
     await frames(page, 2);
     const far = await distance(page);
     for (let k = 0; k < 3; k++) await page.mouse.wheel(0, -400);
-    await expect.poll(() => distance(page), { timeout: 30_000 }).toBeLessThan(far * 0.5);
+    await expect.poll(() => distance(page)).toBeLessThan(far * 0.5);
     await zoomSettled(page);
     await frames(page, 2);
     const hidden = (t: number) => page.evaluate((t) => (window as any).sendit.screenAt(t, true) === null, t);
@@ -780,12 +780,12 @@ test.describe('maneuver gizmo, scrolling during a drag', () => {
       expect(over, 'the pointer is over the gizmo').toBe(true);
       const far = await distance(page);
       await page.mouse.wheel(0, -120);
-      await expect.poll(() => distance(page), { timeout: 30_000 }).toBeLessThan(far * 0.95);
+      await expect.poll(() => distance(page)).toBeLessThan(far * 0.95);
       await zoomSettled(page);
       expect(await editing(page)).toBe(true);
       const held = await node0(page);
       await page.mouse.move(c.x + 2 * dx, c.y + 2 * dy, { steps: 10 });
-      await expect.poll(async () => JSON.stringify(await node0(page)), { timeout: 30_000 }).not.toBe(JSON.stringify(held));
+      await expect.poll(async () => JSON.stringify(await node0(page))).not.toBe(JSON.stringify(held));
       await page.mouse.up();
       expect(await editing(page)).toBe(false);
       expect(await undoDepth(page), 'one undo step').toBe(depth + 1);
@@ -802,11 +802,11 @@ test.describe('maneuver gizmo, scrolling during a drag', () => {
       await page.mouse.move(c.x, c.y);
       await page.mouse.down();
       await page.mouse.move(c.x + dx, c.y + dy, { steps: 8 });
-      await expect.poll(async () => JSON.stringify(await node0(page)), { timeout: 30_000 }).not.toBe(JSON.stringify(before));
+      await expect.poll(async () => JSON.stringify(await node0(page))).not.toBe(JSON.stringify(before));
       await page.mouse.click(c.x + dx, c.y + dy, { button: 'right' });
       await page.mouse.move(c.x + dx + 10, c.y + dy, { steps: 2 });
       await page.mouse.up();
-      await expect.poll(() => editing(page), { timeout: 30_000 }).toBe(false);
+      await expect.poll(() => editing(page)).toBe(false);
       const ended = await node0(page);
       await frames(page, 10);
       expect(await node0(page), 'nothing changes the node any more').toEqual(ended);
@@ -823,7 +823,7 @@ test.describe('maneuver gizmo, scrolling during a drag', () => {
         await page.mouse.move(c.x, c.y);
         await page.mouse.down();
         await page.mouse.move(c.x + dx, c.y + dy, { steps: 8 });
-        await expect.poll(async () => JSON.stringify(await node0(page)), { timeout: 30_000 }).not.toBe(JSON.stringify(before));
+        await expect.poll(async () => JSON.stringify(await node0(page))).not.toBe(JSON.stringify(before));
         if (how.startsWith('its')) {
           await page.evaluate((id) => {
             const e = document.querySelector(`[data-testid="${id}"]`)!;
@@ -834,7 +834,7 @@ test.describe('maneuver gizmo, scrolling during a drag', () => {
           await page.mouse.down({ button: 'middle' });
           await page.mouse.up();
         }
-        await expect.poll(() => editing(page), { timeout: 30_000 }).toBe(false);
+        await expect.poll(() => editing(page)).toBe(false);
         const ended = await node0(page);
         await frames(page, 10);
         expect(await node0(page), 'nothing changes the node any more').toEqual(ended);
