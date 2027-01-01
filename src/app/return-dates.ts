@@ -50,3 +50,14 @@ export function settledStops(stops: readonly DatedStop[], legs: readonly LegSpec
 export function setDated(stops: DatedStop[], i: number): void {
   if (stops.slice(0, i).some((s) => s.guessed !== undefined)) stops[i].dated = true;
 }
+
+/**
+ * From stop i (0-based) on, when a stop is there follows from a flight time the player or the app chose, not from a date of its own: after
+ * a return that is only guessed it goes along with that.
+ */
+export function setByFlight(stops: DatedStop[], i: number): void {
+  if (stops.slice(0, i).some((s) => s.guessed !== undefined)) for (const s of stops.slice(i)) delete s.dated;
+}
+
+/** What a stop that is made anew elsewhere in the chain keeps of the one it was. */
+export const loadingOf = ({ guessed, dated }: DatedStop): Omit<DatedStop, 't'> => ({ ...(guessed !== undefined ? { guessed } : {}), ...(dated ? { dated } : {}) });
