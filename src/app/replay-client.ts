@@ -35,6 +35,8 @@ import { pageLeaving } from './page-leaving';
 
 export const DEBOUNCE_MS = 12;
 export const CANCEL_AFTER_MS = 150;
+/** A run is never canceled when more chunks than that would go with its worker (the page keeps a limited number): building them again takes longer than waiting. */
+const CANCEL_CHUNKS = 8;
 /** Consecutive broken workers replaced before the client gives up (a worker that cannot load at all). */
 const MAX_WORKER_FAILURES = 3;
 
@@ -84,6 +86,10 @@ export interface ReplayClientHooks {
   /** The answer to requestWay: the flight of `plan` with no burn from `burn` on. */
   onWay?(plan: MissionPlan, burn: number, coast: Float64Array): void;
   onChunk(k: number, coeffs: Float64Array): void;
+  /** A long flight: have `ks` built, the last first, and give each to `give` (ChunkPool.feed). The answer stops it, leaving out those up to `k` with an argument. */
+  feed?(ks: number[], give: (k: number, coeffs: Float64Array) => void): (upTo?: number) => void;
+  /** ... and how far it is; null: all there. */
+  onLoading?(x: { left: number; total: number } | null): void;
   onStatus(s: 'idle' | 'running' | 'chunks'): void;
   onError(message: string): void;
 }
@@ -165,6 +171,7 @@ export class ReplayClient {
       return;
     }
     if (w !== this.worker) return;
+    this.fed();
     this.cutSince = null;
     this.inFlight = null;
     // A worker that cannot even load would fail again at once: replace it a few times, then stop.
@@ -285,7 +292,9 @@ export class ReplayClient {
       return;
     }
     const f = this.inFlight;
-    if (f) {
+    // A flight of decades still loading planet positions gives way to the newer one at once (the worker looks between two chunks).
+    if (f && !(f.replayingSince === null && this.unfeed)) {
+      if (f.replayingSince !== null && this.dear(f.plan)) return;
       const age = f.replayingSince === null ? null : performance.now() - f.replayingSince;
       if (f.id < this.validFrom || (!this.live && age !== null && age > CANCEL_AFTER_MS)) this.cancel();
       else {
@@ -300,6 +309,21 @@ export class ReplayClient {
     this.inFlight = { ...job, replayingSince: null, ahead: null, cut: null };
     if (!job.update) this.hooks.onStatus('chunks');
     this.post({ type: 'run', id: job.id, plan: job.plan, missionId: job.missionId, now: job.now, update: job.update });
+  }
+
+  /** Stops what the pool is building for the run in flight. */
+  private unfeed: ((upTo?: number) => void) | null = null;
+  private fed(): void {
+    this.unfeed?.();
+    if (this.unfeed) this.hooks.onLoading?.(null);
+    this.unfeed = null;
+  }
+
+  /** Whether the page lacks so many of a flight's chunks that its worker must not be given up. */
+  private dear(plan: MissionPlan): boolean {
+    let lost = 0;
+    for (let k = this.eph.chunkIndex(plan.epoch), end = this.eph.chunkIndex(plan.epoch + plan.duration); k <= end; k++) if (!this.eph.chunk(k) && ++lost > CANCEL_CHUNKS) return true;
+    return false;
   }
 
   /** Run dispatch again after `ms` (no-op if a dispatch is already scheduled). */
@@ -318,6 +342,7 @@ export class ReplayClient {
   /** Terminate the busy worker and promote the spare, seeding it with the chunks of the queued flight. */
   private cancel(): void {
     this.stats.cancels++;
+    this.fed();
     this.cutSince = null;
     this.worker.terminate();
     this.worker = this.spare ?? this.spawn();
@@ -351,6 +376,8 @@ export class ReplayClient {
       return;
     }
     if (m.type === 'chunk') {
+      // (It is at the next one already.)
+      if (w === this.worker) this.unfeed?.(m.k + 1);
       this.hooks.onChunk(m.k, m.coeffs);
       return;
     }
@@ -408,6 +435,15 @@ export class ReplayClient {
     }
     const f = this.inFlight;
     if (!f || m.id !== f.id) return;
+    if (m.type === 'wants') {
+      this.fed();
+      this.unfeed = this.hooks.feed?.(m.ks, (k, coeffs) => { if (w === this.worker) this.post({ type: 'chunks', chunks: [{ k, coeffs }] }, [coeffs.buffer]); }) ?? null;
+      return;
+    }
+    if (m.type === 'loading') {
+      this.hooks.onLoading?.({ left: m.left, total: m.total });
+      return;
+    }
     if (m.type === 'cut') {
       f.cut = m.cut;
       return;
@@ -418,6 +454,7 @@ export class ReplayClient {
     }
     if (m.type === 'replaying') {
       f.replayingSince = performance.now();
+      this.fed();
       if (!f.update) this.hooks.onStatus('running');
       // A newer edit already waits: cancel this run if it is still replaying CANCEL_AFTER_MS from now.
       if (this.queued && !this.live) this.redispatchIn(CANCEL_AFTER_MS + 1);
@@ -431,6 +468,7 @@ export class ReplayClient {
       return;
     }
     this.inFlight = null;
+    this.fed();
     if (m.type === 'error') {
       if (valid && !pageLeaving()) this.hooks.onError(m.message);
     } else if (valid) {

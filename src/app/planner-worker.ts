@@ -10,8 +10,8 @@
  * Should the core stop in a job (core-trap.ts), that job fails, whatever its solver made of the trap, and the next ones,
  * which wait here meanwhile, run in a new instance.
  */
+import { firstCheckpoints, reach } from './checkpoints';
 import { installAscentCore } from './core-ascent';
-import { CHECKPOINT_ASSET_URL } from './physics';
 import { plannerCore } from './planner-core';
 import type { FromPlanner, ToPlanner } from './protocol';
 import { CoreEngine } from './core-engine';
@@ -25,10 +25,7 @@ let moduleArrived: { res: (m: WebAssembly.Module) => void; rej: (e: Error) => vo
 /** Fly without burn execution errors (tests only: the 'exact' message). */
 let exact = false;
 const moduleReady = new Promise<WebAssembly.Module>((res, rej) => { moduleArrived = { res, rej }; });
-const asset = fetch(CHECKPOINT_ASSET_URL).then(async (res) => {
-  if (!res.ok) throw new Error(`checkpoint asset: HTTP ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
-});
+const asset = firstCheckpoints();
 let setExact: (on: boolean) => void = () => {};
 /** The planner on the core, or the reason it could not start. */
 let core = Promise.all([moduleReady, asset])
@@ -65,6 +62,14 @@ function healed(): void {
       post({ type: 'core-error', message });
       return new Error(message);
     }
+  });
+}
+
+/** Later messages wait until the core can build positions up to chunk k. Should they not load, it builds them one after another from 2100. */
+function reaching(k: number): void {
+  core = core.then(async (c) => {
+    if (!(c instanceof Error)) await reach(c.engine, k).catch((e: unknown) => console.warn('sendit planner:', e instanceof Error ? e.message : e));
+    return c;
   });
 }
 
@@ -109,6 +114,7 @@ self.onmessage = async (ev: MessageEvent<ToPlanner>) => {
   }
   if (m.type === 'chunks') {
     if (!(c instanceof Error)) prepare(c.addChunks, m.chunks); // (without them the core builds its own)
+    reaching(m.upTo);
     return;
   }
   try {

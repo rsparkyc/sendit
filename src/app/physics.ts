@@ -8,11 +8,11 @@
  * the core built (polynomial evaluation, for drawing and for the planner's
  * Lambert grid), which test/ephemeris-golden.test.ts pins to the golden digests.
  */
-import { ChebyshevEphemeris } from '../physics/chebyshev-ephemeris';
-import { assetBoundaries } from '../physics/checkpoint-asset';
+import { ChebyshevEphemeris, CHUNK_DAYS } from '../physics/chebyshev-ephemeris';
+import { assetBoundaries, laterBoundaries } from '../physics/checkpoint-asset';
 import { J2000_BODIES, type BodyData } from '../physics/solar-system';
 export type { Burn } from '../physics/types';
-export { CHECKPOINT_ASSET_URL } from '../physics/checkpoint-asset';
+export { CHECKPOINT_ASSET_URL, LATER_ASSET_URL } from '../physics/checkpoint-asset';
 
 export interface BodyInfo {
   readonly index: number;
@@ -142,13 +142,16 @@ export class Ephemeris {
 }
 
 /**
- * Chunk indices whose start is covered by the shipped checkpoint asset
- * (1950 to 2100): each of these builds independently from its own checkpoint.
+ * Chunk indices whose start is covered by the shipped checkpoint assets
+ * (1950 to 2500): each of these builds independently from its own checkpoint.
  */
 export function assetChunkRange(chunkSpan: number): { lo: number; hi: number } {
-  const b = assetBoundaries(chunkSpan);
-  return { lo: b.first, hi: b.last - 1 };
+  return { lo: assetBoundaries(chunkSpan).first, hi: laterBoundaries(chunkSpan).last - 1 };
 }
+
+const LATER_FROM = laterBoundaries(CHUNK_DAYS * 86400).first;
+/** Whether chunk k needs the later of the two assets (checkpoints.ts). */
+export const needsLater = (k: number): boolean => k >= LATER_FROM;
 
 /** Physics body data, for the mission adapter's world (launch starts need it). Opaque to the rest of the app. */
 export const BODY_DATA: readonly BodyData[] = J2000_BODIES;

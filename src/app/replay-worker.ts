@@ -61,9 +61,10 @@
  * flown with the errors made out at `now`, until every one of them is known: then it is the true flight, the one that is
  * scored. While an error is open, the band starts at the first open burn's and also goes around the coast.
  */
-import { REPLAY_SAMPLE_STRIDE, type MissionDefinition, type MissionPlan } from './mission-layer';
+import { LIMITS, REPLAY_SAMPLE_STRIDE, type MissionDefinition, type MissionPlan } from './mission-layer';
 import { missionById } from './missions';
-import { BODIES, CHECKPOINT_ASSET_URL, Ephemeris } from './physics';
+import { firstCheckpoints, reach } from './checkpoints';
+import { BODIES, Ephemeris } from './physics';
 import type { FromReplay, ToReplay } from './protocol';
 import { CoreEngine, DRAWN_SAMPLING, STEP_MARK, type Sampling } from './core-engine';
 import { burnsIgnited, firingBurn } from './flight';
@@ -124,6 +125,8 @@ const DRAWN = DRAWN_SAMPLING;
 const DRAGGED: Sampling = typeof DRAWN === 'number' ? DRAWN : { ...DRAWN, cap: 2000 };
 /** Chunks the core keeps (each ~1.6 MB: 128 days of every body). */
 const CORE_MAX_CHUNKS = 24;
+/** More chunks missing than that (8 years), and the page's pool helps to build them. */
+const LONG_CHUNKS = 24;
 /** The latest full replay. */
 let last = { ms: 0, duration: 1 };
 
@@ -399,10 +402,13 @@ async function runBand(job: NonNullable<typeof pendingBand>): Promise<void> {
   }
 }
 
+/** The chunks any valid plan can want (plan.ts LIMITS). */
+const MOST = [layout.chunkIndex(-LIMITS.maxEpoch) - 1, layout.chunkIndex(LIMITS.latest) + 1];
 /** The flight's chunk span, or null if the plan's times are not usable. */
 function span(plan: MissionPlan): [number, number] | null {
-  if (!(Number.isFinite(plan.epoch) && Number.isFinite(plan.duration) && plan.duration > 0 && plan.duration < 50 * 365.25 * 86400)) return null;
-  return [layout.chunkIndex(plan.epoch - 3600), layout.chunkIndex(plan.epoch + plan.duration + 3600)];
+  if (!(Number.isFinite(plan.epoch) && Number.isFinite(plan.duration) && plan.duration > 0)) return null;
+  const a = layout.chunkIndex(plan.epoch - 3600), b = layout.chunkIndex(plan.epoch + plan.duration + 3600);
+  return a >= MOST[0] && b <= MOST[1] ? [a, b] : null; // (the replay says what is wrong)
 }
 
 /** The preview's cut (mission time, s), or null for no preview. */
@@ -423,8 +429,17 @@ async function run(job: RunJob): Promise<void> {
     post({ type: 'error', id: job.id, message: engine.message });
     return;
   }
+  const ks = span(job.plan);
   try {
-    await runCore(job, def, engine);
+    if (ks) await reach(engine, ks[1]);
+  } catch (e) {
+    // (Not a failure of the core: the next edit tries again.)
+    post({ type: 'error', id: job.id, message: e instanceof Error ? e.message : String(e) });
+    return;
+  }
+  if (pending) return; // superseded while they came
+  try {
+    await runCore(job, def, engine, ks);
   } catch (e) {
     const message = engine.trapped?.message ?? `the physics engine (Rust core) failed: ${e instanceof Error ? e.message : String(e)}`;
     await heal(job.missionId, message);
@@ -468,12 +483,17 @@ const coreUse = new Map<number, number>();
 let useTick = 0;
 
 /** Chunks, preview, full replay and evaluation in the core. Throws on any core failure. */
-async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreEngine): Promise<void> {
+async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreEngine, ks: [number, number] | null): Promise<void> {
   const { plan } = job;
   const t0 = performance.now();
-  const ks = span(plan);
   if (ks) {
+    // A flight of decades: the page's pool (chunk-pool.ts) builds from its far end meanwhile.
+    const wants: number[] = [];
+    for (let k = ks[0]; k <= ks[1]; k++) if (!engine.has(k) && !seeds.has(k)) wants.push(k);
+    const long = wants.length > LONG_CHUNKS;
+    if (long) post({ type: 'wants', id: job.id, ks: wants });
     for (let k = ks[0]; k <= ks[1]; k++) {
+      if (long && k % 4 === 0) post({ type: 'loading', id: job.id, left: Math.max(0, ks[1] - k + 1 - seeds.size), total: ks[1] - ks[0] + 1 });
       coreUse.set(k, ++useTick);
       if (engine.has(k)) continue;
       // A chunk the main thread seeded this worker with.
@@ -495,6 +515,7 @@ async function runCore(job: RunJob, def: MissionDefinition | null, engine: CoreE
       if (pending) return; // superseded
     }
   }
+  for (const k of seeds.keys()) if (engine.has(k)) seeds.delete(k); // (came as it was being built here)
   post({ type: 'replaying', id: job.id, chunkMs: performance.now() - t0 });
   engine.setExact(exact);
   if (!exact) tracker ??= new Tracker(engine);
@@ -598,10 +619,7 @@ const seeds = new Map<number, Float64Array>();
 
 let moduleArrived: { res: (m: WebAssembly.Module) => void; rej: (e: Error) => void } | null = null;
 const moduleReady = new Promise<WebAssembly.Module>((res, rej) => { moduleArrived = { res, rej }; });
-const asset = fetch(CHECKPOINT_ASSET_URL).then(async (res) => {
-  if (!res.ok) throw new Error(`checkpoint asset: HTTP ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
-});
+const asset = firstCheckpoints();
 /** The engine, or why there is none (the page shows it; every run answers with it). */
 let core: Promise<CoreEngine | Error> = Promise.all([moduleReady, asset])
   .then(([mod, bytes]) => CoreEngine.create(mod, bytes))

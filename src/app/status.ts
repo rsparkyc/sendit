@@ -114,6 +114,9 @@ export function finalOrbit(s: AppState, bodyName: (id: string) => string): strin
   return `${bodyName(body)} orbit Pe ${fromCenter(pe.distance, body)} · Ap ${fromCenter(ap.distance, body)}${Number.isFinite(inc) ? ` · i ${inc.toFixed(2)}°` : ''}`;
 }
 
+/** How far loading a long flight's planet positions is. */
+export const loadingWords = (x: { left: number; total: number }): string => `Loading planet positions: ${Math.round((100 * (x.total - x.left)) / x.total)}%`;
+
 /**
  * Only what has been flown is stated as done (flight.ts verdict); what the burns ahead would make of it, flown as
  * planned, is marked as projected.
@@ -141,6 +144,7 @@ export function statusOf(s: AppState, bodyName: (id: string) => string, orbitNow
     } else key = `Δv ${Math.round(r.result.totalDeltaV).toLocaleString('en-US')} m/s${r.result.ascent ? ' total' : ''}`;
   }
   if (errorCount(errs) > 0) return { tone: 'fail', icon: '⚠', text: 'Plan has errors', key };
+  if (s.replayStatus === 'chunks' && s.flightLoading) return { tone: 'busy', icon: '…', text: loadingWords(s.flightLoading), key };
   if (!r || !current || s.replayStatus !== 'idle' || r.preview !== null) return { tone: 'busy', icon: '…', text: 'Replaying', key };
   const ev = r.evaluation;
   const out = r.result.outcome;

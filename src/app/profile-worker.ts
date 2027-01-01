@@ -5,7 +5,8 @@
  * hold some 40 MB of ephemeris for nothing.
  */
 import { CoreEngine } from './core-engine';
-import { CHECKPOINT_ASSET_URL } from './physics';
+import { firstCheckpoints, reach } from './checkpoints';
+import { Ephemeris } from './physics';
 import type { PlannedFlight } from './profile';
 import { flyProfile, type FlownProfile } from './profile-flight';
 
@@ -16,9 +17,9 @@ export type FromProfile = { flown: FlownProfile } | { error: string };
 
 self.onmessage = async (ev: MessageEvent<ToProfile>) => {
   try {
-    const res = await fetch(CHECKPOINT_ASSET_URL);
-    if (!res.ok) throw new Error(`checkpoint asset: HTTP ${res.status}`);
-    const engine = await CoreEngine.create(ev.data.module, new Uint8Array(await res.arrayBuffer()));
+    const engine = await CoreEngine.create(ev.data.module, await firstCheckpoints());
+    const { epoch, duration } = ev.data.profile.plan;
+    await reach(engine, new Ephemeris().chunkIndex(epoch + duration));
     const flown = flyProfile(engine, ev.data.profile);
     self.postMessage({ flown } satisfies FromProfile, [flown.samples.buffer]);
   } catch (e) {

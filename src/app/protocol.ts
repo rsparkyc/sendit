@@ -50,6 +50,10 @@ export type FromReplay =
   | { type: 'ready' }
   /** A chunk this worker built (from the checkpoint asset) for a flight's span. */
   | { type: 'chunk'; k: number; coeffs: Float64Array }
+  /** A long flight: chunks run `id` is going to build one after another, in order, unless they come as 'chunks' first. */
+  | { type: 'wants'; id: number; ks: number[] }
+  /** ... and how many of its `total` chunks are still to come. */
+  | { type: 'loading'; id: number; left: number; total: number }
   /** Run `id` has its ephemeris span and is now propagating. */
   | { type: 'replaying'; id: number; chunkMs: number }
   | {
@@ -132,7 +136,8 @@ export interface StageReport {
 export type ToPlanner =
   /** The Rust core's module, compiled once by the page (core-module.ts), or why it could not be. */
   | { type: 'core-module'; module: WebAssembly.Module | null; error: string | null }
-  | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[] }
+  /** `upTo`: the last chunk the jobs after it want, those included that the worker builds itself. */
+  | { type: 'chunks'; chunks: { k: number; coeffs: Float64Array }[]; upTo: number }
   | { type: 'porkchop'; id: number; req: PorkchopRequest }
   | { type: 'cancel'; id: number }
   /** Before every job: what is known of the errors of its plan's flown burns (tracking.ts planningLevels): it plans from the best estimate. */

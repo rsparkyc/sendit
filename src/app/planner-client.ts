@@ -124,7 +124,7 @@ export class PlannerClient {
       this.sent.add(k);
     }
     this.worker.postMessage({ type: 'tracking', levels: 'plan' in job && job.plan ? this.levels(job.plan as MissionPlan) : null } satisfies ToPlanner);
-    this.worker.postMessage({ type: 'chunks', chunks } satisfies ToPlanner, chunks.map((c) => c.coeffs.buffer));
+    this.worker.postMessage({ type: 'chunks', chunks, upTo: this.eph.chunkIndex(Math.max(ta, tb)) + 1 } satisfies ToPlanner, chunks.map((c) => c.coeffs.buffer));
     return new Promise<Result<T>>((resolve, reject) => {
       this.current = { id, type: job.type, reject, release: cov.release };
       early.catch(() => {});

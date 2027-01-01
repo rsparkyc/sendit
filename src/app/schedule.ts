@@ -2,7 +2,7 @@
  * Which ephemeris chunks the viewer's worker pool should build next, and which
  * to evict. Pure.
  *
- * With the checkpoint asset every chunk from 1950 to 2100 builds independently
+ * With the checkpoint assets every chunk from 1950 to 2500 builds independently
  * from its own checkpoint, so there is no "outward from J2000" order any more:
  * the pool builds what is needed where it is needed, several at once.
  * Priorities, highest first:

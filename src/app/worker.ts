@@ -3,7 +3,7 @@
  * Chunk-pool worker: one of a small pool (see chunk-pool.ts). Builds whichever
  * chunk it is asked for in the Rust core (WebAssembly; the page compiles the
  * module once and posts it) and transfers it to the main thread. Inside the
- * checkpoint asset (1950 to 2100) a chunk builds directly from its own
+ * checkpoint assets (1950 to 2500; the later one is loaded when first needed) a chunk builds directly from its own
  * checkpoint, so several workers build in parallel with bit-identical results;
  * outside it the pool sends every chunk to one worker, which integrates outward
  * from the nearest checkpoint it knows. Built chunks are dropped here after
@@ -13,7 +13,7 @@
  * new instance. If the core does not load, or that fails too, the worker posts
  * 'core-error' (the page shows it) and answers every build with an error.
  */
-import { CHECKPOINT_ASSET_URL } from './physics';
+import { firstCheckpoints, reach } from './checkpoints';
 import type { FromWorker, ToWorker } from './protocol';
 import { CoreEngine } from './core-engine';
 
@@ -21,10 +21,7 @@ declare const self: DedicatedWorkerGlobalScope;
 
 let moduleArrived: { res: (m: WebAssembly.Module) => void; rej: (e: Error) => void } | null = null;
 const moduleReady = new Promise<WebAssembly.Module>((res, rej) => { moduleArrived = { res, rej }; });
-const asset = fetch(CHECKPOINT_ASSET_URL).then(async (res) => {
-  if (!res.ok) throw new Error(`checkpoint asset: HTTP ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
-});
+const asset = firstCheckpoints();
 /** The engine, or why there is none. */
 let core: Promise<CoreEngine | Error> = Promise.all([moduleReady, asset])
   .then(([mod, bytes]) => CoreEngine.create(mod, bytes))
@@ -61,6 +58,13 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
   const engine = await core;
   if (engine instanceof Error) {
     self.postMessage({ type: 'error', message: engine.message, k: m.k } satisfies FromWorker);
+    return;
+  }
+  try {
+    await reach(engine, m.k);
+  } catch (e) {
+    // Not a failure of the core: the next chunk tries again.
+    self.postMessage({ type: 'error', message: e instanceof Error ? e.message : String(e), k: m.k } satisfies FromWorker);
     return;
   }
   try {

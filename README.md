@@ -729,7 +729,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     - All of this but the dot is `PlotAxes`, which the map of orbits has too (below).
   - *Zooming the porkchop:* the picture there is moves at once, at its own dates; the
     range on screen is computed again as the wheel turns, or once it rests (150 ms) if planet positions have to load. Zooming
-    stays between liftoff (or the clock, once the flight has begun) and the mission's time limit, 1950 to 2100, 4 days to 6 years
+    stays between liftoff (or the clock, once the flight has begun) and the mission's time limit, 1950 to 2500, 4 days to 6 years
     an axis (or twice the range set). The chosen transfer keeps its own dates and values at any zoom.
 - **Windows** (`float-window.ts`, geometry in `float-geom.ts`, look and controls in `window.css`): one kind of window
   over the map, for every panel (`layout.addWindow`). It is dragged
@@ -899,7 +899,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     out of view, to look for other dates; when the dot moves (also because another leg changed), the plot goes to it. The Zoom
     buttons set all plots.
   - The grids run on the page, at most about 10 ms per frame, from the ephemeris chunks it holds; solved
-    legs are remembered, so a drag redraws the other plots from a few new ones. They cover 1950 to 2100.
+    legs are remembered, so a drag redraws the other plots from a few new ones. They cover 1950 to 2500.
     Date search and "Use this chain" use the planner worker's evaluation of the same dates.
   - The top-down map is pinned over the tab, and each leg's row has the close-up of the pass at both its ends
     (`chain-views.ts`; the pictures are `flyby-view.ts`'s). They are drawn on the page, from the chain at the dates shown, in
@@ -985,10 +985,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     are beside the map, which is then a square at the top left, and scroll by themselves; in a narrower one the same
     element is at the end of what scrolls (`arrange` in `chain-editor.ts`).
 - **Ephemeris scheduling**: a small pool of `worker.ts` workers (`chunk-pool.ts`, sized from
-  `hardwareConcurrency`) builds chunks from the checkpoint asset, any date 1950-2100,
+  `hardwareConcurrency`) builds chunks from the checkpoint assets, any date 1950-2500 (the one from 2100 on is loaded only when a date needs it),
   in parallel; `schedule.ts` (pure) picks the view chunk, coverage requests from the
   planner, warp look-ahead, neighbors, the flight span and a small prefetch, and evicts
-  the chunks farthest from the view under a memory budget (smaller on small devices).
+  the chunks farthest from the view under a memory budget (smaller on small devices). For a Sandbox flight of decades the same
+  workers build for the replay worker, from the flight's far end (`feed`): `docs/long-missions.md` has what long flights cost and how good late positions are.
 - Missions: the campaign from `src/mission/campaign.ts` (one JSON file per mission, format in
   `docs/mission-format.md`) plus Sandbox; a mission fixes the
   spacecraft and start rules (`checkPlanConformance`); a loaded plan that does not conform
@@ -1612,7 +1613,7 @@ function) with two operations: `check` (decode, launch validation, physics versi
 replay, before the rate limits) and `verify` (the same, then the replay and objectives). Its
 work is bounded deterministically, so a verdict never depends on machine speed: `MAX_STEPS`
 integrator steps (100 000; over it the plan is refused as `replay-limit` and that is cached)
-and the plan layer's span limits (a rule-conforming flight needs at most about 21 ephemeris
+and the server's own span limits (`SERVER_RULES` in `check-engine.ts`: 40 years and dates to 2100, not the longer ones of Sandbox; a rule-conforming flight needs at most about 21 ephemeris
 chunks). Its chunk cache keeps at most `MAX_CHUNKS` (160) built chunks, least recently used
 evicted first (they rebuild bit-identically from the checkpoints). Measured worst case, on
 a function like the deployed one: about 26 s (all 21 chunks of jupiter-saturn's span cold, 15 s, plus a

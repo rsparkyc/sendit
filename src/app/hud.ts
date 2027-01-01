@@ -228,7 +228,7 @@ export class Hud {
       this.cursor.setValue(t, epoch);
       setSummary(this.timePanel, fmtTime(t, 0, timeMode(), epoch));
     }
-    if (!p || s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.spread !== p.spread || s.ahead !== p.ahead || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || s.missionId !== p.missionId) {
+    if (!p || s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.spread !== p.spread || s.ahead !== p.ahead || s.fmt !== p.fmt || s.plan !== p.plan || s.replayStatus !== p.replayStatus || s.flightLoading !== p.flightLoading || s.missionId !== p.missionId) {
       const st = this.actions.status(s);
       this.chip.className = `chip tone-${st.tone}`;
       this.chip.textContent = `${st.icon} ${st.text}`;

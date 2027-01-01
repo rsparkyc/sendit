@@ -504,7 +504,7 @@ export class PlannerWindow {
 
   /**
    * How far zooming goes. Dates: from liftoff, as the suggested dates do (from the clock, once the flight has
-   * begun), to the mission's time limit, where the shipped ephemeris reaches (1950 to 2100). A player who set
+   * begun), to the mission's time limit, where the shipped planet positions reach (physics.ts assetChunkRange). A player who set
    * departures before liftoff means to move it, so then there is no such start. What is on screen, and the range the
    * player set, are never outside.
    */

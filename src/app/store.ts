@@ -123,6 +123,8 @@ export interface EditorState {
   spread: Spread | null;
   /** 'running': a replay of the current plan is in flight; 'chunks': waiting for the ephemeris span. */
   replayStatus: 'idle' | 'running' | 'chunks';
+  /** Planet positions of a flight of decades on their way: chunks still to come, of how many. */
+  flightLoading?: { left: number; total: number } | null;
   /** Problem loading a shared link or saved plan (shown until dismissed). */
   notice: string | null;
 }

@@ -47,6 +47,7 @@ interface Exports {
   engine_chunk_ptr(k: number): number;
   engine_chunk_len(k: number): number;
   engine_evict(k: number): number;
+  engine_add_checkpoints(ptr: number, len: number): number;
   engine_propagate(y0: number, t0: number, t1: number, rtol: number, dry: number, burns: number, nb: number, record: number, denseFrom: number, denseAt: number, nAt: number): number;
   engine_result_ptr(): number;
   engine_preview_begin(p: number, l: number): number;
@@ -157,6 +158,8 @@ export class CoreEngine {
   private x!: Exports;
   private trap: CoreTrap | null = null;
   private recovering: Promise<void> | null = null;
+  /** The later checkpoints, once given (addCheckpoints). */
+  private later: Uint8Array | null = null;
   /** What a new instance is told again (recover). */
   private settings = { exactFrom: null as number | null, rough: null as RoughPreview | null, tracking: null as readonly number[] | null };
 
@@ -194,12 +197,31 @@ export class CoreEngine {
     if (this.checkpoints) this.addFile('checkpoints-1950-2100.bin', this.checkpoints);
     if (this.missionData !== null) this.addFile('mission-data.json', new TextEncoder().encode(this.missionData));
     if (this.x.engine_new() !== 0) throw new Error(`core engine: ${this.report()}`);
+    if (this.later) this.giveLater(this.later);
+  }
+
+  private giveLater(b: Uint8Array): void {
+    const p = this.put(b);
+    const code = this.x.engine_add_checkpoints(p, b.length);
+    this.x.dealloc(p, b.length);
+    if (code !== 0) throw new Error(`core engine: ${this.report()}`);
+  }
+
+  /** Whether it has the checkpoints from 2100 on. */
+  get hasLater(): boolean {
+    return this.later !== null;
+  }
+
+  /** The bytes of the later checkpoint asset: chunks from 2100 on are then built from the nearest of its checkpoints too. */
+  addCheckpoints(b: Uint8Array): void {
+    this.giveLater(b);
+    this.later = b;
   }
 
   /** The canonical determinism scenario (src/fixtures/determinism.ts) flown in the core: the final [x, y, z, vx, vy, vz, mass]. */
   determinism(): Float64Array {
     if (this.x.determinism() !== 0) throw new Error(`core determinism: ${this.report()}`);
-    return new Float64Array(this.x.memory.buffer, this.x.determinism_ptr(), 7).slice();
+    return new Float64Array(this.x.memory.buffer, this.x.determinism_ptr() >>> 0, 7).slice();
   }
 
   /**
@@ -214,14 +236,15 @@ export class CoreEngine {
     return e;
   }
 
+  /** (`>>> 0` here and below: an address in the upper half of 4 GB, which a flight of centuries reaches, comes out of the core negative.) */
   private put(b: Uint8Array): number {
-    const p = this.x.alloc(b.length);
+    const p = this.x.alloc(b.length) >>> 0;
     new Uint8Array(this.x.memory.buffer, p, b.length).set(b);
     return p;
   }
 
   private report(): string {
-    return new TextDecoder().decode(new Uint8Array(this.x.memory.buffer, this.x.report_ptr(), this.x.report_len()));
+    return new TextDecoder().decode(new Uint8Array(this.x.memory.buffer, this.x.report_ptr() >>> 0, this.x.report_len()));
   }
 
   private addFile(name: string, b: Uint8Array): void {
@@ -260,13 +283,13 @@ export class CoreEngine {
     this.x.dealloc(p, input.length);
     const rep = this.report();
     if (code !== 0) throw new Error(`core engine: plan did not decode: ${rep}`);
-    const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
+    const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr() >>> 0, this.x.engine_samples_len()).slice();
     return { ...decodeCoreJson(rep, def), samples };
   }
 
   /** When every STEP_MARK-th integrator step of the latest replayFull ended (absolute s). */
   stepMarks(): Float64Array {
-    return new Float64Array(this.x.memory.buffer, this.x.engine_marks_ptr(), this.x.engine_marks_len()).slice();
+    return new Float64Array(this.x.memory.buffer, this.x.engine_marks_ptr() >>> 0, this.x.engine_marks_len()).slice();
   }
 
   /** Make chunk k present (building it, and any between it and the nearest checkpoint); returns the chunks present. */
@@ -279,7 +302,7 @@ export class CoreEngine {
   /** A copy of chunk k's coefficients, or null. */
   chunk(k: number): Float64Array | null {
     const n = this.x.engine_chunk_len(k);
-    return n ? new Float64Array(this.x.memory.buffer, this.x.engine_chunk_ptr(k), n).slice() : null;
+    return n ? new Float64Array(this.x.memory.buffer, this.x.engine_chunk_ptr(k) >>> 0, n).slice() : null;
   }
 
   /** Drop chunk k (it rebuilds bit-identically from its checkpoint). */
@@ -320,9 +343,9 @@ export class CoreEngine {
       this.x.dealloc(p, bytes.length);
     }
     if (code !== 0) return { error: this.report(), t: NaN, y: new Float64Array(7), accepted: 0, rejected: 0, steps: new Float64Array(0) };
-    const r = new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 10);
+    const r = new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr() >>> 0, 10);
     const out = { error: null, t: r[0], y: r.slice(1, 8), accepted: r[8], rejected: r[9], steps: new Float64Array(0) };
-    if (steps) out.steps = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
+    if (steps) out.steps = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr() >>> 0, this.x.engine_samples_len()).slice();
     return out;
   }
 
@@ -338,7 +361,7 @@ export class CoreEngine {
     const code = this.x.engine_preview_begin(p, input.length);
     this.x.dealloc(p, input.length);
     if (code !== 0) return null;
-    return new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 1)[0];
+    return new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr() >>> 0, 1)[0];
   }
 
   /** Later drag previews of plans of physics model 6 fly this much of the Moon's field and tolerance (rough-preview.ts; the page's default is degree 20). Null: as the replay flies, which an engine starts with. */
@@ -356,8 +379,8 @@ export class CoreEngine {
     const code = this.x.engine_preview_step(maxSteps);
     if (code === 2) return null;
     if (code === 3) throw new Error(`core engine: preview: ${this.report()}`);
-    const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
-    const t = new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr(), 1)[0];
+    const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr() >>> 0, this.x.engine_samples_len()).slice();
+    const t = new Float64Array(this.x.memory.buffer, this.x.engine_result_ptr() >>> 0, 1)[0];
     return { samples, t, done: code === 1 };
   }
 
@@ -401,7 +424,7 @@ export class CoreEngine {
   /** The latest flight's samples in [t0, t1] relative to body `body` (display only), at most `max`: t, position, velocity each. */
   relative(body: number, t0: number, t1: number, max: number): Float64Array {
     const n = this.x.engine_relative(body, t0, t1, max);
-    return new Float64Array(this.x.memory.buffer, this.x.engine_relative_ptr(), 7 * n).slice();
+    return new Float64Array(this.x.memory.buffer, this.x.engine_relative_ptr() >>> 0, 7 * n).slice();
   }
 
   /**
@@ -419,7 +442,7 @@ export class CoreEngine {
     const code = this.x.engine_ahead(p, input.length);
     this.x.dealloc(p, input.length);
     if (code !== 0) return null;
-    return new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), this.x.engine_samples_len()).slice();
+    return new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr() >>> 0, this.x.engine_samples_len()).slice();
   }
 
   /** The flight with no burn from `from` on (cone's other arguments): where the craft goes if nothing more is done. */
@@ -438,7 +461,7 @@ export class CoreEngine {
     const [outcome, digest, steps, finalT, finalState, ...reason] = rep.split('\n');
     const n = this.x.engine_samples_len();
     // Copy out: the view is invalidated by the next call (or memory growth).
-    const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr(), n).slice();
+    const samples = new Float64Array(this.x.memory.buffer, this.x.engine_samples_ptr() >>> 0, n).slice();
     return {
       outcome,
       digest,
