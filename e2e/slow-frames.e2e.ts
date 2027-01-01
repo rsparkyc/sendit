@@ -22,7 +22,7 @@ test('frames slower than 200 ms are measured, and the still page keeps their rat
   await page.goto(`${BASE}/#t=0&frame=in:earth&focus=earth&dist=4e7`);
   await page.waitForFunction(() => (window as any).sendit?.store.get().loadingTarget === null, null, { timeout: 60_000 });
   const interval = () => page.evaluate(() => (window as any).sendit.metrics.frameIntervalMs as number);
-  await expect.poll(interval, { timeout: 15_000 }).toBeGreaterThanOrEqual(SLOW);
+  await expect.poll(interval).toBeGreaterThanOrEqual(SLOW);
   const fps = async () => Number(/(\S+) fps/.exec((await page.locator('.perf').textContent()) ?? '')?.[1]);
   await expect.poll(fps).toBeGreaterThan(0);
   // Standing still, a frame is drawn once a second: that wait is not a frame's time.

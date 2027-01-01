@@ -10,6 +10,7 @@
 import { expect, test, type Page } from './test';
 import { allWindows, openWindow, reveal, setFlightLength, windowOf } from './windows';
 import { flyGeo, solveGeo } from './geo';
+import { frames, settleCamera } from './view';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/features';
@@ -98,7 +99,7 @@ test.describe('desktop', () => {
     expect(eq.filter((c: any) => c.a).length).toBeGreaterThan(1);
     // Markers near the cursor only, with the time to the next one.
     await page.evaluate(() => (window as any).sendit.camera.setDistance(4e7, true));
-    await page.waitForTimeout(500);
+    await frames(page, 1);
     const pn = page.locator('.label.pnode');
     expect(await pn.count()).toBeGreaterThan(0);
     expect(await pn.count()).toBeLessThanOrEqual(3);
@@ -118,7 +119,7 @@ test.describe('desktop', () => {
     await page.screenshot({ path: `${SHOTS}/1-nodes-equator-overlays.png` });
     await allWindows(page, false); // (no marker is drawn under one)
     // Selecting a node marker moves the cursor there and offers "add node here".
-    await page.waitForTimeout(400); // drawn without them
+    await frames(page, 1); // drawn without them
     const first = page.locator('.label.pnode:not(.occluded) .text:visible').first();
     await first.click({ force: true });
     await expect(page.locator('.tap-pop')).toBeVisible();
@@ -130,8 +131,7 @@ test.describe('desktop', () => {
     // The popover makes way for the window opened next to it.
     const [pop, map] = [(await page.locator('.tap-pop').boundingBox())!, (await windowOf(page, 'map').boundingBox())!];
     expect(pop.x >= map.x + map.width || map.x >= pop.x + pop.width || pop.y >= map.y + map.height || map.y >= pop.y + pop.height).toBe(true);
-    await page.waitForFunction(() => (window as any).sendit.crossingLabel().includes('Moon'));
-    await page.waitForTimeout(300);
+    await page.waitForFunction(() => (window as any).sendit.crossingLabel().includes('Moon') && !(window as any).sendit.lines.pending());
     const mo = await page.evaluate(() => (window as any).sendit.crossings().map((c: any) => ({ t: c.t, i: c.inclinationDeg })));
     expect(mo.length).toBeGreaterThan(2);
     const indepM = await relInclination(page, mo[1].t - epoch, 'moon');
@@ -153,7 +153,7 @@ test.describe('desktop', () => {
     expect(await page.evaluate(() => (window as any).sendit.store.get().frame.kind)).toBe('surface');
     // Still over one longitude.
     await page.evaluate(() => (window as any).sendit.camera.setDistance(2.2e8, true));
-    await page.waitForTimeout(600);
+    await frames(page, 1);
     const pts = await page.evaluate(() => [1.5, 3, 4.5].map((d) => (window as any).sendit.screenAt(d * 86400)));
     const spread = Math.max(...pts.map((p: any) => Math.hypot(p.x - pts[0].x, p.y - pts[0].y)));
     expect(spread).toBeLessThan(6);
@@ -172,7 +172,7 @@ test.describe('desktop', () => {
     for (const v of ['rev1', 'time', 'all', 'auto']) {
       await (await reveal(page, '.span-sel')).selectOption(v);
       if (v === 'time') await enter(page, 'input[aria-label="Time drawn after the last burn"]', '0.25');
-      await page.waitForTimeout(400);
+      await frames(page, 1);
       ends.push(await page.evaluate(() => (window as any).sendit.drawn().t));
       await page.screenshot({ path: `${SHOTS}/3-span-${v}.png` });
       expect(await page.evaluate(() => (window as any).sendit.store.get().replay.result.digest)).toBe(digest);
@@ -186,6 +186,7 @@ test.describe('desktop', () => {
     for (const [id, lat, lon] of [['cape-canaveral', 28.5619, -80.5772], ['kourou', 5.239, -52.7686]] as const) {
       await page.evaluate(([la, lo]) => { const c = (window as any).sendit.camera; c.azimuth = (lo * Math.PI) / 180; c.elevation = (la * Math.PI) / 180; c.setDistance(9.5e6, true); }, [lat, lon]);
       await page.waitForTimeout(2500); // high-tier texture
+      await frames(page, 1);
       await expect(page.locator(`.label[data-key="site:${id}"] .dot`)).toBeVisible();
       expect(await page.locator(`.label[data-key="site:${id}"]`).getAttribute('class')).not.toContain('occluded');
       await page.screenshot({ path: `${SHOTS}/4-site-${id}.png` });
@@ -199,7 +200,7 @@ test.describe('desktop', () => {
     let occluded = 0;
     for (let k = 0; k < 12 && occluded === 0; k++) {
       await page.evaluate((a) => { const c = (window as any).sendit.camera; c.azimuth = a; c.elevation = 0.02; c.setDistance(1.6e7, true); }, (k * Math.PI) / 6);
-      await page.waitForTimeout(400);
+      await frames(page, 1);
       occluded = await page.locator('.label.occluded').count();
     }
     console.log(`occluded markers in view: ${occluded}`);
@@ -231,7 +232,7 @@ test.describe('desktop', () => {
       w.store.set({ t: pe.t, paused: true, loadingTarget: pe.t });
     });
     await settled(page);
-    await page.waitForTimeout(300);
+    await frames(page, 1);
     const st = await status();
     const pe = await lastPe();
     console.log(`status: ${st} | last periapsis row: ${pe}`);
@@ -308,10 +309,10 @@ test.describe('desktop', () => {
     });
     const freeCx = () => page.evaluate(() => { const f = (window as any).sendit.layout.freeRect(); return (f.left + innerWidth - f.right) / 2; });
     await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('earth') }); });
-    await page.waitForTimeout(800);
+    await settleCamera(page);
     expect(Math.abs((await focusX()) - (await freeCx()))).toBeLessThan(4);
     await page.setViewportSize({ width: 1500, height: 720 });
-    await page.waitForTimeout(800);
+    await settleCamera(page);
     expect(Math.abs((await focusX()) - (await freeCx()))).toBeLessThan(4);
   });
 

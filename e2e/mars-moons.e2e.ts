@@ -30,11 +30,11 @@ test('named near Mars, and out of the way from afar', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, 't=2027-01-01T12:00:00&frame=in:mars&focus=mars&dist=8e7');
   await page.screenshot({ path: `${SHOTS}/mars-near.png` });
-  expect(await names(page)).toEqual(expect.arrayContaining(['Mars', 'Phobos', 'Deimos']));
+  await expect.poll(() => names(page)).toEqual(expect.arrayContaining(['Mars', 'Phobos', 'Deimos']));
   await open(page, 't=2027-01-01T12:00:00&frame=in:sun&focus=mars&dist=5e10');
   await page.screenshot({ path: `${SHOTS}/mars-far.png` });
+  await expect.poll(() => names(page)).toContain('Mars');
   const far = await names(page);
-  expect(far).toContain('Mars');
   expect(far.filter((n) => n === 'Phobos' || n === 'Deimos')).toEqual([]);
 });
 

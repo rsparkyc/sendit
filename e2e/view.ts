@@ -9,10 +9,13 @@
  */
 import { expect, type Page } from '@playwright/test';
 
-/** Wait until the app has drawn `k` more frames. */
+/**
+ * Wait until the app has drawn `k` more frames. After a change to the store, the camera or the page, one is enough for the map,
+ * its names and its positions on screen to be of that change, however slow the machine (an idle map draws once a second).
+ */
 export async function frames(page: Page, k = 2): Promise<void> {
   const n0 = await page.evaluate(() => (window as any).sendit.renders());
-  await page.waitForFunction(([n, kk]) => (window as any).sendit.renders() >= n + kk, [n0, k] as const, { timeout: 10_000 });
+  await page.waitForFunction(([n, kk]) => (window as any).sendit.renders() >= n + kk, [n0, k] as const, { timeout: 60_000 });
 }
 
 /** Wait until the camera has stopped moving (focus glides and zoom smoothing take seconds) and that view is drawn. */

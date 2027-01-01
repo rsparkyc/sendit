@@ -59,9 +59,8 @@ test('desktop: atmosphere and clouds exist, the cloud tier loads', async ({ page
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, 't=0&frame=in:earth&focus=earth&dist=2e7');
   await view(page, 3.2 * R, 0.6);
+  await expect.poll(() => layers(page)).toMatchObject({ atmosphere: true, clouds: true });
   const l = await layers(page);
-  expect(l.atmosphere).toBe(true);
-  expect(l.clouds).toBe(true);
   expect(l.cloudTiers[0]).toBe(1024);
   const top = l.cloudTiers.at(-1);
   // The bundled tier, then (when the build streamed tiers) the 2048 one once the page is idle.

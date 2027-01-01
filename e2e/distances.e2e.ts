@@ -18,6 +18,7 @@
 import { expect, test, type Page } from './test';
 import { allWindows, closeWindow, openWindow, reveal, unfold } from './windows';
 import { flyGeo, solveGeo } from './geo';
+import { frames } from './view';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/distances';
@@ -66,6 +67,7 @@ async function node(page: Page, t: number, pro: number, nrm = 0): Promise<void> 
 async function setTime(page: Page, tm: number): Promise<void> {
   await page.evaluate((t) => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + t, paused: true }); }, tm);
   await page.waitForTimeout(400);
+  await frames(page, 1);
 }
 
 /** Hover the drawn trajectory at mission time tm and click it (pinned popover); returns both readouts. */
@@ -73,8 +75,7 @@ async function trajectoryReadouts(page: Page, tm: number): Promise<string[]> {
   const out: string[] = [];
   await page.evaluate(() => (window as any).sendit.camera.setDistance(4e7, true));
   // Wait for drawn frames (not wall time): screen positions read after this match the camera, also under load.
-  const n0 = await page.evaluate(() => (window as any).sendit.renders());
-  await page.waitForFunction((n) => (window as any).sendit.renders() >= n + 3, n0, { timeout: 15_000 }).catch(() => {});
+  await frames(page, 3);
   // A point near tm that is on screen and not behind a body (the readouts are for that point's time).
   const p = await page.evaluate((t0) => {
     const w = (window as any).sendit;
@@ -88,10 +89,10 @@ async function trajectoryReadouts(page: Page, tm: number): Promise<string[]> {
   await page.mouse.move(p.x + 200, p.y + 200);
   await page.mouse.move(p.x, p.y, { steps: 4 });
   const hover = page.locator('.hover-read');
-  await hover.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  await hover.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {});
   if (await hover.isVisible()) out.push(`[hover] ${await hover.innerText()}`);
   await page.mouse.click(p.x, p.y);
-  await page.waitForTimeout(200);
+  await frames(page, 1);
   const pop = page.locator('.tap-pop');
   if (await pop.isVisible()) out.push(`[pinned] ${await pop.innerText()}`);
   await page.keyboard.press('Escape');
@@ -161,6 +162,7 @@ async function audit(page: Page, name: string, tm: number | null): Promise<strin
     await page.waitForTimeout(500);
     await allWindows(page, true);
     await page.waitForTimeout(200);
+    await frames(page, 1);
     all.push(...(await collect(page)));
     await allWindows(page, false);
     if (tm !== null) all.push(...(await trajectoryReadouts(page, tm)));
@@ -260,6 +262,7 @@ const SCENARIOS: { name: string; setup: (page: Page) => Promise<number | null> }
       await fresh(page);
       await page.evaluate(() => (window as any).sendit.store.set({ frame: { kind: 'barycentric' }, focus: (window as any).sendit.bodies.indexOf('jupiter') }));
       await page.waitForTimeout(400);
+      await frames(page, 1);
       return null;
     },
   },
@@ -280,6 +283,7 @@ test.describe('distance convention audit', () => {
       await page.setViewportSize(SIZES.desktop);
       await (await reveal(page, '.dist-sel')).selectOption('radius');
       await page.waitForTimeout(400);
+      await frames(page, 1);
       const badRad = await audit(page, `${sc.name}-radius`, tm);
       expect(badAlt).toEqual([]);
       expect(badRad).toEqual([]);

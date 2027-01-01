@@ -2,8 +2,9 @@
  * The flight's drawn line is a smooth curve in a low orbit (smooth-path.ts): also on a flight of years, whose samples lie some 12
  * degrees apart there, wherever the time cursor goes, and in frames that turn. And what dragging a burn costs for each line drawn.
  */
-import { expect, test, type Page } from './test';
+import { expect, test, type Locator, type Page } from './test';
 import { settled } from './flight';
+import { frames } from './view';
 import { holdResults, installHold, releaseHeld, releaseOne, releaseResults } from './hold-results';
 
 const BASE = 'http://localhost:4173';
@@ -27,6 +28,17 @@ const line = (page: Page): Promise<Line> => page.evaluate(() => {
   }
   return { count: times.length, samples: s.replay.samples.length / 8, turn: (turn * 180) / Math.PI, off };
 });
+/** Turn the camera until the gizmo's handle is in sight, looking only at what is drawn; then all lines are there. */
+const turnTo = async (page: Page, handle: Locator) => {
+  await expect(async () => {
+    await frames(page, 1);
+    const seen = await handle.isVisible();
+    if (!seen) await page.evaluate(() => { (window as any).sendit.camera.azimuth += 0.8; });
+    expect(seen).toBe(true);
+  }).toPass({ timeout: 120_000 });
+  await page.waitForTimeout(1000);
+  await settled(page);
+};
 const lookAt = async (page: Page, day: number) => {
   await page.evaluate((d) => { const w = (window as any).sendit, e = w.store.get().plan.epoch; w.store.set({ paused: true, t: e + d * 86400 }); }, day);
   await settled(page);
@@ -119,11 +131,7 @@ test('the coast past a dragged burn is as smooth after the release as before the
   });
   await settled(page);
   const handle = page.getByTestId('gizmo-prograde-plus'), grip = page.getByTestId('gizmo-time');
-  await expect(async () => {
-    if (!(await handle.isVisible())) await page.evaluate(() => { (window as any).sendit.camera.azimuth += 0.8; });
-    await expect(handle).toBeVisible({ timeout: 2000 });
-  }).toPass({ timeout: 60_000 });
-  await page.waitForTimeout(1000);
+  await turnTo(page, handle);
   const before = await cornersOf(page);
   expect(before.coast[1], 'before the drag').toBeLessThan(1.1);
   const dv = () => page.evaluate(() => JSON.stringify((window as any).sendit.store.get().plan.burns[0]));
@@ -162,11 +170,7 @@ test('dragging the last burn of a long flight works out only what comes after it
   });
   await settled(page);
   const handle = page.getByTestId('gizmo-prograde-plus'), grip = page.getByTestId('gizmo-time');
-  await expect(async () => {
-    if (!(await handle.isVisible())) await page.evaluate(() => { (window as any).sendit.camera.azimuth += 0.8; });
-    await expect(handle).toBeVisible({ timeout: 2000 });
-  }).toPass({ timeout: 60_000 });
-  await page.waitForTimeout(1000);
+  await turnTo(page, handle);
   const samples = (await line(page)).samples;
   expect(samples).toBeGreaterThan(15_000);
   // How often the ephemeris is asked for each line that is made: for all the bodies (the line, the events), and for some (the crossings of the equator).
@@ -219,11 +223,7 @@ test('dragging a burn with a long flight after it works out only what the previe
   });
   await settled(page);
   const handle = page.getByTestId('gizmo-prograde-plus'), grip = page.getByTestId('gizmo-time');
-  await expect(async () => {
-    if (!(await handle.isVisible())) await page.evaluate(() => { (window as any).sendit.camera.azimuth += 0.8; });
-    await expect(handle).toBeVisible({ timeout: 2000 });
-  }).toPass({ timeout: 60_000 });
-  await page.waitForTimeout(1000);
+  await turnTo(page, handle);
   const after = await page.evaluate(() => { const s = (window as any).sendit.store.get(), x = s.replay.samples, from = s.plan.epoch + s.plan.burns[0].start; let n = 0; for (let i = 0; i < x.length; i += 8) if (x[i] > from) n++; return n; });
   expect(after).toBeGreaterThan(10_000);
   // Bodies looked up in the ephemeris, and vertices sent to the graphics card, for each line that is made.
@@ -294,11 +294,7 @@ test('the orbit after a dragged burn follows the handle, however long the flight
   });
   await settled(page);
   const handle = page.getByTestId('gizmo-prograde-plus'), grip = page.getByTestId('gizmo-time');
-  await expect(async () => {
-    if (!(await handle.isVisible())) await page.evaluate(() => { (window as any).sendit.camera.azimuth += 0.8; });
-    await expect(handle).toBeVisible({ timeout: 2000 });
-  }).toPass({ timeout: 60_000 });
-  await page.waitForTimeout(1000);
+  await turnTo(page, handle);
   // Without the graphics, which are slow in software: with fewer frames than previews any way of flying these would do.
   await page.evaluate(() => { (window as any).sendit.scene.renderer.render = () => {}; });
   // The values the burn is given, and those whose orbit after it is drawn: the first is what the hand does, the second what the eye sees. (Redrawing
@@ -371,11 +367,7 @@ test('the line drawn during a drag has no corner where one edit\'s flight ends a
   });
   await settled(page);
   const handle = page.getByTestId('gizmo-prograde-plus'), grip = page.getByTestId('gizmo-time');
-  await expect(async () => {
-    if (!(await handle.isVisible())) await page.evaluate(() => { (window as any).sendit.camera.azimuth += 0.8; });
-    await expect(handle).toBeVisible({ timeout: 2000 });
-  }).toPass({ timeout: 60_000 });
-  await page.waitForTimeout(1000);
+  await turnTo(page, handle);
   const before = await onScreen(page);
   expect(before.vertices).toBeGreaterThan(20_000);
   expect(before.corners, 'before the drag').toBe(0);

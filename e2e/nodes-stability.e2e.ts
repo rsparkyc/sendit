@@ -17,6 +17,7 @@
  */
 import { expect, test, type Page } from './test';
 import { solveGeo } from './geo';
+import { frames } from './view';
 
 const BASE = 'http://localhost:4173';
 
@@ -106,7 +107,7 @@ for (const width of [360, 460]) {
       await page.locator('.nodes .node-detail').getByRole('button', { name: '0.1', exact: true }).click();
       await page.locator('.nodes .node-detail > .ui-fold > summary').click(); // the readout, open
       await step.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(300);
+      await frames(page, 1);
       const b = (await step.boundingBox())!;
       const handle = await step.elementHandle();
       // The panel's rows fit inside it: none is wider than the panel's content box (clipped by the window).
