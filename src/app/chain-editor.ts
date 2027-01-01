@@ -56,7 +56,7 @@ import { MapRoom } from './map-room';
 import { stopDrag } from './stop-drag';
 import { NumberField } from './number-field';
 import { openingChain } from './opening-chain';
-import { setDated, settledStops, type DatedStop, type KnownReturns } from './return-dates';
+import { loadingOf, setByFlight, setDated, settledStops, type DatedStop, type KnownReturns } from './return-dates';
 import type { ChainThere } from './moon-editor';
 import { chainArrival, hasTour, looseCapture, moonsTooSmall, type FoundArrival } from './moon-view';
 import { DAY } from './time';
@@ -545,16 +545,27 @@ export class ChainEditor {
     // (That is no change of the player's: a search under way goes on.)
     const searched = moved && this.searching && this.asSearched();
     if (moved) this.setTimes(now.map((x) => x.t));
-    now.forEach(({ guessed, dated }, i) => {
-      const s = this.stops[i];
-      delete s.guessed;
-      delete s.dated;
-      if (guessed !== undefined) s.guessed = guessed;
-      if (dated) s.dated = dated;
-    });
+    this.setLoading(now);
     if (searched) this.searchedSet = this.playerSet();
     if (moved && this.active >= 0) this.rest = this.whole(this.active);
     return moved;
+  }
+
+  /** How each stop's date was come by while positions load: as in `of`. */
+  private setLoading(of: readonly DatedStop[]): void {
+    this.stops.forEach((s, i) => {
+      delete s.guessed;
+      delete s.dated;
+      Object.assign(s, loadingOf(of[i]));
+    });
+  }
+
+  /**
+   * Before a date or a dot is moved: what the returns are now, guessed or exact. (Dates that were found can be exact while the page has no
+   * positions for them: a date typed then would be off by what the guess is.)
+   */
+  private settleFirst(): void {
+    if (this.settleReturns()) this.syncDates();
   }
 
   /** What a player sets: the departure and the flight times, not when a return ends (that is worked out once its planet's positions are there). */
@@ -576,6 +587,7 @@ export class ChainEditor {
   /** Reset leg i (1-based) to its reference flight time, later stops following. */
   private resetLeg(i: number): void {
     if (i < 1 || i >= this.stops.length) return;
+    setByFlight(this.stops, i);
     this.setTof(i, Math.max(30 * this.view.tick, this.legRef(i)));
   }
 
@@ -614,7 +626,14 @@ export class ChainEditor {
     const c = moveStop(was, i, to, (a, b) => this.next(0, a, b));
     if (c !== was) {
       this.remember();
-      this.stops = c.seq.map((id, k) => ({ id, t: c.times[k] }));
+      const old = this.stops;
+      const now = old.slice();
+      now.splice(to, 0, ...now.splice(i, 1));
+      this.stops = c.seq.map((id, k) => ({ id, t: c.times[k], ...loadingOf(now[k]) }));
+      // (A leg between other stops than before has a flight time of its own.)
+      now.forEach((s, k) => {
+        if (k > 0 && old.indexOf(s) !== old.indexOf(now[k - 1]) + 1) setByFlight(this.stops, k);
+      });
       this.legs = c.legs;
       this.changed();
     }
@@ -871,6 +890,7 @@ export class ChainEditor {
     this.legs.splice(Math.max(0, i - 1), 1);
     if (i > 0 && i < this.stops.length) {
       // The merged leg starts at its Hohmann time; legs after it keep their flight times.
+      setByFlight(this.stops, i);
       tofs.splice(i - 1, 2, Math.max(30 * this.view.tick, this.legRef(i)));
       for (let j = i; j < this.stops.length; j++) this.stops[j].t = this.stops[j - 1].t + tofs[j - 1];
     }
@@ -1081,6 +1101,7 @@ export class ChainEditor {
    * stays. The steps of one burst are one change to undo. Returns why not, if it cannot be.
    */
   private setStop(i: number, t: number, step: boolean): string | null {
+    this.settleFirst();
     // (Midnights of two clocks are a minute apart: that much short of it is still that many days. setFlightTime sees to the rest.)
     if (i > 0 && !(t - this.time(i - 1) >= this.minTof - Math.min(DAY_SLACK, this.view.tick / 100))) return `Stop ${i + 1} must come at least ${this.view.long(this.minTof)} after stop ${i}.`;
     this.rememberRun(i, step);
@@ -1138,6 +1159,7 @@ export class ChainEditor {
       snap: (p, from) => this.snapDot(k, p, from),
       preview: (p) => this.preview(k, p),
       begin: () => {
+        this.settleFirst();
         this.remember();
         this.active = k;
         this.rest = this.whole(k);
@@ -1150,6 +1172,7 @@ export class ChainEditor {
       },
       key: (dx, dy, big, repeat) => {
         // Holding a key down is one change to undo.
+        this.settleFirst();
         if (!repeat) this.remember();
         const step = KEY_DAYS[big ? 1 : 0] * this.view.tick;
         const t = this.whole(k);
@@ -1188,7 +1211,13 @@ export class ChainEditor {
 
   /** Move leg k's (0-based) dot; null leaves that axis alone. `off`: the part of a day it is off whole days, on the free-flyby line. */
   private place(k: number, dep: number | null, tof: number | null, off?: PlotPoint): void {
-    this.setTimes(this.timesWith(k, dep, tof, this.active === k ? this.rest : this.whole(k)));
+    const was = this.active === k ? this.rest : this.whole(k);
+    this.setTimes(this.timesWith(k, dep, tof, was));
+    // Across is a date: the one the dot is left on, as if it had been typed. Up and down is a flight time, which is what stays; but whole days
+    // from a date that was typed are another such date.
+    if (dep !== null && Math.abs(dep - was[k]) > 1e-3) setDated(this.stops, k);
+    const days = tof === null ? 0 : (tof - (was[k + 1] - was[k])) / this.view.tick;
+    if (Math.abs(days - Math.round(days)) * this.view.tick > 1e-3) setByFlight(this.stops, k + 1);
     const s = this.lineStop(k);
     if (off && s !== null) this.stops[s].free = off.x ? { at: stretchedLeg(resonantFlags(this.legs), k) + 1, by: off.x * this.view.tick } : { at: k + 1, by: off.y * this.view.tick };
     this.moved();
@@ -1258,6 +1287,9 @@ export class ChainEditor {
       h.stops.forEach((s, i) => {
         this.stops[i].free = s.free;
       });
+      // (Positions may have come during the drag.)
+      this.setLoading(h.stops);
+      this.settleReturns();
     }
     this.moved();
   }
@@ -1930,10 +1962,7 @@ export class ChainEditor {
       if (!after) this.remember();
       this.setTimes(r!.times);
       // (Returns too are on their exact dates there.)
-      for (const x of this.stops) {
-        delete x.guessed;
-        delete x.dated;
-      }
+      this.setLoading(this.stops.map(({ t }) => ({ t })));
       this.foundTimes = r!.times;
       const cranks = this.legs.some((l, i) => l.crank !== r!.legs![i].crank);
       this.legs = r!.legs!.map((l) => ({ ...l }));
