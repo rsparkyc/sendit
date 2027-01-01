@@ -28,7 +28,7 @@ import { findBody, minFlybyAltitude, parkingAltitude } from './bodies';
 import { bodyReturnTime, evaluateChain, legRetrograde, progradeTransferAngle, resonantLeg, type ChainOptions, type ChainResult, type LegSpec } from './flyby';
 import { captureDv, cross, departureDv, unit, type Vec3 } from './kepler';
 import { lambertInto, solveLambert } from './lambert';
-import { pairMu, systemOf } from './system';
+import { pairMu, systemOf, type System } from './system';
 
 const DAY = 86400;
 const TAU = 2 * Math.PI;
@@ -76,20 +76,43 @@ export const aimMiss = (r: ChainResult, a: LegAim): number => {
   return Math.abs(out - a.out) + Math.abs(into - a.in);
 };
 
+/** How many times faster than a ship that only just escapes the center one may cross from orbit to orbit. */
+const FASTER = 2;
+
+/**
+ * The least time worth looking at for leg i of a chain where the ship can be fast, s; elsewhere Infinity. A pass changes a ship's
+ * speed by at most the speed of a circular orbit at the lowest safe altitude. Where that is more than the body's own speed about
+ * the center (Jupiter: 42 km/s of 13; the Earth: 8 of 30) a ship can leave it on a hyperbola, and it stays fast past whatever
+ * it passes next. Then a Hohmann time says little: Voyager 2 took 21, 16 and 6% of it from Jupiter to Saturn, Uranus and Neptune.
+ * What does is the time straight out (or in) between the two orbits at escape speed; the least is that, `FASTER` times as fast.
+ */
+export function flungTime({ members, center }: System, seq: readonly string[], i: number): number {
+  const [from, to] = [seq[i], seq[i + 1]].map((id) => members.find((m) => m.id === id));
+  const flung = seq.slice(0, i + 1).some((id) => members.some((m) => m.id === id && m.gm / m.minRadius > center.gm / m.a));
+  if (!flung || !from || !to || from === to) return Infinity;
+  return (Math.SQRT2 / 3) * (Math.abs(to.a ** 1.5 - from.a ** 1.5) / Math.sqrt(center.gm)) / FASTER;
+}
+
 /**
  * Flight times worth looking at for a leg, s: `reference` its Hohmann time (or period), `turn` the time of a revolution, for
  * legs of `revs` whole ones. Long ones matter: Venus to Earth the far way around, in some 700 days, can beat everything
- * near the 146 of its Hohmann transfer. `tick`: the system's (system.ts).
+ * near the 146 of its Hohmann transfer. `tick`: the system's (system.ts). `fastest`: `flungTime`, for a leg without revolutions.
  */
-export function flightTimes(reference: number, turn: number, revs: number, tick = DAY): [number, number] {
+export function flightTimes(reference: number, turn: number, revs: number, tick = DAY, fastest = Infinity): [number, number] {
   const long = Math.min(reference + 1100 * tick, Math.max(2.5 * reference, reference + 730 * tick));
-  return [0.35 * reference + 0.6 * revs * turn, long + 1.5 * revs * turn];
+  const short = 0.35 * reference;
+  return [revs ? short + 0.6 * revs * turn : Math.min(short, fastest), long + 1.5 * revs * turn];
 }
 
 /** Ticks between the dates looked at for a body: so many steps in its year, within these limits. */
 const STEPS = 45;
 const STEP_DAYS = [2.5, 16] as const;
-/** What dates half a step away can make up for: v-infinity, m/s per tick of step (times the system's `speed`), and periapsis, as a share of it. */
+/**
+ * A farther body, all of whose flights are long, has longer steps: this part of the shortest. A day less on a flight changes its
+ * speeds by about one part in its length, so these steps make up for no more than 16 days do on the shorter flights.
+ */
+const STEP_OF_FLIGHT = 1 / 25;
+/** What dates half a step away can make up for: v-infinity, m/s per tick of step (times the system's `speed`; of the longer steps as of 16), and periapsis, as a share of it. */
 const SLACK_V = 40;
 const SLACK_R = 0.35;
 /** As flyby.ts's penalty for a flyby that is too low, m/s for all of the lowest safe radius. */
@@ -184,7 +207,13 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     return TAU * Math.sqrt((a * a * a) / muB);
   });
   /** Whole ticks and halves, so that the same dates come up in every search. */
-  const step = period.map((p) => (Math.round(2 * Math.max(STEP_DAYS[0], Math.min(STEP_DAYS[1], p / tick / STEPS))) / 2) * tick);
+  const step = period.map((p, i) => {
+    // (The shortest flight to or from it; a return is no flight that could be another length.)
+    const flights = [i - 1, i].flatMap((k) => (legs[k] && !legs[k].resonance ? [search.tof[k][0]] : []));
+    const most = Math.max(STEP_DAYS[1], (Math.min(...flights) / tick) * STEP_OF_FLIGHT);
+    return (Math.round(2 * Math.max(STEP_DAYS[0], Math.min(flights.length ? most : STEP_DAYS[1], p / tick / STEPS))) / 2) * tick;
+  });
+  const slackV = step.map((s) => SLACK_V * speed * Math.min(STEP_DAYS[1], s / tick));
   const grid = (lo: number, hi: number, s: number): number[] => {
     const out: number[] = [];
     for (let k = Math.ceil(lo / s); k * s <= hi; k++) out.push(k * s);
@@ -198,13 +227,13 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   });
 
   /** What a flyby at stop i costs, less what dates within a step can make up for: from (x, y, z, size) at a to the same at b. */
-  const pass = (i: number, slackV: number, slackR: number, a: Float64Array, p: number, b: Float64Array, q: number): number => {
+  const pass = (i: number, slack: number, slackR: number, a: Float64Array, p: number, b: Float64Array, q: number): number => {
     const u = a[p + 3], w = b[q + 3];
     const c = (a[p] * b[q] + a[p + 1] * b[q + 1] + a[p + 2] * b[q + 2]) / (u * w);
     const half = Math.sqrt(Math.max(0, (1 - c) / 2));
     const rp = half > 0 ? (gm[i] / (u * w)) * (1 / half - 1) : Infinity;
     const low = 1 - (rp * (1 + slackR)) / rMin[i];
-    const more = Math.abs(w - u) - slackV;
+    const more = Math.abs(w - u) - slack;
     let cost = low > 0 ? tooLow * low : 0;
     if (more > 0) {
       const k = (2 * gm[i]) / Math.max(rp, rMin[i]);
@@ -221,6 +250,8 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   if (!dep.length) dep = [(search.from + search.to) / 2];
   // (The end itself is where the next chunk of planet positions begins, which there may not be.)
   const latest = Math.min(search.range.to - 1, search.until ?? Infinity);
+  /** The least time from the end of leg i to the last stop: what ends too late for that is not looked at. (Of a return somewhat less than it takes.) */
+  const rest = legs.map((_, i) => legs.slice(i + 1).reduce((a, l, k) => a + (l.resonance ? 0.7 * (l.resonance === 'half' ? 0.5 : l.resonance.m) * period[i + 1 + k] : search.tof[i + 1 + k][0]), 0));
   let evaluations = 0;
   segments.forEach(({ at: i, returns }, k) => {
     const spec = legs[i];
@@ -228,7 +259,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     const [short, long] = search.tof[i];
     const first = dep.reduce((a, b) => Math.min(a, b), Infinity);
     const last = dep.reduce((a, b) => Math.max(a, b), -Infinity);
-    const arr = grid(first + short, Math.min(latest, last + long), step[i + 1]);
+    const arr = grid(first + short, Math.min(latest - rest[i], last + long), step[i + 1]);
     // The returns after it: when each ends, for each date the leg arrives; and the cranks to try.
     const cranks = returns.length > 1 ? CRANKS_EACH : CRANKS;
     const angles = returns.map((r) => {
@@ -250,7 +281,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     const ways = new Ways();
     const from = new Int32Array(dep.length + 1);
     const used = new Uint8Array(arr.length);
-    const [sV, sR] = [SLACK_V * speed * (step[i + 1] / tick), SLACK_R];
+    const [sV, sR] = [slackV[i + 1], SLACK_R];
     const tmp = new Float64Array(8);
     const aimed = aim && aim.leg === i ? aim : null;
     /** One Lambert solution: with every return after it. */
@@ -360,7 +391,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
       continue;
     }
     const stop = segments[k + 1].at;
-    const [sV, sR] = [SLACK_V * speed * (step[stop] / tick), SLACK_R];
+    const [sV, sR] = [slackV[stop], SLACK_R];
     // Cheapest first: once the rest alone costs more than the best so far there is nothing left to find.
     const order = new Int32Array(next.ways.n);
     for (let w = 0; w < order.length; w++) order[w] = w;
@@ -414,6 +445,8 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     if (!(c.times[0] >= search.range.from && c.times[n - 1] <= latest)) return null;
     return evaluateChain(ephem, bodies, seq, c.times, { ...opts, legs: c.legs });
   };
+  /** (Where the steps are longer, farther apart by as much: else all picks of a stretch are the same tour.) */
+  const apart = free.map((i) => PICKS_APART * (i < 0 || legs[i].resonance ? 1 : Math.max(1, step[i + 1] / tick / STEP_DAYS[1])));
   interface Start { x: number[]; legs: LegSpec[]; c: number }
   const starts: Start[] = [];
   const stretches = new Map<number, { w: number; d: number }[]>();
@@ -447,7 +480,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
         o = ways.next[o];
       }
       for (const i of free) if (i >= 0) x.push(legs[i].resonance ? 10 * (mine[i].crank ?? 0) : tof[i] / tick);
-      if (picked.some((p) => p.every((q, j) => Math.abs(q - x[j]) < PICKS_APART))) continue;
+      if (picked.some((p) => p.every((q, j) => Math.abs(q - x[j]) < apart[j]))) continue;
       picked.push(x);
       starts.push({ x, legs: mine, c: Infinity });
     }

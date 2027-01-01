@@ -346,3 +346,49 @@ test('exploring zoomed in: marks come apart, no drag is a step, a click takes wh
   expect(await pic.boundingBox()).toEqual(plain);
   expect(errors).toEqual([]);
 });
+
+test('exploring for longer than there are planet positions: the map says so at once, and Find dates when nothing can fit', async ({ page }) => {
+  const { pl, errors } = await graph(page);
+  const text = pl.locator('.pl-where-text .pl-room > :last-child');
+  const status = pl.locator('.pl-chain-status');
+  const trail = pl.getByRole('group', { name: 'Steps so far' }).locator('button, b');
+  /** Have the positions end so many years after the mission starts, and say which date that is. */
+  const endAfter = (years: number) => page.evaluate((y) => {
+    const { sendit } = window as any, ui = sendit.planner.chainUi;
+    ui.range = { ...ui.range, to: ui.host.plan().epoch + y * 365.25 * 86400 };
+    return ui.view.date(ui.range.to) as string;
+  }, years);
+  const far = await endAfter(30);
+  await pl.getByRole('button', { name: 'Explore', exact: true }).click();
+  await pl.getByRole('button', { name: /^Enlarge/ }).click();
+  const names = ['Earth'];
+  for (const name of ['Jupiter', 'Saturn', 'Uranus', 'Neptune']) {
+    const [{ at }] = await measure(pl.locator('.pl-where'), [`.pl-target[data-body="${name.toLowerCase()}"]`]);
+    await page.mouse.move(...at);
+    await expect(text).toContainText(name);
+    await page.mouse.click(...at);
+    await page.mouse.move(2, 2);
+    await expect(trail).toHaveText([...names, name]);
+    names.push(name);
+    // To Saturn there is time.
+    if (name === 'Saturn') await expect(text).not.toContainText('positions end');
+  }
+  await expect(text).toContainText(`Planet positions end ${far}`);
+  await expect(text).toContainText(/This ends \d{4}-\d\d-\d\d: only faster ways fit/);
+  await page.screenshot({ path: `${SHOTS}/5g-explore-long.png` });
+  await pl.getByRole('button', { name: /^Smaller/ }).click();
+  const cut = await text.evaluate((e) => e.scrollWidth - e.clientWidth);
+  expect(cut).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `${SHOTS}/5h-explore-long-small.png` });
+
+  // Not even the fastest fit: no search, and no advice that would not help.
+  const near = await endAfter(4);
+  await pl.getByRole('button', { name: 'Find dates' }).click();
+  await expect(status).toHaveAttribute('data-search', 'none');
+  await expect(status).toContainText(/As explored it takes [\d.]+ years, and even the fastest flights/);
+  await expect(status).toContainText(`planet positions do, on ${near}`);
+  await expect(text).toContainText('go back a step, or leave earlier');
+  await expect(text).not.toContainText('wider');
+  await expect(trail).toHaveText(names);
+  expect(errors).toEqual([]);
+});

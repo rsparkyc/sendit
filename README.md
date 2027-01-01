@@ -788,6 +788,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
       An orbit crosses a circle twice, so all ways to fly the steps that meet the planets are kept (`Way`), and the time shown is that of the shortest: it can change with a later step.
     - The chain, its dates and the plan are not touched; "Explore" again shows the chain, and what was explored is kept until the page is left. "Find dates" looks for dates for the steps as the Routes tab does for a route
       (same workers), and only when there are some makes them the chain: one Undo step. With none it says why and all stays.
+      Once the tour as explored would end after the planet positions do, the map's text says both dates: only faster ways can have dates then. When even the least flight times do not fit, "Find dates" says so at once and does not search.
   - Any other point of that map is an orbit too, best where the lines of two planets cross. Pointing says its period, the v∞ at each planet it meets, and whether
     the pass looked at gives it. A click chooses it, and the row below lists the legs it can be (`leg-choice.ts`): between two stops that are neighbors already, or with
     one or two new stops. "Plan this leg" puts that in the chain and searches for the dates whose real leg comes closest to those two v∞.
@@ -860,7 +861,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     "Use this chain" flies these chains too, returns to the Earth and passes of Mars included (#317).
 
   - "Search dates" (`src/planning/chain-search.ts`, in the planner worker) looks at every departure within so many years of the one there is (2; 0.1 to 10), in even
-    steps of 2.5 to 16 days by the planet, and at flight times from a third of a leg's Hohmann time to two years or more beyond it, whatever the range. A chain's cost is a sum over legs and over
+    steps of 2.5 to 16 days by the planet, and at flight times from a third of a leg's Hohmann time to two years or more beyond it, whatever the range.
+    That least time is no limit for a ship a giant has flung: Voyager 2 took 21, 16 and 6% of the Hohmann time from Jupiter to Saturn, Uranus and Neptune. So from the first stop on that can turn a ship onto a
+    hyperbola (the speed of a circular orbit at its lowest safe altitude is more than its own about the center: the four giants about the Sun, none of Jupiter's moons) the least is half the time straight from orbit to orbit at
+    escape speed (`flungTime`). A planet all of whose flights are long has longer steps, 1/25 of the shortest. Earth, Jupiter, Saturn, Uranus, Neptune in 1977 is found so, in about Voyager 2's times. A chain's cost is a sum over legs and over
     pairs of legs that meet, so the best way on from every leg is found once, from the last leg back (dynamic programming), and the best eight of each
     two months of departures are then made exact with `evaluateChain`: a little for all, more for the best 30, and all the way for the best 6. All the way means that the local search
     (Nelder-Mead) is begun again from where it stops until that gains nothing: where a burn is nearly nothing or a pass is just high enough the cost has a crease, against which it stops early.
@@ -876,6 +880,17 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     | before: the same, ± 730 days (its most) | 66 of 78 | 0.03 to 0.46 s |
     | now, ± 1 or 2 years | 78 of 78 | 0.17 to 1.0 s |
     | now, ± 5 years | 78 of 78 | 0.5 to 1.9 s |
+
+    With the faster legs and the longer steps (Node, one core; planets on two-body orbits, so that no positions end):
+
+    | chain, departures | before | now |
+    |---|---|---|
+    | Earth, Venus, Earth, Earth, Jupiter, 2028 ± 2 years | 0.97 s, 5,887 m/s | 0.93 s, the same |
+    | Earth, Jupiter, Saturn, 2035 ± 2 years | 0.49 s, 6,390 m/s | 0.63 s, the same |
+    | Earth, Jupiter, Saturn, Uranus, Neptune, 1977 ± 1 year | 5.0 s, 6,752 m/s, 40 years | 2.4 s, 6,520 m/s, 13.7 years |
+    | Earth, Venus, Earth, Earth (2:1), then Jupiter to Pluto, 2028 ± 2 years, some 170 years long | 28 s, 4,015 m/s | 10 s, 4,017 m/s |
+
+    Over 32 chains with Jupiter or beyond in them (8 chains, 4 starting dates) none came out worse, and none took over 0.2 s longer.
 
     How near to the cheapest it comes: against the same search with finer steps and far more of everything (10 to 50 s each), over 23 chains of four to six stops with four
     starting dates each, ± 2 years, it is more than 10 m/s above it in 15 of 92, more than 50 in one, and 53 at most.

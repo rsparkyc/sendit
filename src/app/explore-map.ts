@@ -19,11 +19,19 @@ const km = (v: number) => (v / 1e3).toFixed(2);
 const YEAR = 365.25 * 86400;
 const c3 = (w: number) => `C3 ${((w / 1e3) ** 2).toFixed(1)} km²/s²`;
 
+/** No dates: the search was stopped, or not begun, as even the fastest flights would outlast the planet positions. Neither: it found none. */
+export interface NoDates { stopped?: boolean; tooLong?: boolean }
+
+/** A flight's length: in years once it is some of them. */
+export const longTime = (view: SystemView, s: number): string => (view.range.unit === 'years' && s > 2 * YEAR ? `${(s / YEAR).toFixed(1)} years` : view.long(s, true));
+
 export interface ExploreHost {
   view: SystemView;
   ratios: readonly Ratio[];
-  /** Look for dates for the tour, and make it the chain on those: null when it is. Otherwise why there are none, or '' when it was stopped. */
-  find(plan: RoutePlan): Promise<string | null>;
+  /** Look for dates for the tour, and make it the chain on those: null when it is. Otherwise what is known of why not; the words for it are the host's. */
+  find(plan: RoutePlan): Promise<NoDates | null>;
+  /** When the tour would end as explored, if that is after the planet positions do (`last`); else null. */
+  outlasts(plan: RoutePlan): { at: number; last: number } | null;
   /** The tour is another one now, or nobody looks: a search for the one before is of no use. */
   drop(): void;
 }
@@ -52,7 +60,7 @@ export class Explorer implements MapGuest {
   private pass: Pass | null = null;
   private here!: Here;
   /** The search for this tour's dates: under way, or what came of it. */
-  private search: { looking: object } | { none: string } | null = null;
+  private search: { looking: object } | { none: NoDates } | null = null;
 
   constructor(private readonly host: ExploreHost) {
     const { view } = host;
@@ -144,9 +152,9 @@ export class Explorer implements MapGuest {
     this.search = mine;
     this.controls();
     this.draw();
-    const none = await this.host.find(routeOf(this.tour!, this.here)).catch((e: Error) => `The search failed: ${e.message}`);
+    const none = await this.host.find(routeOf(this.tour!, this.here)).catch((): NoDates => ({}));
     if (this.search !== mine) return;
-    this.search = none ? { none } : null;
+    this.search = none && !none.stopped ? { none } : null;
     this.controls();
     if (none === null) this.leave();
     else this.draw();
@@ -300,10 +308,8 @@ export class Explorer implements MapGuest {
     return off ? `${to.name} is ${off} then: click to go anyway` : `Click to go to ${to.name}`;
   }
 
-  /** A flight's length: in years once it is some of them. */
   private long(s: number): string {
-    const { view } = this.host;
-    return view.range.unit === 'years' && s > 2 * YEAR ? `${(s / YEAR).toFixed(1)} years` : view.long(s, true);
+    return longTime(this.host.view, s);
   }
 
   private get name(): string {
@@ -331,24 +337,33 @@ export class Explorer implements MapGuest {
     const { search, pass } = this;
     const [way] = this.here.ways;
     const now = [`At ${this.name}, v∞ ${km(this.here.w!)} km/s, after ${this.long(way.time)}`, `Left ${this.body(this.tour!.start).name} at v∞ ${km(steps[0].out)} km/s, ${c3(steps[0].out)}`];
-    if (search) return [...now, ...('looking' in search ? ['Looking for dates…'] : ['No dates found (why is below): change a step,', 'or look again with a wider search range'])];
+    const late = this.host.outlasts(routeOf(this.tour!, this.here));
+    if (late) now[1] = lastText(view, late.last);
+    if (search) return [...now, ...('looking' in search ? ['Looking for dates…'] : search.none.tooLong ? ['Too long to find dates for (why is below):', 'go back a step, or leave earlier'] : ['No dates found (why is below): change a step,', 'or look again with a wider search range'])];
+    const next = pass?.marks.some((m) => m.passes === 1) ? 'White dots come back, diamonds go on: click one' : `Diamonds are ${view.noun}s in reach: click one`;
+    if (late) return [...now, endsText(view, late.at), next];
     const bad = way.flights.findIndex((f) => !!missed(f));
     if (bad >= 0) now[1] = `Step ${bad + 1}: ${this.body(steps[bad].to).name} is ${missed(way.flights[bad])} then: dates will differ`;
-    return [...now, pass?.marks.some((m) => m.passes === 1) ? 'White dots come back, diamonds go on: click one' : `Diamonds are ${view.noun}s in reach: click one`, 'Or click anywhere on the thick line'];
+    return [...now, next, 'Or click anywhere on the thick line'];
   }
 
   room(): string[][] {
     const { view } = this.host;
     const M = view.system.members.map((m) => m.name).reduce((a, b) => (b.length > a.length ? b : a), '');
     const period = view.long(888888 * view.system.time.size, true);
+    const date = 88 * YEAR;
     return [
       [`Step 88: ${M} to ${M}, ${period}`, `At ${M}, v∞ 88.88 km/s, after ${period}`, `Leaving ${M}: click any orbit that meets it`],
-      [`Left ${M} at v∞ 88.88 km/s, C3 888.8 km²/s²`, `Step 88: ${M} is 188° behind then: dates will differ`],
-      [`Leaves ${M} at v∞ 88.88 km/s, C3 888.8 km²/s²`, `${M} gives v∞ 88.88, this needs 88.88`],
+      [`Left ${M} at v∞ 88.88 km/s, C3 888.8 km²/s²`, `Step 88: ${M} is 188° behind then: dates will differ`, lastText(view, date)],
+      [`Leaves ${M} at v∞ 88.88 km/s, C3 888.8 km²/s²`, `${M} gives v∞ 88.88, this needs 88.88`, endsText(view, date)],
       [`Click, then choose: ${M}, ${M}, ${M}…`, `${M} is 188° behind then: click to go anyway`, 'or look again with a wider search range'],
     ];
   }
 }
+
+/** That a tour would end after the planet positions do: when they do, and when it would. */
+const lastText = ({ noun, date }: SystemView, last: number): string => `${noun[0].toUpperCase()}${noun.slice(1)} positions end ${date(last)}`;
+const endsText = (view: SystemView, at: number): string => `This ends ${view.date(at)}: only faster ways fit`;
 
 const legKey = (n: number) => `leg:${n}`;
 const missed = ({ miss }: Flight): string => (miss !== null && Math.abs(miss) > THERE ? `${Math.round((Math.abs(miss) * 180) / Math.PI)}° ${miss > 0 ? 'ahead' : 'behind'}` : '');

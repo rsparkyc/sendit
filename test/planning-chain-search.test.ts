@@ -2,8 +2,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { calendarToTdb } from '../src/app/time';
 import { J2000_BODIES } from '../src/physics/solar-system';
-import { aimMiss, flightTimes, flyable, searchChainDates, type DateSearch } from '../src/planning/chain-search';
+import { aimMiss, flightTimes, flungTime, flyable, searchChainDates, type DateSearch } from '../src/planning/chain-search';
 import { evaluateChain, type ChainOptions, type LegSpec } from '../src/planning/flyby';
+import { systemOf } from '../src/planning/system';
+import { KESSA, madeUp, twoBody } from './helpers/made-up-system';
 import { realEphemeris } from './helpers/real-world';
 
 const DAY = 86400;
@@ -19,6 +21,68 @@ function search(seq: string, mid: number, years: number, more: Partial<DateSearc
   const tof = ids.slice(1).map((id, i) => flightTimes(REF[`${ids[i]} ${id}`] * DAY, 0, 0));
   return searchChainDates(realEphemeris!, J2000_BODIES, ids, { from: mid - years * YEAR, to: mid + years * YEAR, tof, range, ...more }, { legs: ids.slice(1).map(() => auto), ...opts });
 }
+
+const SUN = systemOf(J2000_BODIES);
+const GRAND = ['earth', 'jupiter', 'saturn', 'uranus', 'neptune'];
+/** Flight times of Voyager 2 on those legs, years. */
+const VOYAGER = [1.88, 2.13, 4.42, 3.58];
+/** Flight times tried for the outer planets, by their Hohmann times in days. */
+const grandTimes = () => [997, 3660, 9930, 22300].map((ref, i) => flightTimes(ref * DAY, 0, 0, DAY, flungTime(SUN, GRAND, i)));
+
+describe('the least flight time tried', () => {
+  it('is a third of the Hohmann time until a pass can have made the ship fast, then it is less', () => {
+    const years = (seq: string[], i: number) => flungTime(SUN, seq, i) / YEAR;
+    expect(years(['earth', 'venus', 'earth', 'mars', 'jupiter'], 3)).toBe(Infinity);
+    expect(years(GRAND, 0)).toBe(Infinity);
+    // Room for Voyager 2 on each, but no more than that takes.
+    for (const i of [1, 2, 3]) {
+      expect(years(GRAND, i)).toBeLessThan(0.9 * VOYAGER[i]);
+      expect(years(GRAND, i)).toBeGreaterThan(0.25 * VOYAGER[i]);
+      expect(grandTimes()[i][0]).toBe(flungTime(SUN, GRAND, i));
+    }
+    // A ship stays fast past a body that could not have flung it, and inward it is as fast. A leg back to the same body is no such leg.
+    expect(years(['neptune', 'pluto', 'neptune'], 1)).toBe(years(['neptune', 'pluto', 'neptune'], 0));
+    expect(years(['saturn', 'jupiter'], 0)).toBe(years(['jupiter', 'saturn'], 0));
+    expect(years(['jupiter', 'jupiter'], 0)).toBe(Infinity);
+    // With revolutions it is not for it.
+    expect(flightTimes(1000 * DAY, 500 * DAY, 1, DAY, 10 * DAY)).toEqual(flightTimes(1000 * DAY, 500 * DAY, 1));
+  });
+
+  it('goes by masses and distances, whatever the center', () => {
+    const kessa = madeUp(KESSA);
+    const star = systemOf(kessa);
+    expect(flungTime(star, ['aro', 'brenn', 'cald'], 0)).toBe(Infinity);
+    const t = flungTime(star, ['aro', 'brenn', 'cald'], 1);
+    expect(t).toBeGreaterThan(0);
+    expect(t).toBeLessThan(0.35 * Math.PI * Math.sqrt(((1.6e11 + 4.4e11) / 2) ** 3 / star.center.gm));
+    // No moon here is heavy enough, as none of Jupiter's is.
+    expect(flungTime(systemOf(kessa, 'brenn'), ['tavi', 'ulme'], 0)).toBe(Infinity);
+    expect(flungTime(systemOf(J2000_BODIES, 'jupiter'), ['ganymede', 'callisto'], 0)).toBe(Infinity);
+  });
+});
+
+describe('dates for a tour of the outer planets', () => {
+  it('with a century and more to look at are found without trying everything every 16 days', () => {
+    const from = at(1976, 7);
+    const r = searchChainDates(twoBody(J2000_BODIES), J2000_BODIES, GRAND, { from, to: from + YEAR, tof: grandTimes(), range: { from: from - YEAR, to: from + 200 * YEAR } });
+    expect(r.flyable).toBe(true);
+    // (Of work, not of time: with 16-day steps for every planet it is 1.9 million.)
+    expect(r.evaluations).toBeLessThan(8e5);
+  }, 60_000);
+
+  it.skipIf(!realEphemeris)('are about those of Voyager 2, when the planets were where they were for it', () => {
+    const r = searchChainDates(realEphemeris!, J2000_BODIES, GRAND, { from: at(1977, 1), to: at(1978, 1), tof: grandTimes(), range: { from: at(1976, 6), to: at(1993, 1) } });
+    expect(r.flyable).toBe(true);
+    for (const f of r.result.flybys) expect(f.rpPowered).toBeGreaterThanOrEqual(f.minRadius);
+    const tof = r.times.slice(1).map((t, i) => (t - r.times[i]) / YEAR);
+    tof.forEach((t, i) => {
+      expect(t / VOYAGER[i], `leg ${i + 1}: ${tof.map((x) => x.toFixed(2)).join(', ')} years`).toBeGreaterThan(0.6);
+      expect(t / VOYAGER[i], `leg ${i + 1}: ${tof.map((x) => x.toFixed(2)).join(', ')} years`).toBeLessThan(1.5);
+    });
+    // Jupiter does the work: hardly a burn on the way.
+    expect(r.result.flybys.reduce((s, f) => s + f.periapsisDv, 0)).toBeLessThan(200);
+  }, 120_000);
+});
 
 describe.skipIf(!realEphemeris)('dates for a flyby chain', () => {
   beforeAll(() => realEphemeris!.ensure(range.from, range.to), 60_000);
