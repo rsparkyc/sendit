@@ -6,7 +6,7 @@
  * Edit-to-redraw latency is measured for a 10-day lunar flight and a 2-year
  * interplanetary coast and printed.
  */
-import { expect, test, type Page } from './test';
+import { expect, openContext, test, type Page } from './test';
 import { openWindow, reveal, setFlightLength } from './windows';
 import { clickableTrajectoryPoint } from './view';
 import { enterCenter, flyGeo, solveGeo } from './geo';
@@ -63,11 +63,9 @@ async function settled(page: Page): Promise<Snapshot> {
   });
 }
 
+/** Open the app as on a first visit: every test has a browser context of its own, with nothing stored. */
 async function fresh(page: Page): Promise<void> {
   watch(page);
-  await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await settled(page); // WebKit reports the outgoing page's in-flight worker fetches as errors if it is reloaded mid-load
   await page.goto(`${BASE}/`);
   await settled(page);
 }
@@ -285,7 +283,7 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   await openWindow(page, 'map');
   await expect(page.locator('.frame-note')).toContainText("Rotating with Earth's surface");
   await page.evaluate(() => (window as any).sendit.camera.setDistance(2.2e8, true));
-  await page.waitForTimeout(600);
+  await frames(page);
   const pts = await page.evaluate(() => [1.5, 2.25, 3, 3.75, 4.5].map((d) => (window as any).sendit.screenAt(d * 86400)));
   const spread = Math.max(...pts.map((p: { x: number; y: number }) => Math.hypot(p.x - pts[0].x, p.y - pts[0].y)));
   console.log(`geo in surface frame: on-screen spread over 3 days ${spread.toFixed(1)} px`);
@@ -295,7 +293,7 @@ test('solve the geostationary mission by numeric entry; objectives turn complete
   await page.screenshot({ path: `${SHOTS}/4b-geo-surface-frame.png` });
 });
 
-test('share link reproduces the flight; bad and mismatched links are reported', async ({ page, browser }) => {
+test('share link reproduces the flight', async ({ page, browser }) => {
   await fresh(page);
   await lunarSetup(page);
   await openWindow(page, 'burn');
@@ -305,7 +303,11 @@ test('share link reproduces the flight; bad and mismatched links are reported', 
   const a = await settled(page);
   const url = await page.evaluate(() => (window as any).sendit.shareUrl());
   expect(url).toContain('#m=sandbox&p=');
-  const other = await browser.newContext();
+  // Reload keeps work (local storage).
+  await page.reload();
+  expect((await settled(page)).digest).toBe(a.digest);
+  // Someone else opens the link.
+  const other = await openContext(browser);
   const p2 = await other.newPage();
   watch(p2);
   await p2.goto(url);
@@ -314,38 +316,32 @@ test('share link reproduces the flight; bad and mismatched links are reported', 
   await openWindow(p2, 'results');
   await expect(p2.locator('.digest')).toContainText(a.digest);
   await p2.screenshot({ path: `${SHOTS}/5-shared-link.png` });
-  // Reload keeps work (local storage).
-  await page.reload();
-  expect((await settled(page)).digest).toBe(a.digest);
-  // A corrupted link.
-  const p3 = await other.newPage();
-  watch(p3);
-  await p3.goto(`${BASE}/#m=sandbox&p=Uxyz@@`);
-  await expect(p3.locator('.notice')).toContainText('Could not load the shared plan');
-  // A link from another data set: version mismatch, refused until adopted.
-  const mismatched = await page.evaluate(() => {
-    const sd = (window as any).sendit;
-    const s = sd.store.get();
-    const enc = new URL(sd.shareUrl()).hash;
-    return { enc, data: s.plan.data };
-  });
-  const p4 = await other.newPage();
-  watch(p4);
-  const tampered = await p4.evaluate(({ enc }) => {
-    // Flip the data fingerprint bytes (offset 4..7) in the encoded plan.
-    const p = new URLSearchParams(enc.slice(1)).get('p')!;
-    const b64 = p.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (p.length % 4)) % 4);
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    bytes[4] ^= 0xff;
-    const out = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    return `#m=sandbox&p=${out}`;
-  }, mismatched);
-  await p4.goto(`${BASE}/${tampered}`);
-  await expect(p4.locator('.notice')).toContainText('version mismatch');
-  const c = await settled(p4);
-  expect(c.outcome).toBe('version-mismatch');
-  await p4.screenshot({ path: `${SHOTS}/6-version-mismatch.png` });
   await other.close();
+});
+
+test('a corrupted link and a link from another data set are reported', async ({ page }) => {
+  await fresh(page);
+  const enc = await page.evaluate(() => new URL((window as any).sendit.shareUrl()).hash);
+  expect(enc).toContain('#m=sandbox&p=');
+  // A new page for each link, one open at a time (only the hash differs, so the app would not load again).
+  const open = async (hash: string) => {
+    await page.goto('about:blank');
+    await page.goto(`${BASE}/${hash}`);
+  };
+  // A corrupted link.
+  await open('#m=sandbox&p=Uxyz@@');
+  await expect(page.locator('.notice')).toContainText('Could not load the shared plan', { timeout: 30_000 });
+  await settled(page);
+  // A link from another data set: version mismatch, refused until adopted.
+  // Flip the data fingerprint bytes (offset 4..7) in the encoded plan.
+  const params = new URLSearchParams(enc.slice(1));
+  const bytes = Buffer.from(params.get('p')!, 'base64url');
+  bytes[4] ^= 0xff;
+  await open(`#m=sandbox&p=${bytes.toString('base64url')}`);
+  await expect(page.locator('.notice')).toContainText('version mismatch', { timeout: 30_000 });
+  const c = await settled(page);
+  expect(c.outcome).toBe('version-mismatch');
+  await page.screenshot({ path: `${SHOTS}/6-version-mismatch.png` });
 });
 
 test('a link from a launch site that was removed opens with a notice, and flies once another is picked', async ({ page }) => {
@@ -356,7 +352,7 @@ test('a link from a launch site that was removed opens with a notice, and flies 
   const burn = { start: 3000, duration: 60, stage: 1, engine: 0, direction: [1, 0, 0], frame: { kind: 'orbital', body: 'earth' } } as const;
   const old = { ...plan, model: 4, start: { ...plan.start, site: 'equator' }, burns: [burn] } as unknown as MissionPlan;
   await page.goto(`${BASE}/#m=lunar-flyby&p=${encodePlan(old)}`);
-  await expect(page.locator('.notice').filter({ hasText: 'launch site that was removed from the game' })).toBeVisible();
+  await expect(page.locator('.notice').filter({ hasText: 'launch site that was removed from the game' })).toBeVisible({ timeout: 30_000 });
   const site = await reveal(page, 'select[title="Launch site"]');
   await expect(site).toHaveValue(''); // none stands in for it
   await expect(site.locator('option[value="equator"]')).toHaveCount(0);

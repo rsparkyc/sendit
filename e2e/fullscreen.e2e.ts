@@ -4,7 +4,7 @@
  * with the API missing (iPhone Safari) the button is hidden and the Add to Home Screen hint shows once.
  * Screenshots go to test-results/fullscreen/ (FULLSCREEN_SHOTS overrides the folder).
  */
-import { expect, test, type Page } from './test';
+import { expect, openContext, test, type Page } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = process.env.FULLSCREEN_SHOTS ?? 'test-results/fullscreen';
@@ -76,7 +76,7 @@ test('web app manifest is linked, served and valid; icons load', async ({ page, 
 
 test('phone 360 px: 44 px button, no horizontal scroll', async ({ browser }) => {
   test.skip(true, 'mobile support dropped');
-  const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const ctx = await openContext(browser, { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await page.goto(BASE + '/');
   await ready(page);
@@ -93,7 +93,7 @@ test('phone 360 px: 44 px button, no horizontal scroll', async ({ browser }) => 
 
 test('no Fullscreen API (iPhone Safari): button hidden, Add to Home Screen hint once', async ({ browser }) => {
   test.skip(true, 'mobile support dropped');
-  const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: IPHONE_SAFARI });
+  const ctx = await openContext(browser, { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: IPHONE_SAFARI });
   await ctx.addInitScript(() => {
     Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false, configurable: true });
     Object.defineProperty(Document.prototype, 'webkitFullscreenEnabled', { get: () => false, configurable: true });
