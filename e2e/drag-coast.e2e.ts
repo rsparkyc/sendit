@@ -209,44 +209,50 @@ test('in frames that turn: with the ground, and with the Moon', async ({ page })
   await at('Earth and Moon');
 });
 
-/** The place of the burn being dragged: its time, whether it is behind Earth, and what of the gizmo is there to see. */
-const place = (page: Page) => page.evaluate(() => {
+/** Once that is drawn (as `drawn`), the place of the burn being dragged: its time, whether it is behind Earth, and what of the gizmo is there to see. */
+const place = (page: Page) => page.evaluate(async () => {
+  await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
   const w = (window as any).sendit, { t } = w.nodesOf()[0].node, grip = document.querySelector('[data-testid="gizmo-time"]')!;
   return { t: t as number, hidden: !w.wayAt(t, true), dimmed: !!grip.closest('.gizmo.behind'), shown: grip.checkVisibility(), text: document.querySelector('[data-testid="gizmo-precision"]')!.checkVisibility() };
 });
 const PERIOD = 5317;
 
-test('a burn dragged on goes behind Earth and out again, twice around and back, and is seen there', async ({ page }) => {
+/** A burn `at` so long after launch, seen from aslant, is dragged on by `by`, and on by `then` with the same press, with the pointer on the way at each step: how many steps it was behind Earth, and how many times it came out, on the way by `by`. */
+async function behindEarth(page: Page, at: number, by: number, name: string, then = 0): Promise<{ behind: number; out: number }> {
   await start(page, []);
   await above(page, 6e7, 57);
   const coast = await track(page, T0 - 1.5 * PERIOD, T0 + 3 * PERIOD);
-  await burn(page, [T0, 2612]);
+  await burn(page, [at, 2612]);
   const { t } = await burnAt(page, 0);
   await press(page, 0);
-  /** With the pointer on the way at each step; how many steps the burn was behind Earth, and how many times it came out. */
-  const go = async (a: number, b: number, name: string): Promise<{ behind: number; out: number }> => {
-    let behind = 0, out = 0, was = false;
-    const n = Math.round(Math.abs(b - a) / 300);
-    for (let k = 1; k <= n; k++) {
-      const want = a + ((b - a) * k) / n, p = on(coast, want);
-      await page.mouse.move(p.x, p.y);
-      await drawn(page);
-      const x = await place(page);
-      expect(Math.abs(x.t - want), `${name}, step ${k}${x.hidden ? ' (behind Earth)' : ''}: the burn is at the time of the place pointed at`).toBeLessThan(60);
-      expect([x.shown, x.text, x.dimmed], `${name}, step ${k}: the grip and its text are there, dimmed behind Earth`).toEqual([true, true, x.hidden]);
-      if (x.hidden) behind++;
-      else if (was) out++;
-      was = x.hidden;
-    }
-    return { behind, out };
-  };
-  const later = await go(t, t + 2.2 * PERIOD, 'later');
-  expect(later.out).toBe(2);
-  expect(later.behind).toBeGreaterThan(10);
-  expect((await go(t + 2.2 * PERIOD, t - 0.8 * PERIOD, 'earlier')).out).toBe(3);
+  let behind = 0, out = 0, was = false;
+  const steps = (a: number, by: number) => { const n = Math.round(Math.abs(by) / 300); return Array.from({ length: n }, (_, j) => a + (by * (j + 1)) / n); };
+  const first = steps(t, by);
+  for (const [j, want] of [...first, ...steps(t + by, then)].entries()) {
+    const k = j + 1, p = on(coast, want);
+    await page.mouse.move(p.x, p.y);
+    const x = await place(page);
+    expect(Math.abs(x.t - want), `${name}, step ${k}${x.hidden ? ' (behind Earth)' : ''}: the burn is at the time of the place pointed at`).toBeLessThan(60);
+    expect([x.shown, x.text, x.dimmed], `${name}, step ${k}: the grip and its text are there, dimmed behind Earth`).toEqual([true, true, x.hidden]);
+    if (j >= first.length) continue;
+    if (x.hidden) behind++;
+    else if (was) out++;
+    was = x.hidden;
+  }
   await onCoast(page, 0, coast, null, 'at the end');
   await page.mouse.up();
   await settled(page);
+  return { behind, out };
+}
+
+test('a burn dragged on goes behind Earth and out again, twice around and a little back, and is seen there', async ({ page }) => {
+  const { behind, out } = await behindEarth(page, T0, 2.2 * PERIOD, 'later', -0.5 * PERIOD);
+  expect(out).toBe(2);
+  expect(behind).toBeGreaterThan(10);
+});
+
+test('a burn dragged back goes behind Earth and out again, three times around, and is seen there', async ({ page }) => {
+  expect((await behindEarth(page, T0 + 2.2 * PERIOD, -3 * PERIOD, 'earlier')).out).toBe(3);
 });
 
 test('the orbit seen edge-on: a burn dragged from end to end of it goes around, not to and fro on one side', async ({ page }) => {
