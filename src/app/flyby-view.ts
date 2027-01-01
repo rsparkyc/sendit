@@ -320,13 +320,13 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, view 
     const kind = res ? 'resonant' : l.revs > 0 ? 'multirev' : 'lambert';
     out.push(`<path class="pl-leg" data-leg="${i + 1}" data-kind="${kind}"${i === active ? ' data-active="true"' : ''} d="${path(pts)}${res && res.ratio !== 'half' && ok ? 'Z' : ''}" fill="none" stroke="${col}" stroke-width="${i === active ? 3.5 : 1.75}"${active >= 0 && i !== active ? ' stroke-opacity="0.55"' : ''}${ok ? '' : ' stroke-dasharray="6 4"'}/>`);
   });
-  // The dots first, then their names, then the legs', each clear of all before it.
+  // The dots first, then their names, then the legs', each clear of all before it. (Zoomed, the buttons for that are at the top right.)
   const flyIdx = new Map(p.result.flybys.map((f, i) => [i + 1, f]));
   const at = p.seq.map((_, i): [number, number] => {
     const [x, y] = toPlane(p.states[i], p.plane);
     return [sx(x), sy(y)];
   });
-  const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
+  const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...(view ? [{ x: w - 165, y: 0, w: 165, h: 32 }] : []), ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
   const crowd = crowds(at);
   p.seq.forEach((id, i) => {
     const [x, y] = at[i];
