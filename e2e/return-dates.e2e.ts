@@ -140,9 +140,10 @@ test('flyby chain, while planet positions load: a dot moved across by its keys s
 });
 
 test('flyby chain, while planet positions load: a dot moved up by its keys sets a flight time', async ({ page }) => {
-  const { pl, later, arrive, tof, press } = await loading(page);
+  const { pl, type, later, arrive, tof, press } = await loading(page);
   await later(32);
-  // (Another body and back: Mars is then a flight time after the return, on no date of its own.)
+  // (Mars is given a date; another body and back, and it is a flight time after the return, no longer held to that.)
+  await type(5, '2063-05-27');
   await pl.locator('select[title="Stop 5 body"]').selectOption('venus');
   await pl.locator('select[title="Stop 5 body"]').selectOption('mars');
   const flight = await tof(4);
