@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LegSpec } from './planning-layer';
-import { setDated, settledStops, type DatedStop, type KnownReturns } from './return-dates';
+import { loadingOf, setByFlight, setDated, settledStops, type DatedStop, type KnownReturns } from './return-dates';
 
 const DAY = 86400;
 const HOUR = 3600;
@@ -60,5 +60,24 @@ describe('dates after a resonant return that was only guessed', () => {
     const s = settle(at(0, 190, 440, 1171, 1172), false, LEGS.slice(0, 4));
     s[4].dated = true;
     expect(days(settledStops(s, LEGS.slice(0, 4), returns(true, GUESS, 731.5 * DAY), DAY))[4]).toBe(1172.5);
+  });
+
+  it('a flight time set after the guess takes the dates from there on along, one set before it does not', () => {
+    const typed = () => { const s = loading.map((x) => ({ ...x })); setDated(s, 4); return s; };
+    const after = typed();
+    setByFlight(after, 4);
+    expect(days(settle(after, true))[4]).toBe(1260.5);
+    const before = typed();
+    setByFlight(before, 1);
+    expect(days(settle(before, true))[4]).toBe(1261);
+  });
+
+  it('stops made anew, for Undo or in another order, keep what they need for it', () => {
+    const s = loading.map((x) => ({ ...x }));
+    setDated(s, 4);
+    const anew = s.map((x) => ({ t: x.t, ...loadingOf(x) }));
+    expect(anew).toEqual(s);
+    expect(days(settle(anew, true))[4]).toBe(1261);
+    expect(loadingOf({ t: 1 })).toEqual({});
   });
 });
