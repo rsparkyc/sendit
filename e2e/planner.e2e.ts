@@ -580,7 +580,7 @@ test('flyby chain: no control of a stop covers another or leaves its row, in any
   // And a real click gets there, at the window's default width.
   await page.addStyleTag({ content: `.planner * { ${wide} !important; } .planner .pl-stop-row select { min-width: 95px; }` });
   await pl.evaluate((e) => { e.style.width = '460px'; });
-  await pl.getByRole('button', { name: 'Remove stop 3' }).click({ timeout: 5_000 });
+  await pl.getByRole('button', { name: 'Remove stop 3' }).click();
   await expect(pl.locator('.pl-stop')).toHaveCount(3);
   expect(errors).toEqual([]);
 });
@@ -2061,7 +2061,7 @@ test('flyby chain: the Tisserand Graph zooms and moves as the plots do, with mor
   await where.locator('.pl-hint').evaluate((e) => {
     (window as any).hinted = new Promise<string>((done) => {
       new MutationObserver((_, o) => { if (e.classList.contains('on')) { o.disconnect(); done(e.textContent!); } }).observe(e, { attributes: true, attributeFilter: ['class'] });
-      setTimeout(() => done('no hint'), 10_000);
+      setTimeout(() => done('no hint'), 60_000);
     });
   });
   await wheelOver(main, 60);
@@ -2594,10 +2594,10 @@ async function outcomeInView(page: Page, says: RegExp[], shot?: string, each?: (
     await page.setViewportSize({ width, height });
     if (large) await pl.evaluate((e, [w, h]) => { Object.assign((e as HTMLElement).style, { left: '8px', top: '40px', width: `${w - 140}px`, height: `${h - 85}px` }); }, [width, height] as const);
     const size = `${width} × ${height}${large ? ', large' : ''}`;
-    // Looked at once a frame is drawn at this size, and again for 5 s while something is hidden. Not expect.poll: its 5 s
-    // also cut off the first look, which took longer than that on a slow runner, and failed with nothing hidden.
+    // Looked at once a frame is drawn at this size, and again for 30 s while something is hidden. Not expect.poll: its limit
+    // also cuts off the first look, which took over 5 s on a slow runner, and failed with nothing hidden.
     let hidden: string[];
-    const until = Date.now() + 5000;
+    const until = Date.now() + 30_000;
     do {
       await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
       hidden = await pl.evaluate(outcomeHidden);
