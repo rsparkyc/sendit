@@ -120,10 +120,15 @@ export const LIMITS = {
   /** Separations (at most maxStages - 1 can ever happen). */
   maxSeparations: 5,
   maxLaunchParams: 16,
-  /** Mission duration, s (40 Julian years). */
-  maxDuration: 40 * 365.25 * 86400,
-  /** |epoch| from J2000, s (200 Julian years). */
+  /**
+   * Flight length, s: 550 Julian years, as long as the shipped planet positions go (1950 to 2500). A mission's own
+   * maxDuration is shorter, and so is the leaderboard's (SERVER_RULES in server/leaderboard/check-engine.ts).
+   */
+  maxDuration: 550 * 365.25 * 86400,
+  /** Earliest epoch: this long before J2000, s (200 Julian years). */
   maxEpoch: 200 * 365.25 * 86400,
+  /** The latest a flight may end, s from J2000: 2500-01-01, where the planet positions end (checkpoint-asset.ts LATER_LAST_DAY). */
+  latest: 182_621.5 * 86400,
   minRtol: 1e-13,
   maxRtol: 1e-5,
   maxMass: 1e9,
@@ -423,6 +428,11 @@ export interface ValidateOptions {
   readonly ascentFirstStage?: number;
 }
 
+/** The date of a time, s from J2000 (TDB; UTC is about a minute off, which a date in a message need not know). */
+export function isoDate(tdb: number): string {
+  return new Date(Date.UTC(2000, 0, 1, 12) + tdb * 1000).toISOString().slice(0, 10);
+}
+
 /**
  * All problems with a plan, structured (empty if valid). Checks structure,
  * ranges and the work bounds, and (by default) the launch semantics.
@@ -452,8 +462,9 @@ export function validatePlanIssues(plan: MissionPlan, opts: ValidateOptions = {}
   }
   if (!Number.isInteger(plan.model) || plan.model < 0 || plan.model > 0xffff) add('model', 'model', `model must be an integer 0-65535`);
   if (typeof plan.data !== 'string' || !/^[0-9a-f]{8}$/.test(plan.data)) add('data', 'data', `data fingerprint must be 8 hex digits`);
-  range('epoch', plan.epoch, -L.maxEpoch, L.maxEpoch);
+  range('epoch', plan.epoch, -L.maxEpoch, L.latest);
   range('duration', plan.duration, 0, L.maxDuration, true);
+  if (errs.length === 0 && plan.epoch + plan.duration > L.latest) add('range', 'duration', `the flight must end by ${isoDate(L.latest)}, where the planet positions end`);
   range('rtol', plan.rtol, L.minRtol, L.maxRtol);
 
   const st = plan.start;

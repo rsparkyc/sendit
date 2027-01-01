@@ -244,3 +244,17 @@ it.skipIf(!WASM || !existsSync(WASM))('the core mission rule conformance agrees 
   // Agreement, apart from the documented known differences (each must still differ).
   expect(Object.keys(differ).sort()).toEqual(Object.keys(KNOWN_DIFFERENCES).sort());
 });
+
+// (`check` decodes and looks at the rules; it flies nothing.)
+it.skipIf(!WASM || !existsSync(WASM))('a flight of 161 years, which Sandbox allows, is refused before it is flown', async () => {
+  const check = await wasmVerifier(WASM);
+  for (const m of CAMPAIGN) {
+    const plan = mut(initialMissionPlan(m, WORLD_FINGERPRINT), (p) => { p.duration = 161 * 365.25 * DAY; });
+    expect(validatePlanIssues(plan), m.id).toEqual([]);
+    const r = check({ op: 'check', missionId: m.id, missionVersion: String(m.version), plan: encodePlan(plan) });
+    expect(r, m.id).toMatchObject({ ok: false, error: 'rule-violation' });
+    const issues = checkRules(plan, m);
+    expect(issues.map((i) => i.code), m.id).toContain('date');
+    expect((r.detail as { issues: unknown[] }).issues, m.id).toEqual(issues);
+  }
+});

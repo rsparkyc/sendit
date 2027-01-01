@@ -8,7 +8,7 @@
  */
 import { DEFAULT_ASCENT_TIME_S, LAUNCH_SITES, asymptotePlaneNormals, azimuthAllowed, stellarDay, azimuthForInclination, findSite, geocentricLatitudeDeg, groundRelativeAzimuthDeg, launchFromParams, launchPlane, launchSite, launchToParams, orbitNormalOf, planeCrossings, planeNormal } from '../mission/launch';
 import { allowedSites, briefingText, missionForSite, siteOption, checkPlanConformance, initialMissionPlan, missionReplayOptions, PAR_SCORE, type BriefingDistance, type CompleteMission, type ConformanceIssue, type Evaluation, type LeaderboardKeys, type MissionDefinition, type Objective, type ObjectiveResult, type SiteOption } from '../mission/objectives';
-import { LIMITS, PLAN_FORMAT, PlanError, decodePlan, isVehicleLaunch, vehicleStages, type PlanSeparation, encodePlan, makePlan, simulationStartOffset, validatePlan, validatePlanIssues, type Engine, type MissionPlan, type PlanBurn, type PlanFrame, type PlanStart, type Spacecraft } from '../mission/plan';
+import { isoDate, LIMITS, PLAN_FORMAT, PlanError, decodePlan, isVehicleLaunch, vehicleStages, type PlanSeparation, encodePlan, makePlan, simulationStartOffset, validatePlan, validatePlanIssues, type Engine, type MissionPlan, type PlanBurn, type PlanFrame, type PlanStart, type Spacecraft } from '../mission/plan';
 import { ASCENT_BODIES, type AscentResult } from '../mission/ascent';
 import { ascentCore } from './core-ascent';
 import { launchGeometry } from '../mission/launch';
@@ -34,7 +34,7 @@ export function earthOrientation(t: number, out: Float64Array): number {
 
 export {
   allowedSites, briefingText, missionForSite, siteOption,
-  CAMPAIGN, CAMPAIGN_LISTING, DEFAULT_ASCENT_TIME_S, LAUNCH_SITES, LIMITS, PAR_SCORE, initialMissionPlan, missionReplayOptions, validatePlanIssues, PHYSICS_MODEL, PLAN_FORMAT, PlanError, SAMPLE_MISSIONS,
+  CAMPAIGN, CAMPAIGN_LISTING, DEFAULT_ASCENT_TIME_S, LAUNCH_SITES, isoDate, LIMITS, PAR_SCORE, initialMissionPlan, missionReplayOptions, validatePlanIssues, PHYSICS_MODEL, PLAN_FORMAT, PlanError, SAMPLE_MISSIONS,
   asymptotePlaneNormals, azimuthAllowed, azimuthForInclination, checkPlanConformance, stellarDay, decodePlan, encodePlan, findSite, geocentricLatitudeDeg, groundRelativeAzimuthDeg,
   launchFromParams, launchPlane, launchSite, launchToParams, makePlan, orbitNormalOf, planeCrossings, planeNormal, simulationStartOffset, validatePlan, isVehicleLaunch, vehicleStages,
   HISTORICAL, VEHICLES, PARKING_BAND, catalogStages, vehicleSpec, OLD_VERSION_MESSAGE, snapSeparationTime, WORLD_FINGERPRINT, SEED_MODEL, randomSeed,

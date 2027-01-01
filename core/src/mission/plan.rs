@@ -284,8 +284,11 @@ pub fn validate_plan_issues(plan: &Plan, d: &MissionData, launch: LaunchCheck, a
     if !(plan.data.len() == 8 && plan.data.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))) {
         v.add("data", "data", "data fingerprint must be 8 hex digits".into(), None);
     }
-    v.range("epoch", plan.epoch, -l.max_epoch, l.max_epoch, false);
+    v.range("epoch", plan.epoch, -l.max_epoch, if l.latest.is_finite() { l.latest } else { l.max_epoch }, false);
     v.range("duration", plan.duration, 0.0, l.max_duration, true);
+    if v.errs.is_empty() && plan.epoch + plan.duration > l.latest {
+        v.add("range", "duration", format!("the flight must end by {}, where the planet positions end", crate::mission::verify::iso_date(l.latest)), None);
+    }
     v.range("rtol", plan.rtol, l.min_rtol, l.max_rtol, false);
 
     match &plan.start {

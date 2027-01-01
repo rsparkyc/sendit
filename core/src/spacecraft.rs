@@ -1254,21 +1254,29 @@ impl Propagation {
 mod tests {
     use super::*;
 
+    /// The ephemeris with both files of checkpoints.
+    fn to_2500(w: &crate::fixture::World) -> (crate::cheb::ChebEphemeris, ForceModel) {
+        let read = |path: &str| std::fs::read(path).unwrap();
+        let (mut eph, fm) = crate::data::ephemeris(w, Some(&read(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/data/checkpoints-1950-2100.bin"))), None).unwrap();
+        crate::data::add_checkpoints(eph.builder.as_mut().unwrap(), &w.body_ids, &read(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/data/checkpoints-2100-2500.bin")), None).unwrap();
+        (eph, fm)
+    }
+
     /// FarPull against every body on its own, over the years and out to where it ends, around every center: low, and at the edge.
-    /// FAR_EVERY=1 looks at every chunk of the ephemeris from 1950 to 2100 instead of a few.
+    /// FAR_EVERY=1 looks at every chunk of the ephemeris from 1950 to 2500 instead of a few.
     #[test]
     fn far_bodies_together_as_one_by_one() {
         let w = crate::data::world();
-        let asset = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/data/checkpoints-1950-2100.bin")).unwrap();
-        let (mut eph, mut fm) = crate::data::ephemeris(&w, Some(&asset), None).unwrap();
+        let (mut eph, mut fm) = to_2500(&w);
         fm.fly_model(FINE_FIELD_MODEL);
         let chunk = w.layout.chunk_span;
         let every = std::env::var("FAR_EVERY").is_ok();
         let year = 365.25 * 86400.0;
         // The closest passes of Mercury and Venus, Earth and Venus, Mars and the Earth, Jupiter and Saturn are among the few.
-        let ks: Vec<i64> = if every { (-142..284).collect() } else { [-49.0, -20.0, 0.0, 28.42, 60.2, 69.98, 82.67, 99.0].map(|y| (y * year / chunk).floor() as i64).to_vec() };
+        let ks: Vec<i64> = if every { (-142..1425).collect() } else { [-49.0, -20.0, 0.0, 28.42, 60.2, 69.98, 82.67, 99.0, 189.0, 350.0, 499.0].map(|y| (y * year / chunk).floor() as i64).to_vec() };
         let far = std::mem::take(&mut fm.far);
-        let mut worst = vec![[0.0f64; 2]; far.len()];
+        // Before 2100, and after it, where planets come closer to each other by a little.
+        let mut worst = [vec![[0.0f64; 2]; far.len()], vec![[0.0f64; 2]; far.len()]];
         for &k in &ks {
             eph.ensure_chunk(k);
             for (n, f) in far.iter().enumerate() {
@@ -1289,16 +1297,18 @@ mod tests {
                     coast_derivative(&mut eph, &mut fm, t, &y, &mut b);
                     fm.far.clear();
                     for j in 3..6 {
-                        worst[n][edge] = worst[n][edge].max((a[j] - b[j]).abs());
+                        let w = &mut worst[(k >= 285) as usize][n][edge];
+                        *w = w.max((a[j] - b[j]).abs());
                     }
                 }
             }
             eph.evict(&[k]);
         }
-        for (f, w1) in far.iter().zip(&worst) {
-            println!("{:8} within {:.2e} m: {:.1e} at a twentieth of it, {:.1e} at the edge, m/s^2", w.body_ids[f.center], f.reach2.sqrt(), w1[0], w1[1]);
+        for (f, (w1, w2)) in far.iter().zip(worst[0].iter().zip(&worst[1])) {
+            println!("{:8} within {:.2e} m: {:.1e} at a twentieth of it, {:.1e} at the edge, m/s^2; from 2100 on {:.1e}, {:.2e}", w.body_ids[f.center], f.reach2.sqrt(), w1[0], w1[1], w2[0], w2[1]);
         }
-        assert!(worst.iter().all(|w| w[0] < 5e-13 && w[1] < 1.1e-11), "{worst:?}");
+        assert!(worst[0].iter().all(|w| w[0] < 5e-13 && w[1] < 1.1e-11), "{worst:?}");
+        assert!(worst[1].iter().all(|w| w[0] < 5e-13 && w[1] < 1.2e-11), "{worst:?}");
     }
 
     /// The shapes of Jupiter's moons (galilean.rs) are felt inside its FarPull as one by one: close to each of the four, within and
@@ -1306,11 +1316,10 @@ mod tests {
     #[test]
     fn jupiters_moons_keep_their_shapes_near_it() {
         let w = crate::data::world();
-        let asset = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/data/checkpoints-1950-2100.bin")).unwrap();
-        let (mut eph, mut fm) = crate::data::ephemeris(&w, Some(&asset), None).unwrap();
+        let (mut eph, mut fm) = to_2500(&w);
         fm.fly_model(FINE_FIELD_MODEL);
         let (chunk, jupiter) = (w.layout.chunk_span, w.body("jupiter"));
-        let ks: Vec<i64> = if std::env::var("FAR_EVERY").is_ok() { (-142..284).collect() } else { vec![-140, 0, 77, 172, 282] };
+        let ks: Vec<i64> = if std::env::var("FAR_EVERY").is_ok() { (-142..1425).collect() } else { vec![-140, 0, 77, 172, 282, 540, 1000, 1424] };
         let far = std::mem::take(&mut fm.far);
         let place = far.iter().find(|f| f.center == jupiter).unwrap().clone();
         let reach = place.reach2.sqrt();

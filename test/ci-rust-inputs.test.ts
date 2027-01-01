@@ -95,8 +95,8 @@ describe('this repository', () => {
     const opens = /node:fs|node:child_process|createRequire|import\.meta\.glob|\bfs::|File::open|\breadFile|\breaddir|process\.cwd/;
     expect([...t.reached.keys()].filter((f) => /\.(ts|mjs|js|rs)$/.test(f) && opens.test(text(f))).sort()).toEqual([
       'core/scripts/run-wasm.mjs',
-      ...['bin/bench.rs', 'bin/fixture_chunks.rs', 'bin/lambda.rs', 'bin/verify.rs', 'galilean.rs', 'spacecraft.rs'].map((f) => `core/src/${f}`),
-      ...['near_small_moons.rs', 'parity.rs', 'planet_gravity.rs', 'resume.rs', 'sampling.rs', 'seeds.rs', 'small_moons.rs', 'stall.rs'].map((f) => `core/tests/${f}`),
+      ...['bin/bench.rs', 'bin/fixture_chunks.rs', 'bin/gen_checkpoints.rs', 'bin/lambda.rs', 'bin/verify.rs', 'galilean.rs', 'spacecraft.rs'].map((f) => `core/src/${f}`),
+      ...['later.rs', 'near_small_moons.rs', 'parity.rs', 'planet_gravity.rs', 'resume.rs', 'sampling.rs', 'seeds.rs', 'small_moons.rs', 'stall.rs'].map((f) => `core/tests/${f}`),
       ...['add-core-check.vec.ts', 'conformance-parity.vec.ts', 'engine-full.vec.ts', 'frozen.ts', 'gen-check-plans.vec.ts', 'gen-data.vec.ts', 'model3-entries.vec.ts', 'native-lambda.ts', 'plan-validation.vec.ts', 'planner.vec.ts', 'stand-in-verifier.vec.ts', 'wasm-verifier.ts'].map((f) => `core/ts/${f}`),
       ...['client.test.ts', 'node-io.ts'].map((f) => `server/leaderboard/${f}`),
       ...['core-test-module.ts', 'core-trap.test.ts'].map((f) => `src/app/${f}`),
