@@ -153,8 +153,8 @@ describe('times', () => {
 it('does not take the tests of a slow runner for long ones, nor lose a test that did become longer', () => {
   const plan = S.makePlan(many, { weigh: S.weigher(times) });
   const slow = new Set(plan.shards[2].units.flatMap((u) => u.tests)), longer = plan.shards[4].units[0].tests[0];
-  // Each shard's tests on two workers that end at about the same time: a test that runs alone is a case of its own (above).
-  const from = new Map<string, number>(), took = (x: Test) => seconds(x) * (slow.has(x.key) ? 1.6 : 1) * (x.key === longer ? 2 : 1);
+  // Each shard's tests on two workers. What ends after the other worker ran partly alone, which is a case of its own (above).
+  const from = new Map<string, number>(), alone = new Set<string>(), took = (x: Test) => seconds(x) * (slow.has(x.key) ? 1.6 : 1) * (x.key === longer ? 2 : 1);
   for (const s of plan.shards) {
     const free = [0, 0];
     for (const x of many.filter((y) => shardOf(plan, y)[0] === s).sort((a, b) => took(b) - took(a))) {
@@ -162,9 +162,13 @@ it('does not take the tests of a slow runner for long ones, nor lose a test that
       from.set(x.key, free[w]);
       free[w] += took(x);
     }
+    for (const u of s.units.flatMap((x) => x.tests)) {
+      const x = many.find((y) => y.key === u)!;
+      if (from.get(u)! + took(x) > Math.min(...free)) alone.add(u);
+    }
   }
   const t = S.record({}, plan, many.map((x) => (seconds(x) ? ran(x, took(x), from.get(x.key)) : ran(x, 0, 0, 'skipped'))));
-  for (const x of many.filter((y) => slow.has(y.key))) expect(Math.abs(t[x.key][0] - seconds(x))).toBeLessThanOrEqual(0.05 * seconds(x) + 0.1);
+  for (const x of many.filter((y) => slow.has(y.key) && !alone.has(y.key))) expect(Math.abs(t[x.key][0] - seconds(x))).toBeLessThanOrEqual(0.05 * seconds(x) + 0.1);
   expect(t[longer][0]).toBeGreaterThan(1.7 * times[longer][0]);
 });
 
