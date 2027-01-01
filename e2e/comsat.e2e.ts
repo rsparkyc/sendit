@@ -12,7 +12,7 @@ import { WORLD_FINGERPRINT } from '../src/mission/world';
 import { defaultSite, solutionPlan } from '../test/helpers/campaign-solutions';
 import { flight, flyReference, settled } from './flight';
 import { buildHarness, serve } from './leaderboard-build';
-import { expect, test } from './test';
+import { expect, openContext, test } from './test';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/comsat';
@@ -104,7 +104,7 @@ test('the comsat variant: picked, flown on its reference, reloaded, shared and s
   expect({ ...(await flight(page)), digest: await digest() }).toEqual({ ...flown, cursor: expect.any(Number) });
   const link = await page.evaluate(() => (window as any).sendit.shareUrl() as string);
   expect(link).toContain(`#m=${ID}&`);
-  const other = await browser.newContext();
+  const other = await openContext(browser);
   const guest = await other.newPage();
   await guest.goto(link);
   await settled(guest);

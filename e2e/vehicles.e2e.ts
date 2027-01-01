@@ -13,7 +13,7 @@
  *    with the plan layer's message and not scored.
  * Screenshots go to test-results/vehicles/.
  */
-import { expect, test, type Page, type Route } from './test';
+import { expect, openContext, test, type Page, type Route } from './test';
 import { allWindows, openWindow, reveal, unfold } from './windows';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -220,7 +220,7 @@ test.describe('desktop flows', () => {
       return w.shareUrl();
     });
     expect(url).toContain('m=geo-from-leo');
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const ctx = await openContext(browser, { viewport: { width: 1440, height: 900 } });
     const p2 = await ctx.newPage();
     await p2.goto(`${BASE}/`);
     await p2.evaluate(() => localStorage.clear());

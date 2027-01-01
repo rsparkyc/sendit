@@ -5,7 +5,7 @@
  * Specs import from here instead of '@playwright/test'.
  */
 import type { WindowId } from './windows';
-import { test as base, expect, type BrowserContext, type ConsoleMessage } from '@playwright/test';
+import { test as base, expect, type Browser, type BrowserContext, type BrowserContextOptions, type ConsoleMessage } from '@playwright/test';
 
 export * from '@playwright/test';
 
@@ -74,7 +74,7 @@ function filterWebkitUnloadNoise(proto: any): void {
 /**
  * Turn the orbit lines' traveling glow ("Animate orbits") off, as the user's own choice in the stored view settings, so
  * screenshots and idle-render counts don't depend on wall time. Runs before the app on every load (specs clear the
- * storage); a stored "on" stays. Contexts a spec opens itself keep the app's default.
+ * storage); a stored "on" stays. Contexts a spec opens itself get it from `openContext`.
  */
 async function stillOrbits(ctx: BrowserContext): Promise<void> {
   await ctx.addInitScript(() => {
@@ -83,6 +83,17 @@ async function stillOrbits(ctx: BrowserContext): Promise<void> {
       if (v.animateOrbits !== 'on') localStorage.setItem('sendit.view.v1', JSON.stringify({ ...v, animateOrbits: 'off' }));
     } catch { /* no storage on this page */ }
   });
+}
+
+/**
+ * A browser context of the test's own (someone else opening a link, another screen), to close when done. Use it instead of
+ * `browser.newContext()`, whose pages have the app's default: the glow redraws them all the time, which in software drawing
+ * (CI) makes everything beside them several times slower (#443). Only a spec about that default needs a bare one.
+ */
+export async function openContext(browser: Browser, options?: BrowserContextOptions): Promise<BrowserContext> {
+  const ctx = await browser.newContext(options);
+  await stillOrbits(ctx);
+  return ctx;
 }
 
 /** Have these windows open on every load that finds no saved arrangement (specs clear the storage), each where it opens by itself. */

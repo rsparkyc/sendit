@@ -6,7 +6,7 @@
  * Edit-to-redraw latency is measured for a 10-day lunar flight and a 2-year
  * interplanetary coast and printed.
  */
-import { expect, test, type Page } from './test';
+import { expect, openContext, test, type Page } from './test';
 import { openWindow, reveal, setFlightLength } from './windows';
 import { clickableTrajectoryPoint } from './view';
 import { enterCenter, flyGeo, solveGeo } from './geo';
@@ -306,9 +306,8 @@ test('share link reproduces the flight', async ({ page, browser }) => {
   // Reload keeps work (local storage).
   await page.reload();
   expect((await settled(page)).digest).toBe(a.digest);
-  // Someone else opens the link. Reduced motion: a context of the test's own has the orbit animation on, which redraws all
-  // the time and, drawn in software, made everything after it several times slower (#443).
-  const other = await browser.newContext({ reducedMotion: 'reduce' });
+  // Someone else opens the link.
+  const other = await openContext(browser);
   const p2 = await other.newPage();
   watch(p2);
   await p2.goto(url);

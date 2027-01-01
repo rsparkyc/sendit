@@ -11,7 +11,7 @@
  * Without WebGL only test 1 can run; 2 and 3 are skipped with the reason shown.
  * REQUIRE_WEBGL=1 (CI's Firefox job) turns a missing WebGL into a failure instead, so a broken Xvfb cannot go green.
  */
-import { expect, test, type Page } from './test';
+import { expect, openContext, test, type Page } from './test';
 import { openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -88,7 +88,7 @@ test('mission, launch typed, replay, share link in a fresh context', async ({ pa
   const url: string = await page.evaluate(() => (window as any).sendit.shareUrl());
   const outcome = await page.evaluate(() => (window as any).sendit.store.get().replay.result.outcome);
   expect(outcome).toBeTruthy();
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const ctx = await openContext(browser, { viewport: { width: 1280, height: 800 } });
   const p2 = await ctx.newPage();
   const e2 = watch(p2);
   await p2.goto(url);
