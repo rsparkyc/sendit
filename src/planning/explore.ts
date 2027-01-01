@@ -299,12 +299,15 @@ export function comeBack(here: Here, { m, n }: Ratio, mu: number): Step | Refusa
 }
 
 /** As much of a route (routes.ts) as a chain is made from. */
-export interface RoutePlan { stops: string[]; legs: Pick<RouteLeg, 'tof' | 'resonance' | 'crank' | 'revs'>[] }
+export interface RoutePlan { stops: string[]; legs: Pick<RouteLeg, 'tof' | 'resonance' | 'crank' | 'revs'>[];
+  /** The orbits picked for the legs, which its dates should keep near; a route of routes.ts has none. */
+  orbits?: Orbit[] }
 
 /** The steps, flown the likeliest way. */
 export function routeOf({ start, steps }: Tour, { ways: [way] }: Here): RoutePlan {
   return {
     stops: [start, ...steps.map((s) => s.to)],
     legs: steps.map(({ ratio }, i) => ({ tof: way.flights[i].tof, resonance: ratio && { ...ratio }, crank: ratio && way.flights[i].side < 0 ? Math.PI : 0, revs: way.flights[i].revs })),
+    orbits: steps.map(({ orbit: { rp, ra } }) => ({ rp, ra })),
   };
 }

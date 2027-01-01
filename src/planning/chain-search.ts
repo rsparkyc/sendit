@@ -18,6 +18,9 @@
  * more, so it does not end worse (test/planning-chain-search.test.ts). Deterministic. It is still a search in steps: a chain
  * that works on a few days only can be missed. Deep-space maneuvers are not considered.
  *
+ * With `aim` it looks for dates that come near some v-infinity of a leg, or near the orbits of a whole tour (explored on the Tisserand
+ * graph): what they miss by counts as burns do, in the steps and in what is made exact.
+ *
  * About the Sun the steps, stretches and flight times below are in days; about another center they are in its ticks (system.ts).
  *
  * Planning aid only (docs/rust-and-typescript.md): nothing here is scored. Units: SI, rad.
@@ -26,7 +29,7 @@ import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
 import { findBody, minFlybyAltitude, parkingAltitude } from './bodies';
 import { bodyReturnTime, evaluateChain, legRetrograde, progradeTransferAngle, resonantLeg, type ChainOptions, type ChainResult, type LegSpec } from './flyby';
-import { captureDv, cross, departureDv, unit, type Vec3 } from './kepler';
+import { captureDv, cross, departureDv, orbitThrough, unit, type Orbit, type Vec3 } from './kepler';
 import { lambertInto, solveLambert } from './lambert';
 import { pairMu, systemOf, type System } from './system';
 
@@ -35,6 +38,11 @@ const TAU = 2 * Math.PI;
 
 /** v-infinity a leg (0-based, not a return) should leave its first planet with and reach its second with, m/s. */
 export interface LegAim { leg: number; out: number; in: number }
+/**
+ * The orbit every leg should be on (returns too), one for each. `laps`: a leg that is no return may go around up to so many whole times (`lapsOn`) before it
+ * reaches its body, whatever its `revs`: it is the same orbit, and the body can be there then when it is not at first.
+ */
+export interface TourAim { orbits: readonly Orbit[]; laps: readonly number[] }
 
 export interface DateSearch {
   /** Departure dates, s TDB. */
@@ -46,8 +54,8 @@ export interface DateSearch {
   range: { from: number; to: number };
   /** Latest arrival at the last stop (a mission's time limit). */
   until?: number;
-  /** Come as close as possible to these speeds, before being cheap. */
-  aim?: LegAim | null;
+  /** Come as close as possible to these speeds, or orbits, before being cheap. */
+  aim?: LegAim | TourAim | null;
   /** A chain to begin from as well (its dates and legs): the answer is never worse. Not used when it ends after `until` or `range`. */
   seed?: { times: readonly number[]; legs: readonly LegSpec[] };
   /** Try other crank angles of resonant returns than those set. */
@@ -61,6 +69,8 @@ export interface DateSearchResult {
   result: ChainResult;
   /** Every leg has a solution and every flyby is high enough. */
   flyable: boolean;
+  /** Every leg is near the orbit asked for (`nearOrbits`); true when no orbits were. */
+  near: boolean;
   evaluations: number;
 }
 
@@ -75,6 +85,33 @@ export const aimMiss = (r: ChainResult, a: LegAim): number => {
   const into = a.leg === r.legs.length - 1 ? r.arrivalVInf : r.flybys[a.leg].vInfInMag;
   return Math.abs(out - a.out) + Math.abs(into - a.in);
 };
+
+/**
+ * How far an orbit is from the one asked for, as part of the speed at the closest distance of that one: the two are compared as
+ * the Tisserand graph's axes have them, by the speeds of circles at their closest and farthest distances (sqrt(mu/r)), added. So it
+ * is the distance seen on the map; the same in every system; and a farthest distance counts for less the farther out it is, as it takes
+ * less to change. From 0.25 x 0.74 to 0.30 x 0.74 it is 0.09, to 0.46 x 0.94 it is 0.33. (An orbit that escapes: as far as goes.)
+ */
+export const orbitMiss = (o: Orbit | null, asked: Orbit): number =>
+  (o ? Math.abs(Math.sqrt(asked.rp / o.rp) - 1) + Math.abs(Math.sqrt(asked.rp / o.ra) - Math.sqrt(asked.rp / asked.ra)) : Infinity);
+/**
+ * An orbit is near the one asked for up to this miss. Asked for is an orbit between circles in one plane, and real planets are not on
+ * those: one with an eccentricity of 0.2 (Mercury) is a fifth nearer or farther, which alone is a miss of about 0.1.
+ */
+export const NEAR_ORBIT = 0.1;
+/** With steps as long as they are, a leg this many times farther off is not gone on with. (It saves most of the work.) */
+const FAR_OFF = 2;
+/** The orbits the legs are really on; null: it escapes, or the leg has no solution. */
+export const legOrbits = (r: ChainResult, mu: number): (Orbit | null)[] =>
+  r.legs.map((l, i) => (Number.isFinite(l.v1[0]) ? orbitThrough(r.states[i].slice(0, 3), l.v1, mu) : null));
+/** Every leg is near the orbit asked for. */
+export const nearOrbits = (r: ChainResult, { orbits }: TourAim, mu: number): boolean =>
+  legOrbits(r, mu).every((o, i) => orbitMiss(o, orbits[i]) <= NEAR_ORBIT);
+
+/** No more whole revolutions than this are tried. */
+const MOST_LAPS = 2;
+/** How often a ship may go around on an orbit before it goes on from one body to another: for no longer than two of the slower one's years (`slower`, s), as in explore.ts. */
+export const lapsOn = (o: Orbit, slower: number, mu: number): number => Math.min(MOST_LAPS, Math.floor((2 * slower) / (TAU * Math.sqrt(((o.rp + o.ra) / 2) ** 3 / mu))));
 
 /** How many times faster than a ship that only just escapes the center one may cross from orbit to orbit. */
 const FASTER = 2;
@@ -152,6 +189,8 @@ class Ways {
   end = new Int32Array(4096);
   next = new Int32Array(4096);
   crank = new Int32Array(4096);
+  /** The Lambert solution: whole revolutions, twice, and one more for the right branch. */
+  lap = new Int32Array(4096);
   add(): number {
     if (this.n === this.own.length) {
       const grow = <T extends Float64Array | Int32Array>(a: T): T => {
@@ -160,7 +199,7 @@ class Ways {
         return b;
       };
       [this.v, this.own, this.all] = [grow(this.v), grow(this.own), grow(this.all)];
-      [this.end, this.next, this.crank] = [grow(this.end), grow(this.next), grow(this.crank)];
+      [this.end, this.next, this.crank, this.lap] = [grow(this.end), grow(this.next), grow(this.crank), grow(this.lap)];
     }
     return this.n++;
   }
@@ -176,10 +215,29 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   const gm = idx.map((b) => ephem.gm[b]);
   const rMin = idx.map((b) => bodies[b].referenceRadius + minFlybyAltitude(bodies[b]));
   const rPark = bodies[idx[0]].referenceRadius + (opts.parkingAltitude ?? parkingAltitude(bodies[idx[0]]));
-  const aim = search.aim ?? null;
-  const tooLow = aim ? LOW_AIMED * LOW : LOW;
+  const aim = search.aim && 'leg' in search.aim ? search.aim : null;
+  const tour = search.aim && 'orbits' in search.aim ? search.aim : null;
+  const tooLow = aim || tour ? LOW_AIMED * LOW : LOW;
   const ao = opts.arrivalOrbit;
   const arrive = (w: number) => (ao && ao.kind !== 'flyby' ? captureDv(w, gm[n - 1], bodies[idx[n - 1]].referenceRadius + ao.altitude, ao.eccentricity ?? 0) : 0);
+
+  /**
+   * What leg i costs for being on another orbit than asked for, m/s, leaving from s at this speed: little while it is near, so that of
+   * tours about as near the cheapest is found, and beyond that as much as a miss of v-infinity; Infinity where no dates near these can be near. `slack`: what dates within a step can make up for, m/s.
+   */
+  const astray = (i: number, s: ArrayLike<number>, vx: number, vy: number, vz: number, slack = 0): number => {
+    const { rp, ra } = tour!.orbits[i];
+    const r = Math.sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+    const [hx, hy, hz] = [s[1] * vz - s[2] * vy, s[2] * vx - s[0] * vz, s[0] * vy - s[1] * vx];
+    const p = (hx * hx + hy * hy + hz * hz) / mu;
+    const k = 2 / r - (vx * vx + vy * vy + vz * vz) / mu;
+    const e = Math.sqrt(Math.max(0, 1 - p * k));
+    // (Circles' speeds at the closest and the farthest distance; on a hyperbola less than nothing, so that there is a way back from it.)
+    const [near, far] = [Math.sqrt((mu * (1 + e)) / p), (Math.sign(1 - e) * Math.sqrt(mu * Math.abs(1 - e))) / Math.sqrt(p)];
+    const own = Math.sqrt(mu / rp);
+    const miss = Math.max(0, Math.abs(near - own) + Math.abs(far - Math.sqrt(mu / ra)) - slack);
+    return slack && miss > FAR_OFF * NEAR_ORBIT * own ? Infinity : (AIM_WEIGHT * miss * miss) / (miss + NEAR_ORBIT * own);
+  };
 
   const buf = new Float64Array(6);
   const known = new Map<number, Map<number, Float64Array>>();
@@ -285,19 +343,22 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     const tmp = new Float64Array(8);
     const aimed = aim && aim.leg === i ? aim : null;
     /** One Lambert solution: with every return after it. */
-    const put = (a: Float64Array, b: Float64Array, j: number, v1: ArrayLike<number>, v2: ArrayLike<number>, o: number): void => {
+    const put = (a: Float64Array, b: Float64Array, j: number, v1: ArrayLike<number>, v2: ArrayLike<number>, o: number, lap = 0): void => {
       const ox = v1[0] - a[3], oy = v1[1] - a[4], oz = v1[2] - a[5];
       const ix = v2[o] - b[3], iy = v2[o + 1] - b[4], iz = v2[o + 2] - b[5];
       const [os, is] = [Math.sqrt(ox * ox + oy * oy + oz * oz), Math.sqrt(ix * ix + iy * iy + iz * iz)];
       if (!Number.isFinite(os + is)) return;
       let own = k === 0 ? departureDv(os, gm[0], rPark) : 0;
       if (aimed) own += AIM_WEIGHT * (Math.max(0, Math.abs(os - aimed.out) - sV / 2) + Math.max(0, Math.abs(is - aimed.in) - sV / 2));
+      if (tour) own += astray(i, a, v1[0], v1[1], v1[2], sV);
+      if (own === Infinity) return;
       const add = (x: number, y: number, z: number, s: number, cost: number, crank: number) => {
         const w = ways.add();
         ways.v.set([ox, oy, oz, os, x, y, z, s], 8 * w);
         ways.own[w] = cost;
         ways.end[w] = j;
         ways.crank[w] = crank;
+        ways.lap[w] = lap;
         used[j] = 1;
       };
       const on = (m: number, x: number, y: number, z: number, s: number, cost: number, crank: number, scale: number): void => {
@@ -330,8 +391,10 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
           const c = pass(r, sV, sR, tmp, 0, tmp, 4);
           // (Far too low: no dates near these make up for that.)
           if (c > tooLow / 2) return;
+          const off = tour ? astray(r, s0, vx, vy, vz, sV) : 0;
+          if (off === Infinity) return;
           const [ex, ey, ez] = [wx - s1[3], wy - s1[4], wz - s1[5]];
-          on(m + 1, ex, ey, ez, Math.sqrt(ex * ex + ey * ey + ez * ez), cost + c, crank + q * scale, scale * angles[m].length);
+          on(m + 1, ex, ey, ez, Math.sqrt(ex * ex + ey * ey + ez * ez), cost + c + off, crank + q * scale, scale * angles[m].length);
         });
       };
       on(0, ix, iy, iz, is, own, 0, 1);
@@ -358,7 +421,9 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
         const b = state(idx[i + 1], arr[j]);
         const retro = type !== 'auto' && legRetrograde(type, progradeTransferAngle(a, b, pole));
         evaluations++;
-        if (revs === 0) {
+        if (tour) {
+          for (const s of solveLambert(a, b, arr[j] - t0, mu, { retrograde: retro, maxRevs: Math.max(revs, tour.laps[i]), refNormal: pole })) put(a, b, j, s.v1, s.v2, 0, 2 * s.revs + Number(s.branch === 'right'));
+        } else if (revs === 0) {
           if (lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], arr[j] - t0, mu, buf, retro, 0, pole)) put(a, b, j, buf, buf, 3);
         } else {
           for (const s of solveLambert(a, b, arr[j] - t0, mu, { retrograde: retro, maxRevs: revs, refNormal: pole })) {
@@ -417,7 +482,8 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
 
   // -- Made exact -------------------------------------------------------------------------------
   const under = (r: ChainResult) => r.flybys.reduce((a, f, i) => a + Math.max(0, 1 - f.rpPowered / rMin[i + 1]), 0);
-  const cost = (r: ChainResult) => (aim ? r.cost + (tooLow - LOW) * under(r) + AIM_WEIGHT * aimMiss(r, aim) : r.cost);
+  const off = (r: ChainResult) => (aim ? AIM_WEIGHT * aimMiss(r, aim) : !r.ok ? 0 : r.legs.reduce((a, l, i) => a + astray(i, r.states[i], ...l.v1), 0));
+  const cost = (r: ChainResult) => (aim || tour ? r.cost + (tooLow - LOW) * under(r) + off(r) : r.cost);
   /** What is free: the departure, each Lambert leg's flight time, ticks; and each m:n return's crank, in tenths of a radian. */
   const free = [-1, ...legs.flatMap((l, i) => (!l.resonance || (search.cranks && l.resonance !== 'half') ? [i] : []))];
   /** About how long the return that is leg i takes, s. */
@@ -447,6 +513,10 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   };
   /** (Where the steps are longer, farther apart by as much: else all picks of a stretch are the same tour.) */
   const apart = free.map((i) => PICKS_APART * (i < 0 || legs[i].resonance ? 1 : Math.max(1, step[i + 1] / tick / STEP_DAYS[1])));
+  /** A leg with the revolutions and branch of `Ways.lap`. */
+  const around = ({ type }: LegSpec, lap: number): LegSpec => ({ type, ...(lap > 1 ? { revs: lap >> 1, branch: lap & 1 ? 'right' : 'left' } : {}) });
+  /** They go around as often, the same way. (Only for a tour can they differ.) */
+  const alike = (a: readonly LegSpec[], b: readonly LegSpec[]) => !tour || a.every((l, i) => l.revs === b[i].revs && l.branch === b[i].branch);
   interface Start { x: number[]; legs: LegSpec[]; c: number }
   const starts: Start[] = [];
   const stretches = new Map<number, { w: number; d: number }[]>();
@@ -458,7 +528,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   });
   for (const list of stretches.values()) {
     list.sort((a, b) => all[0].ways.all[a.w] - all[0].ways.all[b.w]);
-    const picked: number[][] = [];
+    const picked: Pick<Start, 'x' | 'legs'>[] = [];
     for (const { w, d } of list) {
       if (picked.length >= PER_STRETCH) break;
       // The whole chain, following the best way on.
@@ -471,6 +541,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
         const { at, returns } = segments[k];
         const e = ways.end[o];
         tof[at] = arr[e] - t;
+        if (tour) mine[at] = around(mine[at], ways.lap[o]);
         let code = ways.crank[o];
         returns.forEach((r, m) => {
           mine[r].crank = angles[m][code % angles[m].length];
@@ -480,8 +551,8 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
         o = ways.next[o];
       }
       for (const i of free) if (i >= 0) x.push(legs[i].resonance ? 10 * (mine[i].crank ?? 0) : tof[i] / tick);
-      if (picked.some((p) => p.every((q, j) => Math.abs(q - x[j]) < apart[j]))) continue;
-      picked.push(x);
+      if (picked.some((p) => alike(p.legs, mine) && p.x.every((q, j) => Math.abs(q - x[j]) < apart[j]))) continue;
+      picked.push({ x, legs: mine });
       starts.push({ x, legs: mine, c: Infinity });
     }
   }
@@ -502,7 +573,7 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
     const into: Start[] = [];
     for (const s of found) {
       if (into.length >= round.best) break;
-      if (round.best === Infinity || !into.some((o) => o.x.every((v, i) => Math.abs(v - s.x[i]) < SAME))) into.push(s);
+      if (round.best === Infinity || !into.some((o) => alike(o.legs, s.legs) && o.x.every((v, i) => Math.abs(v - s.x[i]) < SAME))) into.push(s);
     }
     // (Those that go no further stay in the running as they are.)
     found = [...into.map((s) => polish(s, round.size, round.evaluations)), ...found.filter((s) => !into.includes(s))].sort((a, b) => a.c - b.c);
@@ -512,9 +583,9 @@ export function searchChainDates(ephem: Ephemeris, bodies: readonly BodyData[], 
   const answer = (c: { times: number[]; legs: LegSpec[] }): DateSearchResult => {
     const mine = c.legs.map((l) => (l.crank !== undefined && Math.abs(l.crank) > Math.PI ? { ...l, crank: l.crank - TAU * Math.round(l.crank / TAU) } : l));
     const result = evaluateChain(ephem, bodies, seq, c.times, { ...opts, legs: mine });
-    return { times: result.times, legs: mine, result, flyable: flyable(result), evaluations };
+    return { times: result.times, legs: mine, result, flyable: flyable(result), near: !tour || nearOrbits(result, tour, mu), evaluations };
   };
-  const score = (a: DateSearchResult) => (a.flyable ? 0 : 1e9) + cost(a.result);
+  const score = (a: DateSearchResult) => (a.flyable ? 0 : 1e9) + (a.near ? 0 : 1e8) + cost(a.result);
   const best = found.filter((s) => Number.isFinite(s.c)).map((s) => answer(build(s.x, s.legs)));
   if (seed) best.push(answer(seed));
   if (!best.length) {

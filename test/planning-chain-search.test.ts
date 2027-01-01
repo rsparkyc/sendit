@@ -2,9 +2,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { calendarToTdb } from '../src/app/time';
 import { J2000_BODIES } from '../src/physics/solar-system';
-import { aimMiss, flightTimes, flungTime, flyable, searchChainDates, type DateSearch } from '../src/planning/chain-search';
+import { aimMiss, flightTimes, flungTime, flyable, lapsOn, legOrbits, NEAR_ORBIT, orbitMiss, searchChainDates, type DateSearch, type TourAim } from '../src/planning/chain-search';
+import { routeOf, hereOf } from '../src/planning/explore';
 import { evaluateChain, type ChainOptions, type LegSpec } from '../src/planning/flyby';
 import { systemOf } from '../src/planning/system';
+import { exploredTour, lowTour, placesOf } from './helpers/explored-tour';
 import { KESSA, madeUp, twoBody } from './helpers/made-up-system';
 import { realEphemeris } from './helpers/real-world';
 
@@ -210,4 +212,74 @@ describe.skipIf(!realEphemeris)('dates for a flyby chain', () => {
     const hard = search('earth venus mercury', at(2028, 3), 0.5, { aim: { leg: 1, out: 3e3, in: 5e3 } });
     expect(hard.flyable).toBe(true);
   });
+});
+
+describe('how far an orbit is from the one asked for', () => {
+  const AU = 149597870700;
+  const o = (rp: number, ra: number) => ({ rp: rp * AU, ra: ra * AU });
+
+  it('goes by the map: the same at any scale, and little for a farthest distance far out', () => {
+    expect(orbitMiss(o(0.25, 0.74), o(0.25, 0.74))).toBe(0);
+    expect(orbitMiss(o(0.3, 0.74), o(0.25, 0.74))).toBeLessThan(NEAR_ORBIT);
+    expect(orbitMiss(o(0.46, 0.94), o(0.25, 0.74))).toBeGreaterThan(3 * NEAR_ORBIT);
+    expect(orbitMiss(o(46, 94), o(25, 74))).toBeCloseTo(orbitMiss(o(0.46, 0.94), o(0.25, 0.74)), 12);
+    expect(orbitMiss(o(1, 45), o(1, 39))).toBeLessThan(0.02);
+    expect(orbitMiss(null, o(1, 39))).toBe(Infinity);
+  });
+
+  it('a ship goes around up to twice on an orbit while that takes no longer than two years of the slower body', () => {
+    const mu = SUN.center.gm;
+    expect(lapsOn(o(0.25, 0.74), 224.7 * DAY, mu)).toBe(2);
+    expect(lapsOn(o(1, 1), 1.5 * YEAR, mu)).toBe(2);
+    expect(lapsOn(o(1, 5.2), 11.86 * YEAR, mu)).toBe(2);
+    expect(lapsOn(o(1, 3), YEAR, mu)).toBe(0);
+  });
+});
+
+/** The search for a tour explored, as the Flyby chain tab asks it: `near` its orbits, or the cheapest. */
+function explored(ephem: Parameters<typeof searchChainDates>[0], bodies: Parameters<typeof searchChainDates>[1], sys: typeof SUN, tour: ReturnType<typeof lowTour>, from: number, years: number, near: boolean | TourAim) {
+  const mu = sys.center.gm;
+  const plan = routeOf(tour, hereOf(tour, placesOf(sys), mu));
+  const member = (id: string) => sys.members.find((m) => m.id === id)!;
+  const legs = plan.legs.map((l): LegSpec => (l.resonance ? { resonance: l.resonance, crank: l.crank } : { type: 'auto', revs: l.revs }));
+  const slower = (i: number) => Math.max(member(plan.stops[i]).period, member(plan.stops[i + 1]).period);
+  const aim: TourAim = typeof near === 'object' ? near : { orbits: plan.orbits!, laps: legs.map((l, i) => (l.resonance || !i ? 0 : lapsOn(plan.orbits![i], slower(i), mu))) };
+  const tof = legs.map((l, i): [number, number] => {
+    const [a, b] = [member(plan.stops[i]), member(plan.stops[i + 1])];
+    const times = (revs: number) => flightTimes(Math.PI * Math.sqrt(((a.a + b.a) / 2) ** 3 / mu), Math.sqrt(a.period * b.period), revs, sys.tick);
+    return near ? [times(0)[0], times(aim.laps[i])[1]] : times(l.revs ?? 0);
+  });
+  const to = from + years * YEAR;
+  const r = searchChainDates(ephem, bodies, plan.stops, { from, to, tof, range: { from, to: to + 15 * YEAR }, cranks: true, aim: near ? aim : null }, { central: sys.center.id, legs });
+  return { r, misses: legOrbits(r.result, mu).map((x, i) => orbitMiss(x, plan.orbits![i])), orbits: plan.orbits! };
+}
+
+describe('dates for a tour explored', () => {
+  it.skipIf(!realEphemeris)('keep low to the Sun where the cheapest do not: Earth, Venus, Venus (3:4), Venus (2:3), Mercury, Venus', () => {
+    const tour = lowTour(SUN);
+    const AU = 149597870700;
+    expect(tour.steps.slice(3).map((s) => [s.orbit.rp, s.orbit.ra].map((x) => (x / AU).toFixed(2)))).toEqual([['0.25', '0.74'], ['0.25', '0.73']]);
+    const from = at(2026, 1);
+    const cheap = explored(realEphemeris!, J2000_BODIES, SUN, tour, from, 4, false);
+    expect([cheap.r.flyable, Math.max(...cheap.misses) > 3 * NEAR_ORBIT]).toEqual([true, true]);
+    const near = explored(realEphemeris!, J2000_BODIES, SUN, tour, from, 4, true);
+    expect([near.r.flyable, near.r.near]).toEqual([true, true]);
+    for (const m of near.misses) expect(m).toBeLessThan(NEAR_ORBIT);
+    // It takes more revolutions on the same orbits, not more burns: cost still counts.
+    expect(near.r.result.totalDv).toBeLessThan(cheap.r.result.totalDv + 2e3);
+    expect(near.r.result.totalDv).toBeGreaterThanOrEqual(cheap.r.result.totalDv - 20);
+    // What is found is a chain as any other, flown the way its legs say.
+    expect(evaluateChain(realEphemeris!, J2000_BODIES, ['earth', 'venus', 'venus', 'venus', 'mercury', 'venus'], near.r.times, { legs: near.r.legs }).totalDv).toBeCloseTo(near.r.result.totalDv, 3);
+  }, 120_000);
+
+  it('keep near in a made-up system too, and say so when none do', () => {
+    const kessa = madeUp(KESSA), star = systemOf(kessa), ephem = twoBody(kessa);
+    const tour = exploredTour(star, 'brenn', { to: 'aro', orbit: { rp: 0.45e11, ra: 1.65e11 } }, [[2, 1], { to: 'brenn' }]);
+    const { r, misses } = explored(ephem, kessa, star, tour, 0, 12, true);
+    expect([r.flyable, r.near]).toEqual([true, true]);
+    for (const m of misses) expect(m).toBeLessThan(NEAR_ORBIT);
+    // Orbits no leg between those bodies can be on.
+    const none = explored(ephem, kessa, star, tour, 0, 2, { orbits: misses.map(() => ({ rp: 1e9, ra: 2e9 })), laps: misses.map(() => 0) });
+    expect(none.r.near).toBe(false);
+  }, 60_000);
 });
