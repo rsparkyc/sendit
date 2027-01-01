@@ -3,6 +3,7 @@
  * at a length never changes it, a burst is one step to undo, and it stops at its limits and says so.
  */
 import { repeats } from './held';
+import { hear } from './said';
 import { expect, test, type Locator, type Page } from './test';
 import { flightLength, openFlightLength, openWindow, unfold, windowOf } from './windows';
 
@@ -188,15 +189,17 @@ test('the flight’s length stops at the mission’s maximum, however it is set,
   await i.fill('4');
   await i.press('Enter');
   await expect(said(page, FLIGHT)).toBeHidden();
+  let heard = await hear(said(page, FLIGHT));
   await page.getByRole('button', { name: 'Double the flight length' }).click();
-  await expect(said(page, FLIGHT)).toHaveText(most);
+  await heard(new RegExp(`^${most}$`));
   expect(await flight(page)).toBe(6 * DAY);
   await i.fill('2');
   await i.press('Enter');
+  heard = await hear(said(page, FLIGHT));
   await i.fill('10');
   await i.press('Enter');
   await expect(i).toHaveValue('6d 00h 00m');
-  await expect(said(page, FLIGHT), 'said also once Enter has left the field').toHaveText(most);
+  await heard(new RegExp(`^${most}$`), 'said also once Enter has left the field', true);
   await i.fill('0');
   await i.press('Enter');
   await expect(said(page, FLIGHT)).toContainText('Not a length of time');

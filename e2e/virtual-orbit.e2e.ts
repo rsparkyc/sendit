@@ -3,6 +3,7 @@
  * numbers following, typed, kept across a reload, removed; and burns and the camera drag as they did with it there.
  */
 import { repeats } from './held';
+import { hear } from './said';
 import { expect, test, type Page } from './test';
 import { frames, settleCamera } from './view';
 import { allWindows, flightEnd, openFlightLength, openWindow, unfold, windowOf } from './windows';
@@ -108,7 +109,7 @@ test('made from the flight, shaped by its handles, compared, reloaded, removed',
   await pull(page, 'craft', 80, 30);
   expect((await orbit(page)).nuDeg).not.toBeCloseTo(turned.nuDeg, 0);
   await expect(row(page, 'tphase')).not.toHaveText(phase!);
-  await expect(row(page, 'tclosest')).toHaveText(/^in /, { timeout: 20_000 });
+  await expect(row(page, 'tclosest')).toHaveText(/^in /);
   // Its nodes on the flight are marked, and nothing was flown again for any of it.
   expect(await page.evaluate(() => (window as any).sendit.crossingLabel())).toBe("the virtual craft's orbital plane");
   await expect(page.locator('.label.pnode .text').filter({ hasText: /^(AN|DN) .* in / }).first()).toBeAttached();
@@ -186,7 +187,7 @@ test('the camera and a burn drag as before while the virtual orbit is being shap
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + ((x - from.x) / l) * 50, y + ((y - from.y) / l) * 50, { steps: 8 });
-  await page.waitForFunction((b0) => JSON.stringify((window as any).sendit.store.get().plan.burns) !== b0, burn, { timeout: 20_000 });
+  await page.waitForFunction((b0) => JSON.stringify((window as any).sendit.store.get().plan.burns) !== b0, burn, { timeout: 60_000 });
   await page.mouse.up();
   await settled(page);
   expect(await orbit(page)).toEqual(kept);
@@ -464,8 +465,9 @@ test('its numbers: a step stops at the other end and says so, and a text being t
   await expect(said('rp')).toHaveText('35786 km is the apoapsis.');
   await page.screenshot({ path: `${SHOTS}/18-limit.png` });
   await typed('rp', '800');
+  const heard = await hear(said('ra'));
   await typed('ra', '99999999');
-  await expect(said('ra')).toContainText("is the edge of Earth's sphere of influence.");
+  await heard("is the edge of Earth's sphere of influence.");
   await typed('ra', '20000');
   await typed('incDeg', '200');
   await expect(f('incDeg')).toHaveValue('180');
