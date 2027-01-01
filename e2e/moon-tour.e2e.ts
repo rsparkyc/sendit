@@ -247,9 +247,15 @@ test('a tour of moons: the map enlarged scrolls away to the goal, the list and t
   /** Reached by the wheel over what scrolls. */
   const shown = async (l: typeof tour) => {
     for (let i = 0; i < 30; i++) {
-      const [a, b] = [(await l.boundingBox())!, (await column.boundingBox())!];
-      if (a.y >= b.y && a.y + a.height <= b.y + b.height) return;
-      await wheelOver(column, a.y < b.y ? -120 : 120);
+      // (Both in one step in the page: a line of the list is another element once it is drawn anew, and is then looked for again.)
+      const at = await l.evaluate((e) => {
+        const main = e.closest('.pl-tour-column');
+        if (!main) return null;
+        const [a, b] = [e.getBoundingClientRect(), main.getBoundingClientRect()];
+        return a.top < b.top ? 'above' : a.bottom > b.bottom ? 'below' : 'in view';
+      });
+      if (at === 'in view') return;
+      if (at) await wheelOver(column, at === 'above' ? -120 : 120);
     }
     throw new Error('not reached by the wheel');
   };
