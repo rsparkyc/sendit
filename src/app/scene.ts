@@ -439,6 +439,7 @@ export interface OverlayPose {
 
 export class SceneView {
   readonly renderer: THREE.WebGLRenderer;
+  private sized = false;
   readonly camera: THREE.PerspectiveCamera;
   private readonly scene = new THREE.Scene();
   /** Stars and the Milky Way (sky.ts). */
@@ -583,6 +584,10 @@ export class SceneView {
   readonly visuals: BodyVisuals;
 
   resize(w: number, h: number): void {
+    // (Setting a size empties the canvas, also the same one again: while a bar over the map is made taller, it would flicker.)
+    const was = this.renderer.getSize(new THREE.Vector2());
+    if (this.sized && was.x === w && was.y === h) return;
+    this.sized = true;
     this.renderer.setSize(w, h, false);
     this.burnArcs.setResolution(w, h);
     for (const l of this.layers) l.setResolution(w, h);
