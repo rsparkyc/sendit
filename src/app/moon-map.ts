@@ -8,7 +8,7 @@ import type { PlotAxes } from './porkchop-plot';
 import { el } from './dom';
 import { bodyColor } from './flyby-view';
 import type { MoonGoalAsked, MoonNext, MoonStop } from './moon-types';
-import { orbitAfter, nameOf, tourLook, tourPass } from './moon-view';
+import { orbitAfter, nameOf, tourLook, tourPass, tourTurn } from './moon-view';
 import { OrbitMap } from './pass-map';
 import { meets, onLook, orbitSize, speedsText, type MapLayers, type MapPoint, type MapSystem, type Spot } from './pass-map-view';
 import { orbitPeriod, type Orbit } from './planning-layer';
@@ -96,7 +96,7 @@ export function tourLayers(view: SystemView, d: TourOnMap): MapLayers {
     passes: [...(pass ? [{ pass, color: bodyColor(z!.body), whole: true }] : []), ...(then ? [{ pass: then, color: bodyColor(aim.body), whole: false }] : [])],
     main: pass,
     ways: [
-      ...orbits.slice(1).map(({ i, o }, k) => ({ from: orbits[k].o, to: o, color: bodyColor(stops[i].body) })),
+      ...orbits.slice(1).map(({ i, o }, k) => ({ from: orbits[k].o, to: o, color: bodyColor(stops[i].body), by: i === orbits[k].i + 1 ? tourTurn(view, stops[i], orbits[k].o, o) : [] })),
       ...(aim && last ? [{ from: last.o, to: on!, color: bodyColor(aim.tour.stops.at(-2)!.body), planned: true }] : []),
     ],
     goal: goal.kind === 'planet' ? { ra: goal.apoapsis + bodyRadius(central) } : moon ? { at: { rp: moon.a, ra: moon.a } } : null,

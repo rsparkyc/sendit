@@ -9,7 +9,7 @@
  */
 import { button, el } from './dom';
 import { options, passLayers, type MapGuest } from './pass-map';
-import { distance, meets, orbitSize, passInfo, speedsText, type MapBody, type MapLayers, type MapPoint, type MapSystem, type Pass, type PassInfo, type Spot } from './pass-map-view';
+import { distance, meets, offText, orbitSize, passInfo, speedsText, type MapBody, type MapLayers, type MapPoint, type MapSystem, type Pass, type PassInfo, type Spot } from './pass-map-view';
 import { bodyColor } from './flyby-view';
 import { circular, comeBack, curve, flightOf, goals, goOn, hereOf, leaveOn, lineOf, orbitAt, orbitPeriod, passesNeeded, reachOfPass, resonancePumps, routeOf, slowest, THERE, vInfAt, type Here, type Orbit, type Place, type Ratio, type Refusal, type RoutePlan, type Step, type Exploration as Tour, type Flight } from './planning-layer';
 import type { SystemView } from './system-view';
@@ -44,7 +44,7 @@ export class Explorer implements MapGuest {
   readonly head = el('label', {}, 'From ', this.from);
   private readonly trail = el('div', { className: 'pl-explore-trail', role: 'group', ariaLabel: 'Steps so far' });
   private readonly back = button('Step back', () => this.undo(), 'small', { title: 'Take back the last change to this exploration' });
-  private readonly findBtn = button('Find dates', () => void this.find(), 'small primary', { title: 'Find dates for this and make it the chain (one Undo step)' });
+  private readonly findBtn = button('Find dates', () => void this.find(), 'small primary', { title: 'Find dates on which the legs keep near these orbits, and make it the chain (one Undo step)' });
   readonly foot = el('div', { className: 'pl-explore-foot' }, this.trail, this.back, this.findBtn);
   readonly system: MapSystem;
   /** Set by the map: draw it anew. */
@@ -226,7 +226,7 @@ export class Explorer implements MapGuest {
       ways: steps.slice(1).map((s, i) => {
         const p = this.place(s.from);
         const [a, b] = [steps[i].pump, s.left];
-        return { from: steps[i].orbit, to: s.orbit, color: bodyColor(s.from), by: curve(circular(p.a, mu), s.out, 0, mu, Math.min(a, b), Math.max(a, b), 16).sort((x, y) => (b > a ? x.pump - y.pump : y.pump - x.pump)) };
+        return { from: steps[i].orbit, to: s.orbit, color: bodyColor(s.from), by: curve(circular(p.a, mu), s.out, 0, mu, Math.min(a, b), Math.max(a, b), 64).sort((x, y) => (b > a ? x.pump - y.pump : y.pump - x.pump)) };
       }),
       aimed: steps.length ? legKey(steps.length) : null,
       crosses: !steps.length,
@@ -276,7 +276,7 @@ export class Explorer implements MapGuest {
     const leg = steps.findIndex((_, i) => at?.key === legKey(i + 1));
     if (leg >= 0) {
       const s = steps[leg], f = this.here.ways[0].flights[leg];
-      return [`Step ${leg + 1}: ${this.body(s.from).name} to ${this.body(s.to).name}, ${this.long(f.tof)}`, first, `v∞ ${km(s.out)} leaving, ${km(s.into)} km/s arriving${missed(f) && `; ${this.body(s.to).name} is ${missed(f)}`}`, leg + 1 === steps.length ? 'You are here' : 'Click to go back to it'];
+      return [`Step ${leg + 1}: ${this.body(s.from).name} to ${this.body(s.to).name}, ${this.long(f.tof)}`, first, `v∞ ${km(s.out)} leaving, ${km(s.into)} km/s arriving${missed(f) && `; ${this.body(s.to).name} is ${missed(f)}`}`, offText(orbit, view.look) || (leg + 1 === steps.length ? 'You are here' : 'Click to go back to it')];
     }
     const info = at?.pump !== undefined && this.pass ? passInfo(this.pass, at.pump, view.mu) : null;
     const speeds = speedsText(meets(orbit, this.bodies, view.mu), [this.here.place.id, ...(this.chosen?.to ?? []).map((b) => b.id)], view.noun);

@@ -268,6 +268,12 @@ test('the map of orbits is pointed at, clicked, gone over with the keys and enla
   await pic.press('Shift+ArrowRight');
   await pic.press('Enter');
   await expect(map.locator('.cx-holds b')).not.toHaveText('return:1:1');
+  // Two of its legs are off the map: at the edge, with why.
+  const [low, out] = await measure(map.locator('.pl-where'), ['.pl-map-leg[data-off="left"] circle', '.pl-map-leg[data-off="up"] circle']);
+  await page.mouse.move(...low.at);
+  await expect(text).toContainText('Off the map: closer to the Sun than it goes');
+  await page.mouse.move(...out.at);
+  await expect(text).toContainText('Off the map: it leaves the Sun’s pull');
   const was = (await pic.boundingBox())!.height;
   await map.getByRole('button', { name: 'Enlarge' }).click();
   await expect.poll(async () => (await pic.boundingBox())!.height).toBeGreaterThan(was + 100);

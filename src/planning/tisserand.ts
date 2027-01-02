@@ -18,7 +18,7 @@
  * Planning aid only (docs/rust-and-typescript.md): nothing here is scored. Units: SI, rad.
  */
 import { maxTurn } from './flyby';
-import { cross, dot, norm, orbitThrough, unit, type Orbit, type ReadVec3, type Vec3 } from './kepler';
+import { cross, dot, norm, orbitThrough, pathThrough, unit, type Orbit, type ReadVec3, type Vec3 } from './kepler';
 
 export { orbitThrough, type Orbit };
 
@@ -53,6 +53,25 @@ export function orbitAt(at: Meeting, w: number, pump: number, crank: number, mu:
   const [c, s] = [w * Math.cos(pump), w * Math.sin(pump)];
   const [cy, cn] = [s * Math.cos(crank), s * Math.sin(crank)];
   return orbitThrough(at.r, [0, 1, 2].map((k) => at.v[k] + c * x[k] + cy * y[k] + cn * n[k]), mu);
+}
+
+/** How many orbits `turning` gives. */
+export const TURN_POINTS = 65;
+/**
+ * The orbits between the one a planet is met on and the one it is left on, as a pass turns v-infinity from `vIn` to `vOut` the short way: both
+ * ends are exactly those, and all between are on the curve of constant v-infinity (a burn in the pass changes its size evenly along the way). Of one
+ * that escapes `ra` is Infinity. Empty when it says no way: not known, or straight back.
+ */
+export function turning(at: Meeting, vIn: ReadVec3, vOut: ReadVec3, mu: number): Orbit[] {
+  const [a, b] = [norm(vIn), norm(vOut)];
+  if (!(a > 0 && b > 0 && Number.isFinite(a + b))) return [];
+  const angle = Math.acos(Math.max(-1, Math.min(1, dot(vIn, vOut) / (a * b)))), s = Math.sin(angle);
+  if (angle > 1 && s < 1e-6) return [];
+  return Array.from({ length: TURN_POINTS }, (_, i) => {
+    const t = i / (TURN_POINTS - 1), w = a + (b - a) * t;
+    const [p, q] = s < 1e-6 ? [1 - t, t] : [Math.sin((1 - t) * angle) / s, Math.sin(t * angle) / s];
+    return pathThrough(at.r, [0, 1, 2].map((k) => at.v[k] + w * ((p * vIn[k]) / a + (q * vOut[k]) / b)) as unknown as Vec3, mu);
+  });
 }
 
 export interface CurvePoint extends Orbit { pump: number }

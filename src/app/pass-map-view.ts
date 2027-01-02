@@ -10,7 +10,7 @@ import { esc } from './dom';
 import { systemView, type MapAxes, type MapBody, type MapLook, type SystemView } from './system-view';
 import type { PlotLimits, PlotPoint, PlotView } from './plot-zoom';
 import { bodyColor, CHAR, labeler, LINE, type Box } from './flyby-view';
-import { arrivalLeast, ballisticPeriapsis, circular, curve, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, orbitThrough, passesNeeded, progradePumps, pumpAt, resonancePumps, vInfAt, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
+import { arrivalLeast, ballisticPeriapsis, circular, curve, legPaths, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, passesNeeded, progradePumps, pumpAt, resonancePumps, turning, vInfAt, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
 
 const DEG = 180 / Math.PI;
 
@@ -62,14 +62,17 @@ export interface Pass {
 export interface PassScene {
   /** Null: no flyby at that stop, or a leg next to it has no solution. */
   pass: Pass | null;
+  /** (`ra` is Infinity for a leg that escapes the central body; null: no solution.) */
   legs: (Orbit | null)[];
+  /** What the pass between each leg and the next goes through; empty: not known. */
+  turns?: Orbit[][];
 }
 
 const size = (v: readonly number[]) => Math.hypot(v[0], v[1], v[2]);
 
 export function passScene(d: PassMapData): PassScene {
   const { result: r, muSun: mu, stops, stop } = d;
-  const legs = r.legs.map((l, i) => (Number.isFinite(l.v1[0]) ? orbitThrough(l.arc?.r ?? r.states[i].slice(0, 3), l.v1, mu) : null));
+  const legs = legPaths(r, mu);
   const launch = stop === 0;
   const f = r.flybys[stop - 1];
   const [vInf, speed] = launch ? [r.departureVInf, size(r.departureVInf)] : [f?.vInfIn, f?.vInfInMag];
@@ -78,7 +81,8 @@ export function passScene(d: PassMapData): PassScene {
     const at = { r: r.states[stop].slice(0, 3), v: r.states[stop].slice(3, 6) };
     pass = passFrom(at, meetingAt(at, vInf), { launch, body: stops[stop], minRadius: launch ? 0 : f.minRadius, mu, ratios: d.ratios, bodies: d.bodies });
   }
-  return { pass, legs };
+  const turns = r.flybys.map((y, i) => (y.vInfIn && y.vInfOut ? turning({ r: r.states[i + 1].slice(0, 3), v: r.states[i + 1].slice(3, 6) }, y.vInfIn, y.vInfOut, mu) : []));
+  return { pass, legs, turns };
 }
 
 /** What a pass of `body` can do that comes with this v∞, pump and crank angle, where and as fast as the body then is. */
@@ -145,14 +149,14 @@ export function passInfo(p: Pass, pump: number, mu: number): PassInfo | null {
   };
 }
 
-/** A planet an orbit meets: its v∞ there, m/s, with the planet on a circle in the same plane. */
+/** A planet an orbit meets: its v∞ there, m/s, with the planet on a circle in the same plane. (None for a path that escapes: how fast it goes is not in its two distances.) */
 export interface Meet { id: string; name: string; a: number; w: number }
 
 /** From the central body, taking a planet's orbit for a circle, m. */
 export const distance = (b: MapBody): number => (b.orbit.rp + b.orbit.ra) / 2;
 
 export const meets = (o: Orbit, bodies: readonly MapBody[], mu: number): Meet[] => bodies.flatMap((b) => {
-  if (b.lines === false) return [];
+  if (b.lines === false || !Number.isFinite(o.ra)) return [];
   const a = distance(b);
   const w = vInfAt(o, a, mu);
   return w === null ? [] : [{ id: b.id, name: b.name, a, w }];
@@ -208,14 +212,15 @@ const tickText = (v: number): string => (v < 1e4 ? String(v) : v.toLocaleString(
 /** What the title and the longest number take at the left: four figures (zoomed in there is 0.75), more for thousands of km. */
 const labelRoom = ({ ticks, unit, axes }: MapLook): number => Math.round(20 + CHAR * Math.max(4, ...ticks.filter((v) => v * unit.size >= axes.y[0] && v * unit.size <= axes.y[1]).map((v) => tickText(v).length)));
 
-/** An orbit by its distances from the center: "0.79 × 9.2 million km"; `bare`: without the unit. */
-export function orbitSize({ unit }: MapLook, o: Orbit, bare = false): string {
-  const at = (r: number) => {
-    const v = r / unit.size;
-    return unit.digits === 2 ? (v < 9.95 ? v.toFixed(2) : v.toFixed(1)) : v < 99.5 && unit.digits ? v.toFixed(1) : Math.round(v).toLocaleString('en-US');
-  };
-  return `${at(o.rp)} × ${at(o.ra)}${bare ? '' : ` ${unit.unit}`}`;
+/** A distance from the center in the look's unit, without it. */
+function far({ unit }: MapLook, r: number): string {
+  const v = r / unit.size;
+  return unit.digits === 2 ? (v < 9.95 ? v.toFixed(2) : v.toFixed(1)) : v < 99.5 && unit.digits ? v.toFixed(1) : Math.round(v).toLocaleString('en-US');
 }
+/** An orbit by its distances from the center: "0.79 × 9.2 million km"; `bare`: without the unit. */
+export const orbitSize = (look: MapLook, o: Orbit, bare = false): string => `${far(look, o.rp)} × ${far(look, o.ra)}${bare ? '' : ` ${look.unit.unit}`}`;
+/** A path that escapes, in numbers. */
+export const escapeSize = (look: MapLook, { rp }: Pick<Orbit, 'rp'>): string => `Closest to ${look.about} ${far(look, rp)} ${look.unit.unit}, no farthest point`;
 
 /** The v∞ at the bodies an orbit meets: of four at the most, those in `first` before others, in its order. */
 export function speedsText(met: readonly Meet[], first: readonly string[], noun: string): string {
@@ -228,6 +233,20 @@ export function speedsText(met: readonly Meet[], first: readonly string[], noun:
 /** Whether an orbit is on the map; `onMap`: on the one about the body everything goes around. */
 export const onLook = (o: Orbit, { axes: AXES }: { axes: MapAxes }): boolean => o.rp >= AXES.x[0] && o.rp <= AXES.x[1] && o.ra >= AXES.y[0] && o.ra <= AXES.y[1];
 export const onMap = (o: Orbit): boolean => onLook(o, systemView().look);
+
+/** Which way an orbit is off the whole map, on the picture: -1 left or up, 1 right or down, 0 neither. */
+export type Way = readonly [-1 | 0 | 1, -1 | 0 | 1];
+export const offWay = ({ rp, ra }: Orbit, { axes: { x, y } }: { axes: MapAxes }): Way => [rp < x[0] ? -1 : rp > x[1] ? 1 : 0, ra > y[1] ? -1 : ra < y[0] ? 1 : 0];
+/** The place on the whole map that is nearest to an orbit: its own, or one at the edge. */
+export const nearestOn = ({ rp, ra }: Orbit, { axes: { x, y } }: { axes: MapAxes }): Orbit => ({ rp: Math.max(x[0], Math.min(x[1], rp)), ra: Math.max(y[0], Math.min(y[1], ra)) });
+/** Why an orbit is off the whole map, in words; '': it is on it. */
+export function offText(o: Orbit, look: MapLook): string {
+  const [across, up] = offWay(o, look);
+  if (!across && !up) return '';
+  const closer = across < 0 || up > 0;
+  if (!Number.isFinite(o.ra)) return `Off the map: ${closer ? 'closer in, and ' : ''}it leaves ${look.about}’s pull`;
+  return `Off the map: ${closer && (across > 0 || up < 0) ? 'closer in and farther out' : `${closer ? 'closer to' : 'farther from'} ${look.about}`} than it goes`;
+}
 
 /** Whether an orbit is in what the map shows now. */
 export function inFrame(o: Orbit, { view: { x, y } }: Pick<MapFrame, 'view'>): boolean {
@@ -532,10 +551,17 @@ export interface MapPoint {
   to?: { id: string; w: number };
   /** It lies under all others, and is only pointed at where there is none: where the player is, which another point may be at too. */
   under?: boolean;
+  /** Drawn faintly: it is there to compare with. */
+  faint?: boolean;
+  /** Where its orbit is off the whole map, it lies at the edge, with an arrow that way (`laid`). Else such a point is not there. */
+  edge?: boolean;
   /** Its class in the drawing, and what is said of it there. */
   cls: string;
   data?: Readonly<Record<string, string | number>>;
 }
+
+/** A pass, from the orbit it is met on to the one it is left on, in the color of its body. `by`: the orbits between, the first and last as good as its ends; else it is straight. `planned`: not flown, or only a comparison: dashed, without a direction. */
+export interface MapWay { from: Orbit; to: Orbit; color: string; planned?: boolean; by?: readonly Orbit[] }
 
 /** What lies over the bodies' lines. */
 export interface MapLayers {
@@ -550,8 +576,8 @@ export interface MapLayers {
   passes: readonly { pass: Pass; color: string; whole: boolean }[];
   /** The one of them the arrow keys follow. */
   main?: Pass | null;
-  /** From orbit to orbit, in order (`by`: the orbits between, else straight); `planned`: not flown. */
-  ways?: readonly { from: Orbit; to: Orbit; color: string; planned?: boolean; by?: readonly Orbit[] }[];
+  /** From orbit to orbit, in order. */
+  ways?: readonly MapWay[];
   /** An apoapsis, or an orbit. */
   goal?: { ra: number } | { at: Orbit } | null;
   /** Key of the point that is picked out elsewhere on the page. */
@@ -567,21 +593,130 @@ export interface MapLayers {
 export interface Spot { orbit: Orbit; key?: string; pump?: number; ids?: [string, string] }
 export const spotOf = ({ key, orbit: { rp, ra }, pump }: MapPoint): Spot => ({ key, orbit: { rp, ra }, ...(pump === undefined ? {} : { pump }) });
 
+/** A point where it is on the picture, px. `out`: its orbit is off the whole map, that way. */
+export interface Laid { p: MapPoint; x: number; y: number; out: Way | null }
+/** From the map's edge to the middle of a point there, px: its arrow is between. */
+const INSET = 14;
+/** At the edge: clear px between two points; how far one moves along it before it goes farther in, by so much, and how often. */
+const CLEAR = 3, ALONG = 60, INWARD = 23, ROWS = 3;
+/**
+ * The points in view, in their order. One with `edge` whose orbit is off the whole map is at the edge, as near to its orbit as that goes:
+ * at its true distance along the edge it is beyond, or in the corner. Where another point is already it moves along the edge, so that each can be
+ * read and pointed at, and none lies on a point that is on the map. Zoomed in, the edge of the whole map has to be in view, as with any other place on it.
+ */
+export function laid(points: readonly MapPoint[], f: MapFrame): Laid[] {
+  const { x, y } = mapScale(f);
+  const all = points.map((p): Laid | null => (inFrame(p.orbit, f) ? { p, x: x(p.orbit.rp), y: y(p.orbit.ra), out: null } : null));
+  points.forEach((p, i) => {
+    if (all[i] || !p.edge) return;
+    const out = offWay(p.orbit, f.look), at = nearestOn(p.orbit, f.look);
+    const [px, py] = [x(at.rp), y(at.ra)];
+    if ((!out[0] && !out[1]) || px < f.l - 0.5 || px > f.r + 0.5 || py < f.t - 0.5 || py > f.b + 0.5) return;
+    const inside = (qx: number, qy: number) => qx >= f.l + INSET && qx <= f.r - INSET && qy >= f.t + INSET && qy <= f.b - INSET;
+    const own = { p, out, x: Math.max(f.l + INSET, Math.min(f.r - INSET, px)), y: Math.max(f.t + INSET, Math.min(f.b - INSET, py)) };
+    const free = (qx: number, qy: number) => inside(qx, qy) && all.every((q) => !q || Math.hypot(q.x - qx, q.y - qy) >= q.p.size + p.size + CLEAR);
+    // (From a corner along both edges.)
+    const ways = [...(out[1] ? [[1, 0], [-1, 0]] : []), ...(out[0] ? [[0, 1], [0, -1]] : [])];
+    const place = (): Laid => {
+      for (const most of [ALONG, Math.max(f.w, f.h)]) for (let row = 0; row < ROWS; row++) for (let d = 0; d <= most; d++) for (const [dx, dy] of ways) {
+        const [qx, qy] = [own.x - out[0] * row * INWARD + dx * d, own.y - out[1] * row * INWARD + dy * d];
+        if (free(qx, qy)) return { ...own, x: qx, y: qy };
+      }
+      return own;
+    };
+    all[i] = place();
+  });
+  return all.filter((q) => q !== null);
+}
+/** Where a place on the map is on the picture, px: of a point at the edge, there. */
+export function seenAt(all: readonly Laid[], { key, orbit: o }: Pick<Spot, 'key' | 'orbit'>, f: MapFrame): [number, number] {
+  const q = all.find(({ p, out }) => out && (key === undefined ? p.orbit.rp === o.rp && p.orbit.ra === o.ra : p.key === key));
+  if (q) return [q.x, q.y];
+  const { x, y } = mapScale(f);
+  return [x(o.rp), y(o.ra)];
+}
+
+type Px = [number, number];
+const sameOrbit = (a: Orbit, b: Orbit) => a.rp === b.rp && a.ra === b.ra;
+/** A line that ends beyond the edge where `q` lies for its end: up to where it is as near the edge as that, and on to it. */
+function leadTo(pts: readonly Px[], { x, y, out }: Laid, f: MapFrame): Px[] {
+  /** How far inside of that it is. */
+  const spare = ([px, py]: Px) => Math.min(out![0] < 0 ? px - f.l - INSET : out![0] > 0 ? f.r - INSET - px : Infinity, out![1] < 0 ? py - f.t - INSET : out![1] > 0 ? f.b - INSET - py : Infinity);
+  let last = pts.length - 1;
+  while (last >= 0 && spare(pts[last]) < 0) last--;
+  if (last < 0) return [pts[0], [x, y]];
+  const a = pts[last], b = pts[last + 1];
+  if (!b) return [...pts, [x, y]];
+  const [u, v] = [spare(a), spare(b)], k = u / (u - v);
+  return [...pts.slice(0, last + 1), [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], [x, y]];
+}
+/** A way as a line on the picture, px: from point to point, also where one is at the edge. It may leave the map between. */
+export function wayLine({ from, to, by = [] }: MapWay, points: readonly MapPoint[], marks: readonly Laid[], f: MapFrame): Px[] {
+  const { x, y } = mapScale(f);
+  // (A way through the center itself is endlessly far off.)
+  const at = (o: Orbit): Px => [Math.max(-1e6, x(o.rp)), Math.min(1e6, y(o.ra))];
+  const mark = (o: Orbit) => marks.find(({ p, out }) => out && sameOrbit(p.orbit, o));
+  const [a, b] = [mark(from), mark(to)];
+  if (!by.length) return [[from, a] as const, [to, b] as const].map(([o, q]): Px => (q ? [q.x, q.y] : at(points.some((p) => p.edge && sameOrbit(p.orbit, o)) ? nearestOn(o, f.look) : o)));
+  // What is between meets both ends: what little it is off there it is off less and less toward the other.
+  const mid = by.map(at), [p, q] = [at(from), at(to)], n = mid.length - 1;
+  const [dp, dq] = [[p[0] - mid[0][0], p[1] - mid[0][1]], [q[0] - mid[n][0], q[1] - mid[n][1]]];
+  let line: Px[] = n ? mid.map(([px, py], i) => [px + (dp[0] * (n - i) + dq[0] * i) / n, py + (dp[1] * (n - i) + dq[1] * i) / n]) : [p, mid[0], q];
+  if (b) line = leadTo(line, b, f);
+  if (a) line = leadTo(line.reverse(), a, f).reverse();
+  return line;
+}
+/** The ways flown with their lines; where one is near a place, px, the nearest. */
+export const flownWays = (l: Pick<MapLayers, 'ways' | 'points'>, f: MapFrame): { way: MapWay; line: Px[] }[] => {
+  const marks = laid(l.points, f);
+  return (l.ways ?? []).filter((w) => !w.planned).map((way) => ({ way, line: wayLine(way, l.points, marks, f) }));
+};
+const ON_WAY = 4;
+export function wayAt(all: readonly { way: MapWay; line: Px[] }[], px: number, py: number): MapWay | null {
+  let best: MapWay | null = null, least = ON_WAY;
+  for (const { way, line } of all) for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]], [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    const d = Math.hypot(a[0] + t * dx - px, a[1] + t * dy - py);
+    if (d < least) [best, least] = [way, d];
+  }
+  return best;
+}
+/** Where along a way its arrowhead may be, the best first; px it keeps from points and other arrowheads. */
+const HEADS = [0.5, 0.42, 0.58, 0.34, 0.66, 0.25, 0.75, 0.16, 0.84], HEAD_ROOM = 6;
+/** An arrowhead on a line, near its middle, where it is seen: its place and direction; null: no room. */
+function headOn(line: readonly Px[], f: MapFrame, marks: readonly Laid[], heads: readonly Px[]): { at: Px; to: Px } | null {
+  const far = [0];
+  for (let i = 1; i < line.length; i++) far.push(far[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+  const long = far[far.length - 1];
+  for (const q of HEADS) {
+    const i = Math.max(1, far.findIndex((d) => d >= q * long)), [a, b] = [line[i - 1], line[i]], piece = far[i] - far[i - 1];
+    if (!(piece > 0)) continue;
+    const t = (q * long - far[i - 1]) / piece, at: Px = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    if (at[0] < f.l + 4 || at[0] > f.r - 4 || at[1] < f.t + 4 || at[1] > f.b - 4) continue;
+    if (marks.some((m) => Math.hypot(m.x - at[0], m.y - at[1]) < m.p.size + HEAD_ROOM) || heads.some((h) => Math.hypot(h[0] - at[0], h[1] - at[1]) < 2 * HEAD_ROOM)) continue;
+    return { at, to: [(b[0] - a[0]) / piece, (b[1] - a[1]) / piece] };
+  }
+  return null;
+}
+/** What runs along ways, one after the other (pass-map.ts animates it): each as long as 1. */
+export const runSvg = (lines: readonly Px[][], f: MapFrame, id: string): string => `${open('pl-run', f, 'aria-hidden="true"')}<clipPath id="${id}-run">${clipFor(f)}</clipPath><g clip-path="url(#${id}-run)">${lines.map((line) => `<path d="M${line.map((q) => q.map(fx).join()).join('L')}" pathLength="1" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="${RUN} 3" stroke-dashoffset="${RUN}"/>`).join('')}</g></svg>`;
+/** How long what runs is, as part of a way. */
+export const RUN = 0.35;
+
 /** As they lie on the picture, the top one first: badges, diamonds, dots; of each those to be had, then the hollow ones. Drawn and pointed at in this order, so that what is seen is what is meant. */
-function fromTop(points: readonly MapPoint[], f: MapFrame): MapPoint[] {
-  const all = points.filter((p) => inFrame(p.orbit, f));
-  const seen = all.filter((p) => !p.under);
-  return [...(['badge', 'diamond', 'dot'] as const).flatMap((shape) => [false, true].flatMap((hollow) => seen.filter((p) => p.shape === shape && !!p.hollow === hollow))), ...all.filter((p) => p.under)];
+function fromTop(all: readonly Laid[]): Laid[] {
+  const seen = all.filter(({ p }) => !p.under);
+  return [...(['badge', 'diamond', 'dot'] as const).flatMap((shape) => [false, true].flatMap((hollow) => seen.filter(({ p }) => p.shape === shape && !!p.hollow === hollow))), ...all.filter(({ p }) => p.under)];
 }
 
 /** The clear room around a badge that the texts of the bodies' lines keep out of, px. */
 const BADGE_ROOM = 4.5;
 /** The room of the badges, if one of them lies over a text of the graph; else none. (In whole pixels: while a dot is dragged the graph is drawn again only for these.) */
 export function badgesOver(points: readonly MapPoint[], f: MapFrame, taken: readonly Box[]): Box[] {
-  const { x, y } = mapScale(f);
-  const all = points.filter((p) => p.shape === 'badge' && inFrame(p.orbit, f)).map((p): Box => {
+  const all = laid(points, f).filter(({ p }) => p.shape === 'badge').map(({ p, x, y }): Box => {
     const r = p.size + BADGE_ROOM;
-    return { x: Math.round(x(p.orbit.rp)) - r, y: Math.round(y(p.orbit.ra)) - r, w: 2 * r, h: 2 * r };
+    return { x: Math.round(x) - r, y: Math.round(y) - r, w: 2 * r, h: 2 * r };
   });
   return all.some((b) => overlaps(b, taken)) ? all : [];
 }
@@ -590,7 +725,7 @@ export function badgesOver(points: readonly MapPoint[], f: MapFrame, taken: read
 export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | null, taken: readonly Box[] = [], id = 'pl-map'): string {
   const { x, y } = mapScale(f);
   const { mu, bodies } = v;
-  const place = (o: Orbit): [number, number] => [x(o.rp), y(o.ra)];
+  const marks = laid(l.points, f);
   const path = (pts: readonly Orbit[]) => pts.map((o, i) => `${i ? 'L' : 'M'}${fx(x(o.rp))},${fx(y(o.ra))}`).join('');
   const line = (cls: string, d: string, color: string, width: number, more = '') => `<path${cls && ` class="${cls}"`} d="${d}" fill="none" stroke="${color}" stroke-width="${width}"${more}/>`;
   const out = [open('pl-overlay', f, `role="img" aria-label="${esc(l.alt)}"`)];
@@ -606,10 +741,24 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
     if (whole) out.push(line('', all, DARK, 4), line('pl-line', all, color, 1.5, ' stroke-dasharray="6 3"'));
     out.push(line('', reach, DARK, 8), line('pl-reach', reach, color, 5));
   }
-  for (const { from, to, color, planned, by = [] } of l.ways ?? []) {
-    const way = path([from, ...by, to]);
-    out.push(...(planned ? [line('', way, color, 2, ' stroke-dasharray="3 3"')] : [line('pl-tour-way', way, DARK, 4), line('', way, color, 2)]));
+  // The passes: thin lines with an arrowhead each, over a dark edge that parts them from the bodies' lines in the same color.
+  // (The arrowheads over all of them.)
+  const heads: Px[] = [], arrows: string[] = [];
+  for (const w of l.ways ?? []) {
+    const pts = wayLine(w, l.points, marks, f), d = `M${pts.map((q) => q.map(fx).join()).join('L')}`;
+    if (w.planned) {
+      out.push(line('', d, w.color, 2, ' stroke-dasharray="3 3"'));
+      continue;
+    }
+    out.push(line('pl-tour-way', d, DARK, 4), line('pl-way', d, w.color, 1.5));
+    const head = headOn(pts, f, marks, heads);
+    if (!head) continue;
+    const { at: [px, py], to: [ux, uy] } = head;
+    heads.push(head.at);
+    const at = (along: number, side: number) => `${fx(px + ux * along - uy * side)},${fx(py + uy * along + ux * side)}`;
+    arrows.push(`<path class="pl-way-head" d="M${at(5, 0)}L${at(-4, 4)}L${at(-4, -4)}z" fill="${w.color}" stroke="${DARK}"/>`);
   }
+  out.push(...arrows);
   const on = at?.key === undefined ? undefined : l.points.find((p) => p.key === at.key);
   // The body pointed at: the orbits that meet it that slowly, and the part of the line that comes to it at all.
   const to = on?.to && bodies.find((b) => b.id === on.to!.id);
@@ -622,19 +771,25 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
   if (like) for (const m of meets(like, bodies, mu)) out.push(line('pl-like', path(bodyLine(m.a, m.w, mu, f)), bodyColor(m.id), 2, ` data-body="${m.id}"`));
   out.push('</g>');
 
-  const seen = l.points.filter((p) => inFrame(p.orbit, f)).map((p) => ({ p, at: place(p.orbit) }));
+  const seen = marks.map(({ p, x, y, out }) => ({ p, at: [x, y] as [number, number], out }));
   const spots: Box[] = [...taken, { x: 0, y: 0, w: f.l, h: f.h }, { x: 0, y: f.b, w: f.w, h: f.h - f.b }];
   for (const { p, at: [px, py] } of seen) {
     const r = p.shape === 'badge' ? 8 : 5;
     spots.push({ x: px - r, y: py - r, w: 2 * r, h: 2 * r });
   }
   const near = labeler(f.w, f.h, spots);
-  const up = fromTop(l.points, f).reverse().map((p) => ({ p, at: place(p.orbit) }));
+  const up = fromTop(marks).reverse().map(({ p, x, y, out }) => ({ p, at: [x, y] as [number, number], out }));
   const of = (shape: MapPoint['shape']) => up.filter((q) => q.p.shape === shape);
   const named = (p: MapPoint) => `class="${p.cls}"${Object.entries(p.data ?? {}).map(([k, t]) => ` data-${k}="${esc(String(t))}"`).join('')}`;
   const look = (p: MapPoint) => `fill="${p.hollow ? DARK : p.color}" stroke="${p.hollow ? p.color : p.dark ? DARK : '#fff'}" stroke-width="1.5"`;
-  const badge = (p: MapPoint, [px, py]: [number, number]) => `<g ${named(p)}><circle cx="${fx(px)}" cy="${fx(py)}" r="${p.size}" fill="#1b2233" stroke="#fff" stroke-width="1.5"/>${label(px, py + 4, esc(p.label ?? ''), 'leg', 'text-anchor="middle"')}</g>`;
-  for (const { p, at } of of('badge')) if (p.under) out.push(badge(p, at));
+  // The arrow of one at the edge: from its circle out to there.
+  const arrow = ({ size }: MapPoint, [px, py]: [number, number], [dx, dy]: Way) => {
+    const k = Math.hypot(dx, dy), [ux, uy] = [dx / k, dy / k], [near, tip, half] = [size - 1, size + 6, 5.5];
+    const at = (out: number, side: number) => `${fx(px + ux * out - uy * side)},${fx(py + uy * out + ux * side)}`;
+    return `<path class="pl-off" d="M${at(near, half)}L${at(tip, 0)}L${at(near, -half)}z" fill="#fff" stroke="${DARK}"/>`;
+  };
+  const badge = ({ p, at: [px, py], out }: (typeof up)[number]) => `<g ${named(p)}${out ? ` data-off="${[['up', '', 'down'][out[1] + 1], ['left', '', 'right'][out[0] + 1]].filter(Boolean).join(' ')}"` : ''}${p.faint ? ' opacity="0.5"' : ''}>${out ? arrow(p, [px, py], out) : ''}<circle cx="${fx(px)}" cy="${fx(py)}" r="${p.size}" fill="#1b2233" stroke="#fff" stroke-width="1.5"/>${label(px, py + 4, esc(p.label ?? ''), 'leg', 'text-anchor="middle"')}</g>`;
+  for (const q of of('badge')) if (q.p.under) out.push(badge(q));
   for (const { p, at: [px, py] } of of('dot')) out.push(`<circle ${named(p)} cx="${fx(px)}" cy="${fx(py)}" r="${fx(p.size)}" ${look(p)}/>`);
   for (const { p, at: [px, py] } of of('diamond')) {
     const k = p.size;
@@ -644,14 +799,15 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
     const spot = p.label && p.shape !== 'badge' ? near(p.label, px, py, 1, 1) : null;
     if (spot) out.push(label(...spot, esc(p.label!), p.hollow ? 'dim' : 'leg'));
   }
-  for (const { p, at } of of('badge')) if (!p.under) out.push(badge(p, at));
-  const ring = (cls: string, o: Orbit, r: number, color = '#ff7ac8', more = '') => {
-    if (inFrame(o, f)) out.push(`<circle class="${cls}"${more} cx="${fx(x(o.rp))}" cy="${fx(y(o.ra))}" r="${r}" fill="none" stroke="${color}" stroke-width="2.5"/>`);
+  for (const q of of('badge')) if (!q.p.under) out.push(badge(q));
+  const ring = (cls: string, s: Pick<Spot, 'key' | 'orbit'>, r: number, color = '#ff7ac8', more = '') => {
+    const [px, py] = seenAt(marks, s, f);
+    if (px >= f.l && px <= f.r && py >= f.t && py <= f.b) out.push(`<circle class="${cls}"${more} cx="${fx(px)}" cy="${fx(py)}" r="${r}" fill="none" stroke="${color}" stroke-width="2.5"/>`);
   };
   const aimed = l.aimed && l.aimed !== at?.key ? l.points.find((p) => p.key === l.aimed) : null;
-  if (aimed) ring('pl-aimed', aimed.orbit, 11, '#fff');
-  if (l.chosen) ring('pl-chosen', l.chosen, 11);
-  if (at) ring('pl-here', at.orbit, Math.max(9, (on?.size ?? 0) + 2), undefined, at.pump === undefined ? '' : ` data-pump="${(at.pump * DEG).toFixed(2)}"`);
+  if (aimed) ring('pl-aimed', aimed, 11, '#fff');
+  if (l.chosen) ring('pl-chosen', { orbit: l.chosen }, 11);
+  if (at) ring('pl-here', at, Math.max(9, (on?.size ?? 0) + 2), undefined, at.pump === undefined ? '' : ` data-pump="${(at.pump * DEG).toFixed(2)}"`);
   out.push('</svg>');
   return out.join('');
 }
@@ -666,32 +822,39 @@ const HOLLOW = 3;
  */
 export function pointed(l: Pick<MapLayers, 'points' | 'main' | 'crosses'>, g: Graph, f: MapFrame, px: number, py: number): Spot | null {
   const { x, y, orbit } = mapScale(f);
-  const off = (o: Orbit) => Math.hypot(x(o.rp) - px, y(o.ra) - py);
   const near = <T>(all: readonly T[], of: (t: T) => Orbit, within: number): { t: T; d: number } | null => {
     let best: { t: T; d: number } | null = null;
     for (const t of all) {
       const o = of(t);
       if (!inFrame(o, f)) continue;
-      const d = off(o);
+      const d = Math.hypot(x(o.rp) - px, y(o.ra) - py);
       if (d <= within && (!best || d < best.d)) best = { t, d };
     }
     return best;
   };
+  const nearest = (all: readonly Laid[], within: number): { t: MapPoint; d: number } | null => {
+    let best: { t: MapPoint; d: number } | null = null;
+    for (const q of all) {
+      const d = Math.hypot(q.x - px, q.y - py);
+      if (d <= within && (!best || d < best.d)) best = { t: q.p, d };
+    }
+    return best;
+  };
   /** From the middle of a point as its shape has it: up to its size is on it. */
-  const from = ({ orbit: o, shape }: MapPoint, qx: number, qy: number) => (shape === 'diamond' ? Math.abs(x(o.rp) - qx) + Math.abs(y(o.ra) - qy) : Math.hypot(x(o.rp) - qx, y(o.ra) - qy));
-  /** The pointer is on it, its edge included. */
-  const on = (p: MapPoint) => from(p, px, py) <= p.size + 0.75;
+  const from = ({ p: { shape }, ...m }: Laid, qx: number, qy: number) => (shape === 'diamond' ? Math.abs(m.x - qx) + Math.abs(m.y - qy) : Math.hypot(m.x - qx, m.y - qy));
+  /** The pointer is on it, its edge included, or on its arrow. */
+  const on = (q: Laid) => from(q, px, py) <= q.p.size + 0.75 || (!!q.out && Math.hypot(q.x + (q.out[0] * 9) / Math.hypot(...q.out) - px, q.y + (q.out[1] * 9) / Math.hypot(...q.out) - py) <= 5);
   /** Nothing of `p` shows from under `q`. */
-  const hides = (q: MapPoint, p: MapPoint) => from(q, x(p.orbit.rp), y(p.orbit.ra)) + p.size * (q.shape === 'diamond' ? Math.SQRT2 : 1) <= q.size;
-  const all = fromTop(l.points, f);
+  const hides = (q: Laid, p: Laid) => from(q, p.x, p.y) + p.p.size * (q.p.shape === 'diamond' ? Math.SQRT2 : 1) <= q.p.size;
+  const all = fromTop(laid(l.points, f));
   // On points: the one on top, not one hidden under it whose middle is nearer (a tour has dozens at one place, and WebKit's pointer is in whole pixels).
   // Only of two kinds, a diamond over a dot, the nearer, as each says something else: but not a hollow one of which nothing shows.
   const touching = all.filter(on);
-  const under = touching.some((p) => !p.under) ? touching.filter((p) => !p.under) : touching;
-  const top = under.filter((p, i) => !i || (under.findIndex((q) => q.shape === p.shape) === i && !(p.hollow && under.slice(0, i).some((q) => hides(q, p)))));
-  const touched = near(top, (p) => p.orbit, Infinity);
+  const under = touching.some(({ p }) => !p.under) ? touching.filter(({ p }) => !p.under) : touching;
+  const top = under.filter((t, i) => !i || (under.findIndex((q) => q.p.shape === t.p.shape) === i && !(t.p.hollow && under.slice(0, i).some((q) => hides(q, t)))));
+  const touched = nearest(top, Infinity);
   // Beside them: the nearest, but a hollow one only when it is clearly nearer.
-  const [full, hollow] = [false, true].map((h) => near(all.filter((p) => !p.under && !!p.hollow === h), (p) => p.orbit, NEAR_POINT));
+  const [full, hollow] = [false, true].map((h) => nearest(all.filter(({ p }) => !p.under && !!p.hollow === h), NEAR_POINT));
   const point = touched ?? (full && !(hollow && hollow.d < full.d - HOLLOW) ? full : hollow);
   const cross = near(l.crosses === false ? [] : g.crosses, (c) => c.orbit, NEAR_CROSS);
   // (A point has crossings beside it: off the point itself, the nearer is meant.)

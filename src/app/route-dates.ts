@@ -15,7 +15,7 @@ export interface DatesJob {
   seq: readonly string[];
   legs: readonly LegSpec[];
   arrivalOrbit: ArrivalOrbit;
-  /** Where to look, and where next when nothing there can be flown. */
+  /** Where to look, and where (or for what) next when nothing there can be flown, or comes near the orbits asked for. */
   tries: readonly DatesTry[];
 }
 
@@ -25,6 +25,8 @@ export interface FoundDates {
   legs: LegSpec[];
   result: ChainResult;
   flyable: boolean;
+  /** Every leg is near the orbit asked for (true when none were). */
+  near: boolean;
   /** Which of the tries it is from. */
   at: number;
 }
@@ -77,6 +79,8 @@ export class RouteDates {
     this.stop();
     const mine = this.now;
     let left = jobs.map((_, i) => i);
+    /** What can be flown, but is not near what was asked for. */
+    const flown = new Map<number, FoundDates>();
     // (Dates farther away only for those that need them: they take more planet positions.)
     for (let at = 0; left.length; at++) {
       const spans = left.map((i) => jobs[i].tries[at].over);
@@ -89,8 +93,10 @@ export class RouteDates {
         const { tries, ...job } = jobs[i];
         const r = await this.pool.run({ task: { type: 'dates', central: job.central, seq: job.seq, legs: job.legs, arrivalOrbit: job.arrivalOrbit, search: tries[at].search }, over: tries[at].over });
         if (this.now !== mine || !r || !('dates' in r)) return;
-        if (!r.dates.flyable && at + 1 < tries.length) more.push(i);
-        else got(i, { ...r.dates, at });
+        const found = { ...r.dates, at };
+        if (found.flyable && !found.near) flown.set(i, found);
+        if (!(found.flyable && found.near) && at + 1 < tries.length) more.push(i);
+        else got(i, found.flyable ? found : flown.get(i) ?? found);
       }));
       if (this.now !== mine) return false;
       left = more.sort((a, b) => a - b);

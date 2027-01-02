@@ -134,3 +134,12 @@ export function orbitThrough(r: ReadVec3, v: ReadVec3, mu: number): Orbit | null
   const e = Math.sqrt(Math.max(0, 1 - (h * h) / (mu * a)));
   return { rp: a * (1 - e), ra: a * (1 + e) };
 }
+
+/** The same for any path: one that is not closed has no farthest distance (`ra` is Infinity). */
+export function pathThrough(r: ReadVec3, v: ReadVec3, mu: number): Orbit {
+  const closed = orbitThrough(r, v, mu);
+  if (closed) return closed;
+  const h = norm(cross(r, v));
+  const p = (h * h) / mu;
+  return { rp: p / (1 + Math.sqrt(Math.max(1, 1 + ((dot(v, v) - (2 * mu) / norm(r)) * p) / mu))), ra: Infinity };
+}

@@ -13,8 +13,8 @@ const ephem = sourcedEphemeris((k) => { throw new Error(`no planet positions for
 
 function answer(t: RouteTask): FromRouteWorker {
   if (t.type === 'routes') return { routes: searchRoutes(t.planets, t.query) };
-  const { times, legs, result, flyable } = searchChainDates(ephem, BODY_DATA, t.seq, t.search, { central: t.central, legs: t.legs, arrivalOrbit: t.arrivalOrbit });
-  return { dates: { times, legs, result, flyable } };
+  const { times, legs, result, flyable, near } = searchChainDates(ephem, BODY_DATA, t.seq, t.search, { central: t.central, legs: t.legs, arrivalOrbit: t.arrivalOrbit });
+  return { dates: { times, legs, result, flyable, near } };
 }
 
 self.onmessage = (ev: MessageEvent<ToRouteWorker>) => {

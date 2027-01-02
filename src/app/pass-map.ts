@@ -17,7 +17,7 @@
 import { button, el, esc, note } from './dom';
 import { drawer, enlarger, roomy, writer } from './chain-views';
 import { PlotAxes } from './porkchop-plot';
-import { badgesOver, distance, graph, graphSvg, inFrame, isLarge, mapFrame, mapLimits, mapScale, meets, onLook, orbitSize, overlaySvg, passInfo, passScene, placeOf, pointed, reachOf, speedsText, spotOf, wholeView, ZOOMED, zoomOf, type Graph, type MapBody, type MapFrame, type MapLayers, type MapPoint, type MapSystem, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
+import { badgesOver, distance, escapeSize, flownWays, graph, graphSvg, inFrame, isLarge, laid, mapFrame, mapLimits, mapScale, meets, nearestOn, offText, onLook, orbitSize, overlaySvg, passInfo, passScene, placeOf, pointed, reachOf, RUN, runSvg, seenAt, speedsText, spotOf, wayAt, wholeView, ZOOMED, zoomOf, type Graph, type MapBody, type MapFrame, type MapLayers, type MapPoint, type MapSystem, type MapWay, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
 import { legChoices, type LegChoice } from './leg-choice';
 import { bodyColor, type Box } from './flyby-view';
 import type { PlotView } from './plot-zoom';
@@ -47,13 +47,19 @@ export interface OrbitMapHost {
 
 const same = (a: Spot | null, b: Spot | null): boolean => a === b || (!!a && !!b && a.key === b.key && a.pump === b.pump && a.orbit.rp === b.orbit.rp && a.orbit.ra === b.orbit.ra);
 let maps = 0;
+/** What makes a way another one. */
+const wayKey = ({ from, to, color }: MapWay): string => [color, ...[from.rp, from.ra, to.rp, to.ra].map((v) => v.toPrecision(5))].join(' ');
+/** The light runs when nothing has changed for this long, and along all ways takes about this at the most, ms. */
+const SETTLED = 400, LONGEST = 4000;
 
 export class OrbitMap {
   /** Its own on the page. */
   private readonly id = `pl-map-${++maps}`;
   private readonly lines = el('div', { className: 'pl-where-svg' });
   private readonly svg = el('div', { className: 'pl-where-svg' });
-  private readonly pic = el('div', { className: 'pl-where-pic', tabIndex: 0, role: 'slider' }, this.lines, this.svg);
+  /** What runs along the ways, over all else, for as long as it does. */
+  private readonly running = el('div', { className: 'pl-where-svg' });
+  private readonly pic = el('div', { className: 'pl-where-pic', tabIndex: 0, role: 'slider' }, this.lines, this.svg, this.running);
   /** The box being drawn. */
   private readonly boxed = el('div', { className: 'pl-zoom-box', hidden: true });
   /** What it is zoomed to, and the gestures for that. */
@@ -74,6 +80,12 @@ export class OrbitMap {
   private at: Spot | null = null;
   private expired = false;
   private size = { w: 0, h: 0 };
+  /** The ways it has shown the direction of, those it is to, when it does, and the one pointed at. */
+  private told = new Set<string>();
+  private untold = new Set<string>();
+  private soon = 0;
+  private runs: { of: string; all: Animation[] } | null = null;
+  private onWay = '';
   /** The axes it is drawn for. */
   private zoomedTo: PlotView | null = null;
   /** Where the pointer was last. */
@@ -98,7 +110,10 @@ export class OrbitMap {
     plot.append(this.pic, this.boxed, this.axes.hintBox);
     this.root = el('div', { className: 'pl-where' }, el('div', { className: 'pl-where-head' }, ...head, this.axes.buttons, this.big.btn), plot, el('div', { className: 'pl-where-said' }, this.text, this.note), ...foot);
     new ResizeObserver(([e]) => {
+      const hidden = !this.size.w;
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
+      // (Opened: from the start.)
+      if (hidden) this.told.clear();
       // (Beside the results the map can be this narrow, and the choice beside the buttons is to be readable, with the word before it where there is room.)
       this.big.sign(this.size.w > 0 && this.size.w < 320);
       this.draw();
@@ -146,11 +161,69 @@ export class OrbitMap {
     this.draw();
   }
 
+  // -- The order of the passes ---------------------------------------------------------
+
+  /** Once what is drawn has stayed for a moment, a light runs along the ways that are new, one after the other: then nothing moves again. */
+  private tell(f: MapFrame): void {
+    const now = new Map((this.layers!.ways ?? []).filter((w) => !w.planned).map((w) => [wayKey(w), w]));
+    const fresh = [...now.keys()].filter((k) => !this.told.has(k));
+    this.untold = new Set([...this.untold, ...fresh].filter((k) => now.has(k)));
+    this.told = new Set(now.keys());
+    const of = [f.w, f.h, ...f.view.x, ...f.view.y, ...now.keys()].join();
+    const moved = !!this.runs && this.runs.of !== of;
+    if (moved) this.halt();
+    if (this.untold.size && (fresh.length || moved || !this.soon)) this.later();
+  }
+
+  private later(): void {
+    clearTimeout(this.soon);
+    this.soon = window.setTimeout(() => {
+      this.soon = 0;
+      if (this.closed || this.size.w < 80 || !this.layers) return;
+      if (this.axes.busy || this.axes.gliding) return this.later();
+      const { untold } = this;
+      this.untold = new Set();
+      this.run((w) => untold.has(wayKey(w)));
+    }, SETTLED);
+  }
+
+  /** Along these ways, in their order, once. */
+  private run(which: (w: MapWay) => boolean): void {
+    this.halt();
+    const { layers: l } = this;
+    if (!l || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const f = this.frame(), ways = flownWays(l, f), lines = ways.filter(({ way }) => which(way)).map((w) => w.line);
+    if (!lines.length) return;
+    this.running.innerHTML = runSvg(lines, f, this.id);
+    const each = Math.max(60, Math.min(450, LONGEST / lines.length));
+    const all = [...this.running.querySelectorAll('g > path')].map((e, i) => e.animate([{ strokeDashoffset: RUN }, { strokeDashoffset: -1 }], { delay: i * each, duration: each * (1 + RUN), fill: 'both' }));
+    const mine = (this.runs = { of: [f.w, f.h, ...f.view.x, ...f.view.y, ...ways.map(({ way }) => wayKey(way))].join(), all });
+    all[all.length - 1].onfinish = () => { if (this.runs === mine) this.halt(); };
+  }
+
+  private halt(): void {
+    for (const a of this.runs?.all ?? []) a.cancel();
+    this.runs = null;
+    this.running.replaceChildren();
+  }
+
+  /** The pass pointed at: the one that leads to the orbit of a point (from the first: the one that leaves it), or whose line is there. */
+  private passAt(at: Spot | null): MapWay | null {
+    const { layers: l, was } = this;
+    const ways = l?.ways?.filter((w) => !w.planned);
+    if (!at || !ways?.length) return null;
+    const is = (o: Orbit) => o.rp === at.orbit.rp && o.ra === at.orbit.ra;
+    if (at.key !== undefined) return ways.find((w) => is(w.to)) ?? ways.find((w) => is(w.from)) ?? null;
+    if (!this.mouse || !was || at.pump !== undefined) return null;
+    const b = this.pic.getBoundingClientRect();
+    return wayAt(flownWays(l!, this.frame()), was[0] - b.left, was[1] - b.top);
+  }
+
   /** Have in view what can be done next, and the point it is about; when it is, the view stays. */
   bring(): void {
     const { v, layers: l } = this;
     if (!v || !l) return;
-    this.axes.fit(l.points.filter((p) => onLook(p.orbit, v.look) && (p.under || (p.takes && p.shape !== 'badge'))).map((p) => placeOf(p.orbit)));
+    this.axes.fit(l.points.filter((p) => (p.edge || onLook(p.orbit, v.look)) && (p.under || (p.takes && p.shape !== 'badge'))).map((p) => placeOf(nearestOn(p.orbit, v.look))));
   }
 
   private kept({ points, main }: MapLayers): Spot | null {
@@ -235,6 +308,7 @@ export class OrbitMap {
       this.drawn = { of: now, taken };
     }
     this.paint(overlaySvg(l, v, f, at, this.drawn.taken, this.id));
+    this.tell(f);
     this.pic.classList.toggle('can', this.takes());
     const lines = this.host.read(at);
     this.say(lines);
@@ -268,6 +342,11 @@ export class OrbitMap {
   point(at: Spot | null): void {
     if (same(at, this.at)) return;
     this.at = at;
+    const way = this.passAt(at), on = way ? wayKey(way) : '';
+    if (on !== this.onWay) {
+      this.onWay = on;
+      if (way) this.run((w) => w === way);
+    }
     const { layers } = this;
     this.host.point?.(at);
     // (The host may have drawn it already, with something else on it.)
@@ -299,7 +378,12 @@ export class OrbitMap {
     if (page) this.nextCross(page);
     else this.step(e, way!);
     // Where the keys go is in view.
-    if (this.at) this.axes.reveal(placeOf(this.at.orbit));
+    if (this.at) this.axes.reveal(placeOf(this.edged(this.at) ? nearestOn(this.at.orbit, this.v!.look) : this.at.orbit));
+  }
+
+  /** A point that lies at the edge where its orbit is off the map. */
+  private edged(at: Spot): boolean {
+    return at.key !== undefined && !!this.layers!.points.find((p) => p.key === at.key)?.edge;
   }
 
   /** An arrow key. */
@@ -317,17 +401,18 @@ export class OrbitMap {
       return;
     }
     const f = this.frame();
-    const { x, y, orbit } = mapScale(f);
+    const { orbit } = mapScale(f);
     if (!at) {
       const from = this.first()?.orbit ?? orbit(f.l + (f.r - f.l) / 3, f.t + (f.b - f.t) / 3);
       return this.point(from && { orbit: from });
     }
-    const o = orbit(x(at.orbit.rp) + ({ ArrowRight: 2, ArrowLeft: -2 }[e.key] ?? 0), y(at.orbit.ra) + ({ ArrowDown: 2, ArrowUp: -2 }[e.key] ?? 0));
+    const [px, py] = seenAt(laid(l.points, f), at, f);
+    const o = orbit(px + ({ ArrowRight: 2, ArrowLeft: -2 }[e.key] ?? 0), py + ({ ArrowDown: 2, ArrowUp: -2 }[e.key] ?? 0));
     if (o) this.point({ orbit: o });
   }
 
   private onMap(): MapPoint[] {
-    return this.layers!.points.filter((p) => onLook(p.orbit, this.v!.look));
+    return this.layers!.points.filter((p) => p.edge || onLook(p.orbit, this.v!.look));
   }
 
   /** The point the keys begin at. */
@@ -347,8 +432,9 @@ export class OrbitMap {
     }
     const all = this.onMap();
     const i = all.findIndex((p) => p.key === at?.key);
-    const { x, y } = mapScale(this.frame());
-    const off = ({ orbit: o }: MapPoint) => Math.hypot(x(o.rp) - x(at!.orbit.rp), y(o.ra) - y(at!.orbit.ra));
+    const f = this.frame(), marks = laid(all, f);
+    const from = at && seenAt(marks, at, f);
+    const off = (p: MapPoint) => { const [px, py] = seenAt(marks, p, f); return Math.hypot(px - from![0], py - from![1]); };
     const next = i >= 0 ? all[(i - way + all.length) % all.length] : at ? all.reduce<MapPoint | undefined>((a, b) => (a && off(a) <= off(b) ? a : b), undefined) : this.first();
     if (next) this.point(spotOf(next));
   }
@@ -403,8 +489,10 @@ export interface PassMapHost {
   enlarge(on: boolean): void;
 }
 
-/** A leg planned from here: what was asked, and between which planets. */
-export interface Asked { aim: LegAim; orbit: Orbit }
+/** What the chain was asked to be: a leg planned from here, by its v∞ and orbit; or a tour explored, by the orbits of its legs. It goes with the chain: another stop or leg ends it, and Undo brings it back. */
+export type Asked = { aim: LegAim; orbit: Orbit } | { explored: readonly Orbit[] };
+/** The leg asked for, if it is one. */
+export const askedLeg = (a: Asked | null) => (a && 'aim' in a ? a : null);
 /** What the dates shown are to what was asked: dates for it are being looked for (these are still the ones before), the ones found, or neither. */
 export type Answer = 'looking' | 'found' | 'now';
 
@@ -417,23 +505,28 @@ function roomFor({ system, noun, about, look, long }: SystemView): string[][] {
   const met = names.slice(0, 4).map((n) => `${n} 88.8`).join(', ');
   // (Of the outer ones, the innermost first off the map last.)
   const off = names.slice(-5, -1).reverse().join(', ');
+  const { x, y } = look.axes;
+  const offs = [x[0] / 2, x[0]].flatMap((rp) => [y[1], 2 * y[1], Infinity].map((ra) => offText({ rp, ra }, look)));
   return [
-  ['Leg 88, as flown', `Thick line: one pass of ${M}, v∞ 88.88 km/s`, `Leaving ${M} at v∞ 88.88 km/s, any direction`, `${size} ${look.unit.unit}, period ${period}`],
-  ['White dots come back, diamonds go on: click one', `Diamonds are ${noun}s in reach: click one`, `v∞ ${met} km/s${names.length > 4 ? `, and ${names.length - 4} more` : ''}`, `8:8, back at ${M} after ${period}`],
-  [`Or click where two ${noun}s’ lines cross: that orbit goes between them`, `v∞ ${met} km/s${names.length > 4 ? `, and ${names.length - 4} more` : ''}`, `v∞ at ${M} 88.88 to 88.88 km/s, by orbit`, `${M} gives v∞ 88.88 now, this needs 88.88: the dates before it will change`, `Asked v∞ 88.88 at ${M}, 88.88 at ${M}; found 88.88 and 88.88 km/s`],
-  ['One pass at 88,888,888 km radius. Click to add it', `Click to add ${M} as stop 88`, `Off the map: ${off}`, 'Click to choose this orbit'],
+  ['Leg 88, as explored: click to choose this orbit', `Thick line: one pass of ${M}, v∞ 88.88 km/s`, `Leaving ${M} at v∞ 88.88 km/s, any direction`, `${size} ${look.unit.unit}, period ${period}`],
+  ['White dots come back, diamonds go on: click one', `Diamonds are ${noun}s in reach: click one`, `v∞ ${met} km/s${names.length > 4 ? `, and ${names.length - 4} more` : ''}`, `8:8, back at ${M} after ${period}`, escapeSize(look, { rp: look.axes.x[1] })],
+  [`Or click where two ${noun}s’ lines cross: that orbit goes between them`, `v∞ ${met} km/s${names.length > 4 ? `, and ${names.length - 4} more` : ''}`, `v∞ at ${M} 88.88 to 88.88 km/s, by orbit`, `${M} gives v∞ 88.88 now, this needs 88.88: the dates before it will change`, `Asked v∞ 88.88 at ${M}, 88.88 at ${M}; found 88.88 and 88.88 km/s`, leaving(M, 88880, M, 88880)],
+  ['One pass at 88,888,888 km radius. Click to add it', `Click to add ${M} as stop 88`, `Off the map: ${off}`, 'Click to choose this orbit', ...offs],
   ];
 }
+/** The v∞ a leg was flown with, m/s, at its two ends. */
+const leaving = (from: string, out: number, to: string, into: number): string => `v∞ ${km(out)} km/s leaving ${from}, ${km(into)} at ${to}`;
 const CAVEAT = 'Estimates without dates: the plots check them';
 const NOTHING = 'Choose an orbit on the map first';
 
 const markKey = (q: Ratio) => `return:${q.m}:${q.n}`;
 
-/** What the Tisserand Graph has on the map: what the pass (or launch) looked at can do, where that goes, and the legs as flown. */
-export function passLayers(s: PassScene, d: Pick<PassMapData, 'stops' | 'stop'>, { look, about, noun }: Pick<SystemView, 'look' | 'about' | 'noun'>, chosen: Pick<Spot, 'orbit' | 'ids'> | null = null): MapLayers {
+/** What the Tisserand Graph has on the map: what the pass (or launch) looked at can do, where that goes, and the legs as flown; faintly behind them, and joined to them, the legs as `explored`. */
+export function passLayers(s: PassScene, d: Pick<PassMapData, 'stops' | 'stop'>, { look, about, noun }: Pick<SystemView, 'look' | 'about' | 'noun'>, chosen: Pick<Spot, 'orbit' | 'ids'> | null = null, explored: readonly Orbit[] = []): MapLayers {
   const p = s.pass;
   const here = d.stops[d.stop];
   const color = bodyColor(here?.id ?? '');
+  const were = explored.length === s.legs.length ? explored : [];
   const points: MapPoint[] = [
     ...(p?.marks ?? []).map(({ m, n, rp, ra, pump, passes }): MapPoint => {
       const one = passes === 1;
@@ -443,13 +536,18 @@ export function passLayers(s: PassScene, d: Pick<PassMapData, 'stops' | 'stop'>,
       const one = passes === 1;
       return { key: `body:${id}${nth ? `:${nth}` : ''}`, orbit: { rp, ra }, shape: 'diamond', color: bodyColor(id), size: one ? 7 : 5, hollow: !one, takes: one && d.stops[d.stop + 1]?.id !== id, pump, to: { id, w }, cls: 'pl-target', data: { body: id, passes } };
     }),
-    // (Its orbit can be chosen, as any other.)
-    ...s.legs.flatMap((o, i): MapPoint[] => (o ? [{ key: `leg:${i + 1}`, orbit: { rp: o.rp, ra: o.ra }, shape: 'badge', color: '#fff', size: 7.5, label: String(i + 1), takes: true, cls: 'pl-map-leg', data: { leg: i + 1 } }] : [])),
+    // (Its orbit can be chosen, as any other, but not a path that escapes: no leg can be planned on that. Those off the map are at its edge.)
+    ...s.legs.flatMap((o, i): MapPoint[] => (o ? [{ key: `leg:${i + 1}`, orbit: { rp: o.rp, ra: o.ra }, shape: 'badge', color: '#fff', size: 7.5, label: String(i + 1), takes: Number.isFinite(o.ra), edge: true, cls: 'pl-map-leg', data: { leg: i + 1 } }] : [])),
+    ...were.map(({ rp, ra }, i): MapPoint => ({ key: `explored:${i + 1}`, orbit: { rp, ra }, shape: 'badge', color: '#fff', size: 7.5, label: String(i + 1), takes: true, under: true, faint: true, edge: true, cls: 'pl-map-explored', data: { leg: i + 1 } })),
   ];
   return {
-    alt: `Orbits by their closest and farthest from ${about}, with each ${noun}’s lines of equal v∞, and those ${p?.launch ? 'a launch from' : 'a pass of'} ${here?.name} can give`,
+    alt: `Orbits by their closest and farthest from ${about}, with each ${noun}’s lines of equal v∞, and those ${p?.launch ? 'a launch from' : 'a pass of'} ${here?.name} can give${were.length ? ', and faintly the legs as explored' : ''}`,
     strong: new Set([...d.stops.map((b) => b.id), ...(p?.targets ?? []).filter((t) => t.passes === 1).map((t) => t.id), ...(chosen?.ids ?? [])]),
-    home: here?.id, points, passes: p ? [{ pass: p, color, whole: true }] : [], main: p, chosen: chosen?.orbit ?? null, any: true,
+    home: here?.id, points, passes: p ? [{ pass: p, color, whole: true }] : [], main: p,
+    ways: [
+      ...were.flatMap((from, i) => { const to = s.legs[i]; return to ? [{ from, to, color: '#8b93a5', planned: true }] : []; }),
+      ...s.legs.slice(1).flatMap((to, i) => { const from = s.legs[i]; return from && to ? [{ from, to, color: bodyColor(d.stops[i + 1]?.id ?? ''), by: s.turns?.[i] }] : []; }),
+    ], chosen: chosen?.orbit ?? null, any: true,
   };
 }
 
@@ -605,19 +703,36 @@ export class PassMap {
   private draw(): void {
     if (this.exploring) return;
     const { d, s } = this.shown!;
-    this.map.update(this.host.view, passLayers(s, d, this.host.view, this.chosen ?? this.asked));
+    this.map.update(this.host.view, passLayers(s, d, this.host.view, this.chosen ?? askedLeg(this.asked), this.explored));
+  }
+
+  /** The legs as explored, when the chain came of that. */
+  private get explored(): readonly Orbit[] {
+    return this.asked && 'explored' in this.asked ? this.asked.explored : [];
   }
 
   private read(at: Spot | null): string[] {
     const { d, s } = this.shown!;
+    if (at?.key?.startsWith('explored:')) return this.leg(`Leg ${at.key.slice(9)}, as explored`, at.orbit);
     const leg = at && this.flown(at);
     if (at?.pump !== undefined) {
       const info = passInfo(s.pass!, at.pump, d.muSun);
       if (info) return [...this.about(info), ...(leg && info.mark ? [`Leg ${leg}, as flown`] : [])];
     }
-    if (at?.key && leg) return [`Leg ${leg}, as flown`, this.sizes(at.orbit, orbitPeriod(at.orbit, d.muSun)), this.speeds(at.orbit), ...(meets(at.orbit, d.bodies, d.muSun).length > 1 ? ['Click to choose this orbit'] : [])];
+    if (at?.key && leg) {
+      if (Number.isFinite(at.orbit.ra)) return this.leg(`Leg ${leg}, as flown`, at.orbit);
+      const { look } = this.host.view, [out, into] = legSpeeds(d.result, leg - 1);
+      return [`Leg ${leg}, as flown`, escapeSize(look, at.orbit), leaving(d.stops[leg - 1].name, out, d.stops[leg].name, into), offText(at.orbit, look)];
+    }
     const orbit = at?.orbit ?? this.chosen?.orbit;
     return orbit ? this.anywhere(orbit, !!at) : this.overview();
+  }
+
+  /** A leg's own orbit; where it is off the map, why. */
+  private leg(title: string, o: Orbit): string[] {
+    const { d } = this.shown!;
+    const off = offText(o, this.host.view.look), click = meets(o, d.bodies, d.muSun).length > 1;
+    return [`${title}${off && click ? ': click to choose this orbit' : ''}`, this.sizes(o, orbitPeriod(o, d.muSun)), this.speeds(o), ...(off ? [off] : click ? ['Click to choose this orbit'] : [])];
   }
 
   /** The leg (from 1) that flies this orbit: the one pointed at, or one whose number lies over the point pointed at; 0: none. */
@@ -635,7 +750,7 @@ export class PassMap {
     return [
       s.pass.launch ? `Leaving ${here} at v∞ ${km(s.pass.w)} km/s, any direction` : `Thick line: one pass of ${here}, v∞ ${km(s.pass.w)} km/s`,
       ...this.clicks(s.pass),
-      this.askedText() ?? `Or click where two ${this.host.view.noun}s’ lines cross: that orbit goes between them`,
+      this.askedText() ?? (this.explored.length ? 'Faint numbers: the legs as explored' : null) ?? `Or click where two ${this.host.view.noun}s’ lines cross: that orbit goes between them`,
       ...(off.length ? [`Off the map: ${off.join(', ')}`] : []),
     ];
   }
@@ -643,7 +758,7 @@ export class PassMap {
   /** The leg planned here: asked against found. (While dates are looked for, the chain has those from before: nothing is found yet.) */
   private askedText(): string | null {
     const { d } = this.shown!;
-    const { aim } = this.asked ?? {};
+    const aim = askedLeg(this.asked)?.aim;
     if (!aim || !d.stops[aim.leg + 1]) return null;
     const [out, into] = legSpeeds(d.result, aim.leg);
     return `Asked v∞ ${km(aim.out)} at ${d.stops[aim.leg].name}, ${km(aim.in)} at ${d.stops[aim.leg + 1].name}; ${this.answer === 'looking' ? 'looking for dates' : `${this.answer} ${km(out)} and ${km(into)} km/s`}`;
