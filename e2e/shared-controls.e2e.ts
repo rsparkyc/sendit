@@ -158,7 +158,7 @@ test.describe('sliders', () => {
     expect(await value(opacity)).toBeCloseTo(was - 0.05, 5);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('sendit.view.v1')!).discOpacity)).toBeCloseTo(was - 0.05, 5);
 
-    const own = map.getByRole('slider', { name: 'Map window background opacity' });
+    const own = map.getByRole('slider', { name: 'View window background opacity' });
     await drag(page, own, 0.9, 0.1);
     const low = await value(own);
     expect(low).toBeLessThan(70);

@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from './test';
 import { settled } from './flight';
-import { openWindow, unfold } from './windows';
+import { openWindow, reveal } from './windows';
 
 const BASE = 'http://localhost:4173';
 
@@ -22,11 +22,6 @@ async function open(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as any).sendit.camera.settled(), null, { timeout: 30_000 });
 }
 const glowOn = (page: Page): Promise<boolean> => page.evaluate(() => (window as any).sendit.glow.on());
-async function showMapFolds(page: Page): Promise<void> {
-  const win = await openWindow(page, 'map');
-  await unfold(win, 'Orbit lines');
-  await unfold(win, 'Axes and planes');
-}
 const toggle = (page: Page) => page.locator('#animate-orbits');
 
 /** Hold the glow at wall time `s`, let the loop draw it, and read the canvas (r + g + b per pixel). */
@@ -96,7 +91,7 @@ test('the glow moves along the lines, pauses, and stops with the toggle', async 
   const bright = () => page.evaluate(() => (window as any).sendit.scene.trajectory.material.opacity as number);
   expect(await bright()).toBeCloseTo(0.4, 6);
   await page.evaluate(() => (window as any).sendit.glow.hold(null));
-  await showMapFolds(page);
+  await openWindow(page, 'settings');
   await toggle(page).uncheck();
   expect(await glowOn(page)).toBe(false);
   expect(await bright()).toBeCloseTo(0.9, 6);
@@ -116,10 +111,11 @@ test('off by default under reduced motion, and an explicit choice wins', async (
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
   expect(await glowOn(page)).toBe(false);
-  await showMapFolds(page);
+  await openWindow(page, 'settings');
   await expect(toggle(page)).not.toBeChecked();
   // Saving another setting is not a choice about this one.
-  await page.locator('#show-axis').check();
+  await (await reveal(page, '#show-axis')).check();
+  await openWindow(page, 'settings');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(toggle(page)).toBeChecked();
   await page.emulateMedia({ reducedMotion: 'reduce' });

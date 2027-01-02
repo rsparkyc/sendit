@@ -13,7 +13,7 @@ import { openWindow, toolButton, unfold, windowOf, type WindowId } from './windo
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/windows';
-const ALL: readonly WindowId[] = ['mission', 'launch', 'vehicle', 'burn', 'planner', 'readouts', 'orbit', 'target', 'results', 'map'];
+const ALL: readonly WindowId[] = ['mission', 'launch', 'vehicle', 'burn', 'planner', 'readouts', 'orbit', 'target', 'results', 'map', 'settings'];
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'layout checks run in Chromium');
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -139,7 +139,7 @@ test('drag, resize, opacity, fold up; all of it is there after a reload; Tidy up
   // A second one, folded to its title bar; a third, closed; a fold inside a window.
   const map = await openWindow(page, 'map');
   await unfold(map, 'Orbit lines');
-  await map.getByRole('button', { name: 'Collapse the Map window' }).click();
+  await map.getByRole('button', { name: 'Collapse the View window' }).click();
   await expect(map.locator('.fw-body')).toBeHidden();
   await windowOf(page, 'mission').locator('.fw-close').click();
   const before = await box(page, 'orbit');

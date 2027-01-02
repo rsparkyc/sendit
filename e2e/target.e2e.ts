@@ -138,7 +138,7 @@ test('set and cleared on the map, marked there with its orbit and nodes, and sti
   await expect(page.locator('.label.pnode .text').filter({ hasText: /^(AN|DN) .* in / }).first()).toBeAttached();
   await page.screenshot({ path: `${SHOTS}/4-map-nodes.png` });
 
-  // The Map window's plane is the Orbit window's own: the target leaves it alone and says so.
+  // The View window's plane is the Orbit window's own: the target leaves it alone and says so.
   const inc = () => page.evaluate(() => (window as any).sendit.orbit());
   expect((await inc()).plane).toBe("Earth's equator");
   await reveal(page, '.plane-sel');

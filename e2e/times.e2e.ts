@@ -51,7 +51,7 @@ async function fresh(page: Page, mission: string): Promise<void> {
 }
 
 async function setMode(page: Page, m: Mode): Promise<void> {
-  // A click toggles MET and UTC only; TDB is chosen in View. Set it directly.
+  // A click toggles MET and UTC only; TDB is chosen in Settings. Set it directly.
   await page.evaluate((x) => (window as any).sendit.setTimeMode(x), m);
   await page.waitForTimeout(200);
   await frames(page, 1);
