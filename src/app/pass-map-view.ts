@@ -69,7 +69,7 @@ const size = (v: readonly number[]) => Math.hypot(v[0], v[1], v[2]);
 
 export function passScene(d: PassMapData): PassScene {
   const { result: r, muSun: mu, stops, stop } = d;
-  const legs = r.legs.map((l, i) => (Number.isFinite(l.v1[0]) ? orbitThrough(r.states[i].slice(0, 3), l.v1, mu) : null));
+  const legs = r.legs.map((l, i) => (Number.isFinite(l.v1[0]) ? orbitThrough(l.arc?.r ?? r.states[i].slice(0, 3), l.v1, mu) : null));
   const launch = stop === 0;
   const f = r.flybys[stop - 1];
   const [vInf, speed] = launch ? [r.departureVInf, size(r.departureVInf)] : [f?.vInfIn, f?.vInfInMag];

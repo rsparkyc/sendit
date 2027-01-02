@@ -764,6 +764,17 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     resonant changes length.
   - The tab opens with Earth, Venus, Earth on the first dates after the mission's start on which that can be flown
     (`opening-chain.ts`: five launch windows that come back every 8 years less 2.4 days; looked at over 1950 to 2100, every one can be flown).
+  - With a flight open that passes other planets, it opens with that flight instead (`flight-chain.ts`): a shared link, a saved plan or one made with the other tools. Its stops are read from
+    the replay's closest approaches and crossings of spheres of influence. A pass counts when its closest point is within a quarter of the body's sphere of influence, or within five of its radii where that is more
+    (one chance crossing in sixteen comes that near; the farthest pass of two tours of all the planets was at 0.15). A flight that stays at a planet ends there, with the orbit it is in as the capture, and if it leaves again the tab says when.
+    - Each leg is the resonant return or the Lambert arc (revolutions, branch, way round) between the two dates whose v∞ at both ends is nearest the flown one (`src/planning/flown-leg.ts`). Beyond 5% and 50 m/s it is not what was
+      flown: that leg is not drawn, and says that it is not one arc and whether burns or another body's pull made it two. There is no total then.
+    - A planet's pull brings a ship to its closest approach sooner than a straight line at v∞ would: hours at the Earth, 4 days at Jupiter, 9 at Neptune. A chain made of a flight takes that into account at each stop (`headStart`), without which
+      the leg from Jupiter would leave 1.3 km/s slower than flown. A search for dates drops it. On the two tours v∞ agrees with the replay to 2.5%, dates to 2 hours (returns in resonance; the others are exact) and heights to 100 km for passes under 1,500 km and about a tenth for higher ones, or a fifth for one that hardly turns the ship.
+    - It follows the flight until the chain is changed. Then the chain is the player's: nothing replaces it, and "Show your flight" under the stops puts the flight's back as one Undo step. Changing the chain never changes the flight, and
+      "Use this chain" is off while the chain is the flight itself; for a chain that leaves before the flight's clock it says to rewind.
+    - Nothing is worked out before the tab is opened. Then the page asks for the planet positions around the stops first, so that the map, the Tisserand Graph and the tables do not wait for those of the plots, and it
+      evaluates the chain itself: the planner's worker would need a copy of the positions for all of it.
   - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and Tisserand Graph.
     "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls (in a narrow window those are right under them),
     and it scrolls away with the rest of the tab, which is under it: the stops, the plots and the results.
@@ -921,6 +932,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the same frame as the plots, so they follow a drag. Their scales go in steps (`steadyExtent`), so a planet keeps its
     size while its pass moves; a very distant pass is off the picture and says so. While planet positions load they
     show the earlier dates dimmed.
+    It zooms as the plots do (the same `PlotAxes`: drag a box, ⌘ or Ctrl + scroll, Zoom out and Reset zoom), up to 60 times: on a map with Pluto on it the planets near the Sun are a few pixels apart.
+    Four or more dots that close together have one label, their numbers ("1–11"); zoomed in, each has its name.
   - A close-up is in the pass's own plane (the one of v∞ in and out), to scale, turned so that the planet's motion about the
     Sun (or whatever the chain goes around) is up, and seen from the side that has the Sun on the left (`passFrame`). So passes
     can be compared: a closest approach in the upper half is ahead of the planet and takes speed off, one in the lower half is
@@ -1296,6 +1309,19 @@ rotating frame the sky turns, as it should. Strength presets (`subtle`, `medium`
 `sendit.scene.sky.strength = 'strong'` and then move the camera. Assets: `scripts/make-sky.py`; sources and
 licenses: `src/assets/sky/CREDITS.md`.
 
+**Drawing only when needed** (`src/app/map-loop.ts`, `tick` in `main.ts`). A full frame is drawn when something can have
+changed: the clock running, input, the store, the camera, chunks or a flight arriving, a body's map arriving or fading in.
+Eight seconds after the last sign of use (input, a change, the clock running; `REST_AFTER_MS`, longer than a sweep of the
+Earth's orbit) the orbit animation and the Sun's prominences slow down and fade within 1.5 s, and the map is *at rest*: it
+asks for no animation frames and draws nothing. The next sign of use starts them from where they stopped (their clock stands
+still at rest). Hidden pages do nothing.
+- New code that changes the map from outside the store or an input event (a worker's message, a timer) sets `viewDirty` and
+  calls `wake()`. If it forgets `wake()`, the look the loop takes every 250 ms at rest finds it, at no measurable cost.
+- A change that sets no flag at all is drawn by the heartbeat, once a second while awake and every 10 s at rest. It is a
+  safety net: nothing known depends on it.
+- The bodies' maps draw frames without waking the map (`BodyVisuals.onChange`, `fading`, `due`).
+- `sendit.atRest()` tells; `e2e/map-rest.e2e.ts` and `map-loop.test.ts` check it.
+
 **Orbit animation** (`src/app/orbit-glow.ts`; "Animate orbits" in View, on unless the system asks for reduced
 motion, an explicit choice wins). A head with a crisp front runs along each orbit line in the direction of motion, and
 what it has passed fades slowly; then 3 s without it. Within an orbit it moves evenly in orbital time.
@@ -1314,7 +1340,7 @@ what it has passed fades slowly; then 3 s without it. Within an orbit it moves e
 The constants are at the top of the file. Every vertex carries the time the head gets there, its pace and how long it
 fades, built with the path from its own part of the flight and those before, so a drag keeps the numbers of what it does not change;
 between full frames only a uniform changes and the scene is redrawn (about 60 fps while a head takes under 2.5 s per orbit,
-else 30; nothing while every line pauses). `glowAt` and the shader are the same formula. Browser specs run with it off (`e2e/test.ts`).
+else 30; nothing while every line pauses or the map is at rest, which looks like the pause). `glowAt` and the shader are the same formula. Browser specs run with it off (`e2e/test.ts`).
 
 **Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
 from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm
@@ -1333,7 +1359,7 @@ the disc on screen (`flareAt`, `detailAt`, roughly 15 to 70 px across). Far away
 map whose strength is the part of the disc no body covers, and a small halo at the Sun's own depth. Close up: limb
 darkening, a thin chromosphere, a corona whose streamers belong to places on the Sun, and prominences, 3D strands
 standing on the surface that go around the limb with the camera. Planets cover all of it. No bloom pass and no image
-assets; the same Sun on every load. The prominences drift slowly by wall time: an idle page redraws them at 15 fps at
+assets; the same Sun on every load. The prominences drift slowly while the map is awake: between full frames they are redrawn at 15 fps at
 most, only while the disc is on screen and over 80 px across, and not under reduced motion (`sunTick` in `main.ts`;
 tests hold the time with `senditSunFx.hold`). `e2e/sun-fx.e2e.ts` checks it and takes screenshots.
 

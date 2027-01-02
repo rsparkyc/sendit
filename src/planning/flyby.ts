@@ -131,6 +131,8 @@ export interface ChainLeg {
   /** Lambert branch used ('zero' with 0 revs); null for a resonant leg. */
   branch: 'zero' | 'left' | 'right' | null;
   resonant: ResonantLeg | null;
+  /** Where its arc begins and how long it takes, s, when that is not at its body at `t0` and until `t1` (`ChainOptions.headStart`). */
+  arc?: { r: Vec3; tof: number };
   /** Why the leg failed, when it did. */
   note?: string;
 }
@@ -342,6 +344,7 @@ export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
   const flybyCost = (f: FlybyReport) => f.periapsisDv + lowPenalty(f.rpPowered, f.minRadius);
 
   // -- The legs
+  const arc = (i: number): Pick<ChainLeg, 'arc'> => (early(i) === 0 && early(i + 1) === 0 ? {} : { arc: { r: [from(i)[0], from(i)[1], from(i)[2]], tof: T[i + 1] + early(i + 1) - (T[i] - early(i)) } });
   /** The ways leg i can be flown between its dates: one, or both branches of a 'best' leg. One that failed (NaN) when there is none. */
   const lambertLegs = (i: number): ChainLeg[] => {
     const spec = opts.legs?.[i];
@@ -352,7 +355,7 @@ export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
     const retro = legRetrograde(spec?.type ?? opts.legTypes?.[i] ?? 'auto', progradeAngle);
     const revs = Math.max(0, Math.floor(spec?.revs ?? 0));
     const leg = (v1: Vec3, v2: Vec3, branch: ChainLeg['branch'], note?: string): ChainLeg =>
-      ({ from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: T[i], t1: T[i + 1], v1, v2, retrograde: retro, transferAngle: retro ? 2 * Math.PI - progradeAngle : progradeAngle, revs, branch, resonant: null, ...(note ? { note } : {}) });
+      ({ from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: T[i], t1: T[i + 1], v1, v2, retrograde: retro, transferAngle: retro ? 2 * Math.PI - progradeAngle : progradeAngle, revs, branch, resonant: null, ...arc(i), ...(note ? { note } : {}) });
     if (revs === 0) {
       const v = new Float64Array(6);
       const n = tof > 0 ? lambertInto(a[0], a[1], a[2], b[0], b[1], b[2], tof, mu, v, retro, 0, pole) : 0;
@@ -374,7 +377,7 @@ export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
       const home = stateAt(i + 1, r.t1);
       const leg = finishResonant(r, home, mu);
       const v2 = leg.v2.map((v, k) => v - home[3 + k] + st[i + 1][3 + k]) as Vec3;
-      return { ...leg, v2, from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: T[i], t1: T[i + 1] };
+      return { ...leg, v2, from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: T[i], t1: T[i + 1], ...arc(i) };
     }
     if (st.length === i + 1) {
       if (Number.isFinite(r.t1)) T[i + 1] = r.t1 - early(i + 1);
@@ -382,7 +385,7 @@ export function evaluateChain(ephem: Ephemeris, bodies: readonly BodyData[], seq
     }
     const leg: ChainLeg = r.ok ? finishResonant(r, st[i + 1], mu)
       : { from: '', to: '', t0: 0, t1: 0, v1: NAN3(), v2: NAN3(), retrograde: false, transferAngle: NaN, revs: 0, branch: null, resonant: null, note: r.note };
-    return { ...leg, from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: T[i], t1: T[i + 1] };
+    return { ...leg, from: bodies[idx[i]].id, to: bodies[idx[i + 1]].id, t0: T[i], t1: T[i + 1], ...arc(i) };
   };
 
   // (With nothing to choose between, the report below is the only place a cost is needed.)

@@ -200,6 +200,11 @@ export class BodyVisuals {
   /** Bytes fetched so far, canceled and freed tiers (for tests and the HUD). */
   readonly stats = { bytes: 0, requests: 0, gpuBytes: 0, evictions: 0, cancels: 0, frees: 0 };
 
+  /** Something has come that a full frame would show or go on from: a map, a canceled or failed one, or the page's first idle moment. */
+  onChange: () => void = () => {};
+  /** A map has come since the last frame. */
+  private arrived = false;
+
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     meshes: readonly THREE.Mesh[],
@@ -216,7 +221,7 @@ export class BodyVisuals {
     onPageLeaving(() => { for (const a of this.inFlight) a.abort(); });
     if (typeof window !== 'undefined') {
       const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-      const go = () => (this.idle = true);
+      const go = () => { this.idle = true; this.onChange(); };
       // Not before the first frames: wait a moment, then for an idle period (at most 3 s more).
       setTimeout(() => (ric ? ric(go, { timeout: 3000 }) : go()), 1000);
       // Frames are drawn on demand: free unwanted tiers on a timer as well, not only from update().
@@ -514,7 +519,8 @@ export class BodyVisuals {
     this.updateNight();
     this.updateClouds();
     if (this.frameNo % 15 === 0) this.free();
-    if (this.frameNo % 30 === 0) this.evict();
+    if (this.frameNo % 30 === 0 || this.arrived) this.evict();
+    this.arrived = false;
   }
 
   /**
@@ -642,6 +648,7 @@ export class BodyVisuals {
           mat.color.setRGB(1, 1, 1); // the map carries the color; tinting it with the flat color darkens it
           mat.needsUpdate = true;
           this.stats.gpuBytes += gpu;
+          this.onChange();
         })
         .catch(() => {
           if (abort.signal.aborted || pageLeaving()) setTimeout(wait, 500); // cut off as the page was being left: again, if it stays
@@ -717,6 +724,7 @@ export class BodyVisuals {
         s.bytes = gpu;
         s.state = 'ready';
         this.stats.gpuBytes += gpu;
+        this.arrived = true;
       })
       .catch(() => {
         if (abort.signal.aborted || pageLeaving()) {
@@ -728,6 +736,7 @@ export class BodyVisuals {
         this.inFlight.delete(abort);
         s.abort = null;
         if (big) this.loadingBig = null;
+        this.onChange();
       });
   }
 
@@ -745,27 +754,44 @@ export class BodyVisuals {
     return (e.shown >= 0 && e.tiers[e.shown] === s) || e.fadeFrom === s;
   }
 
+  /** Whether a tier has not been wanted for KEEP_MS. One the last frame wanted still is, however long ago that was: an idle map draws none. */
+  private unwanted(s: Slot, t: number): boolean {
+    return s.lastWanted < this.now && t - s.lastWanted > KEEP_MS;
+  }
+
+  /** A cross-fade is running: each frame moves it on. */
+  get fading(): boolean {
+    return this.entries.some((e) => e.fadeFrom !== null);
+  }
+
+  /** A map shown has become unwanted since the last frame: the next one shows another in its place. */
+  get due(): boolean {
+    const t = clock();
+    const gone = (s: Slot | undefined) => !!s && s.lastWanted < this.now && s.lastWanted + KEEP_MS >= this.now && t - s.lastWanted > KEEP_MS;
+    return gone(this.night[this.nightShown]) || gone(this.clouds[this.cloudShown]) || this.entries.some((e) => gone(e.tiers[e.shown]));
+  }
+
   /** Free tiers above the base that have not been wanted for KEEP_MS and are not on screen. */
   private free(): void {
     const t = clock();
     for (const e of this.entries)
       for (let i = 1; i < e.tiers.length; i++) {
         const s = e.tiers[i];
-        if (s.state === 'ready' && t - s.lastWanted > KEEP_MS && !this.inUse(e, s)) {
+        if (s.state === 'ready' && this.unwanted(s, t) && !this.inUse(e, s)) {
           this.release(s);
           this.stats.frees++;
         }
       }
     for (let i = 0; i < this.night.length; i++) {
       const s = this.night[i];
-      if (s.state === 'ready' && i !== this.nightShown && t - s.lastWanted > KEEP_MS) {
+      if (s.state === 'ready' && i !== this.nightShown && this.unwanted(s, t)) {
         this.release(s);
         this.stats.frees++;
       }
     }
     for (let i = 1; i < this.clouds.length; i++) {
       const s = this.clouds[i];
-      if (s.state === 'ready' && i !== this.cloudShown && t - s.lastWanted > KEEP_MS) {
+      if (s.state === 'ready' && i !== this.cloudShown && this.unwanted(s, t)) {
         this.release(s);
         this.stats.frees++;
       }

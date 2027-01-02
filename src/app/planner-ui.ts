@@ -27,7 +27,7 @@ import { followBurn, setStages } from './nodes';
 import type { FeatureWindow, Layout } from './layout';
 import { DAY_SLACK, dayAt, dayStart, fmtDay, fmtTime, otherTime, parseTime, plannerDate, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import type { Editor } from './editor';
-import { findSite, geocentricLatitudeDeg, launchSite, type MissionPlan } from './mission-layer';
+import { findSite, geocentricLatitudeDeg, launchSite, type MissionPlan, type ReplayResult } from './mission-layer';
 import { launchOf, missionById, siteRemoved } from './missions';
 import { flyChain, type ChainToFly } from './chain-flight';
 import { chainNote, chainOutcome, chainTable } from './chain-flight-view';
@@ -883,6 +883,12 @@ export class PlannerWindow {
     return a && (now === null || a.t > plan.epoch + now + 5 * DAY) ? a : null;
   }
 
+  /** For ChainEditor: the plan's flight as it is known now (the best estimate, as on the map); null while it is being flown anew. */
+  flight(): { plan: MissionPlan; result: ReplayResult } | null {
+    const { replay, plan } = this.store.get();
+    return replay && replay.preview === null && replay.plan === plan ? { plan, result: replay.result } : null;
+  }
+
   /** For MoonEditor: when the plan's flight is over before its time, s TDB, and what it runs into; null: it is not, or that is not known yet. */
   endsEarly(): { t: number; body: string } | null {
     const { replay, plan } = this.store.get();
@@ -1000,6 +1006,9 @@ export class PlannerWindow {
     };
     const tDep = chain.times[0];
     const late = start.burns.findIndex((b) => start.epoch + b.start + b.duration >= tDep - 2 * 3600);
+    const { now } = this.store.get();
+    const flown = late >= 0 && start.burns[late].seed !== undefined;
+    if (flown || (now !== null && tDep < start.epoch + now)) return show('failed', noteHtml('error', `This chain leaves on ${esc(fmtDate(tDep))}, and your flight is past that${flown ? `: burn #${late + 1} has fired since` : ''}. Rewind it to before then, or choose a later departure.`));
     if (late >= 0) return show('failed', noteHtml('error', `The plan already has burn #${late + 1} at or after the departure (${esc(fmtDate(tDep))}); remove it (and any later burns) first.`));
     const run = <T>(f: () => Promise<T>) => this.job(f);
     const f = await flyChain(chain, start, {

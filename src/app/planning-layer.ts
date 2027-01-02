@@ -7,9 +7,10 @@
  */
 export { bForPeriapsis, correctBurn, type BPlaneTarget, type CorrectorResult, type PositionTarget } from '../planning/corrector';
 export { bPlane, flyToTarget, osculatingVInf, planDeparture, type DeparturePlan } from '../planning/departure';
-export { costAfter, restOfChain, type FlownChain, type RestOfChain } from '../planning/chain-rest';
+export { costAfter, headStart, restOfChain, type FlownChain, type RestOfChain } from '../planning/chain-rest';
 export { ballisticPeriapsis, eccentricity, evaluateChain, maxTurn, optimizeChain, turnSide, type ChainLeg, type ChainResult, type FlybyReport, type LegBranch, type LegSpec, type LegType, type Resonance, type ResonantLeg } from '../planning/flyby';
 export { cheapestCell, ChainSolver, dayTime, dropBadResonances, GridJob, lineFlyby, moveStop, nearestWithinBudget, resonantAllowed, resonantFlags, retime, setDeparture, setFlightTime, stretchedLeg, timeDay, type ChainSpec, type GridWindow, type LegGrid, type ReturnTimes } from '../planning/chain-grid';
+export { flownLeg, type FlownLeg, type FoundLeg } from '../planning/flown-leg';
 export { computePorkchopAsync, gridMinimum, PorkchopJob, type PorkchopGrid, type PorkchopPoint, type ArrivalOrbit, type PorkchopSpec, type TimeRange } from '../planning/porkchop';
 export { arrivalLeast, circular, curve, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, orbitThrough, passesNeeded, progradePumps, pumpAt, resonancePumps, vInfAt, type CurvePoint, type Meeting, type Orbit, type Ratio } from '../planning/tisserand';
 export { comeBack, flightOf, goals, goOn, hereOf, leaveOn, lineOf, reachOfPass, routeOf, slowest, THERE, type Flight, type Here, type Place, type Refusal, type RoutePlan, type Step, type Tour as Exploration } from '../planning/explore';

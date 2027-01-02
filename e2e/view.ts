@@ -11,7 +11,7 @@ import { expect, type Page } from '@playwright/test';
 
 /**
  * Wait until the app has drawn `k` more frames. After a change to the store, the camera or the page, one is enough for the map,
- * its names and its positions on screen to be of that change, however slow the machine (an idle map draws once a second).
+ * its names and its positions on screen to be of that change, however slow the machine (an idle map draws once a second, and every 10 s once it is at rest: src/app/map-loop.ts).
  */
 export async function frames(page: Page, k = 2): Promise<void> {
   const n0 = await page.evaluate(() => (window as any).sendit.renders());
