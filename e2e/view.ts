@@ -18,6 +18,21 @@ export async function frames(page: Page, k = 2): Promise<void> {
   await page.waitForFunction(([n, kk]) => (window as any).sendit.renders() >= n + kk, [n0, k] as const, { timeout: 60_000 });
 }
 
+/**
+ * From the next load on the map draws nothing in 3D, but works out all that it would draw: for specs about a window over it, or about what
+ * is worked out, not how it looks. Drawn in software, as on CI, each frame of it holds up everything else on the page. Nor is what is under
+ * a window blurred, with nothing there to see: that took WebKit on CI more than half of its time with the planner open (#463).
+ */
+export const hide3d = (page: Page): Promise<unknown> => page.addInitScript(() => {
+  const id = setInterval(() => {
+    const scene = (window as any).sendit?.scene?.scene;
+    if (!scene) return;
+    clearInterval(id);
+    scene.visible = false;
+    document.head.append(Object.assign(document.createElement('style'), { textContent: '* { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }' }));
+  }, 20);
+});
+
 /** Wait until the camera has stopped moving (focus glides and zoom smoothing take seconds) and that view is drawn. */
 export async function settleCamera(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as any).sendit.camera.settled(), undefined, { timeout: 30_000 });

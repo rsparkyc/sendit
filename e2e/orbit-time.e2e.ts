@@ -12,7 +12,7 @@
 import { expect, test, type Page } from './test';
 import { openWindow } from './windows';
 import { frames } from './view';
-import { referenceOf, solveGeo } from './geo';
+import { loadGeo, referenceOf } from './geo';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/orbit';
@@ -33,9 +33,6 @@ async function settled(page: Page): Promise<void> {
 }
 async function fresh(page: Page, mission: string): Promise<void> {
   await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await settled(page); // WebKit reports the outgoing page's in-flight worker fetches as errors if it is reloaded mid-load
-  await page.goto(`${BASE}/`);
   await settled(page);
   await page.evaluate((m) => (window as any).sendit.editor.selectMission(m), mission);
   await settled(page);
@@ -55,7 +52,7 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
     test('status line and Orbit panel show the same orbit (one computation) at several times in a flight', async ({ page }) => {
       test.setTimeout(300_000);
       await fresh(page, 'geo-from-leo');
-      await solveGeo(page);
+      await loadGeo(page);
       await openWindow(page, 'orbit');
       const p = await page.evaluate(() => { const s = (window as any).sendit.store.get(); return { burns: s.plan.burns, duration: s.plan.duration }; });
       const times = [p.burns[0].start - 300, p.burns[0].start + p.burns[0].duration + 900, p.burns[1].start - 600, p.duration - 3600];
@@ -80,7 +77,7 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1440, height: 900 }
       test.setTimeout(300_000);
       const errors = watch(page);
       await fresh(page, 'geo-from-leo');
-      await solveGeo(page);
+      await loadGeo(page);
       const b0 = await page.evaluate(() => (window as any).sendit.store.get().plan.burns[0]);
       for (const id of ['burn', 'results', 'orbit'] as const) await openWindow(page, id);
       await setT(page, b0.start - 300);

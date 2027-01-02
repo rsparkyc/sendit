@@ -4,7 +4,7 @@
  * rate, and only up close. Screenshots go to $SUN_SHOTS (default test-results/sun-fx) for a human to look at:
  * sun-desktop-<beside|eclipse|deep>.png and sun-disc-<radius in px>.png.
  */
-import { expect, test, type Page } from './test';
+import { expect, test, type JSHandle, type Page } from './test';
 import { frames } from './view';
 
 const BASE = process.env.PW_BASE_URL ?? 'http://localhost:4173';
@@ -78,8 +78,8 @@ async function atSun(page: Page, px: number): Promise<void> {
   }, px);
   await expect.poll(async () => (await state(page)).sunPx).toBeCloseTo(px, 0);
 }
-/** The canvas, r + g + b per pixel, with what moves on the Sun held at `phase` s. */
-const pixels = (page: Page, phase: number): Promise<number[]> => page.evaluate((phase) => {
+/** The canvas, r + g + b per pixel, with what moves on the Sun held at `phase` s. It stays in the page: to get a million numbers out took 5 s on a CI runner. */
+const pixels = (page: Page, phase: number): Promise<JSHandle<Uint16Array>> => page.evaluateHandle((phase) => {
   const w = (window as any).sendit, fx = (window as any).senditSunFx, held = fx.hold;
   fx.hold = phase;
   w.scene.redraw(); // the drawing buffer is only readable right after a draw
@@ -88,8 +88,8 @@ const pixels = (page: Page, phase: number): Promise<number[]> => page.evaluate((
   c.width = gl.width; c.height = gl.height;
   const g = c.getContext('2d')!;
   g.drawImage(gl, 0, 0);
-  const d = g.getImageData(0, 0, c.width, c.height).data, out: number[] = [];
-  for (let i = 0; i < d.length; i += 4) out.push(d[i] + d[i + 1] + d[i + 2]);
+  const d = g.getImageData(0, 0, c.width, c.height).data, out = new Uint16Array(d.length / 4);
+  for (let i = 0; i < out.length; i++) out[i] = d[4 * i] + d[4 * i + 1] + d[4 * i + 2];
   return out;
 }, phase);
 /** Frames drawn over `ms` or, as a slow runner measures it, somewhat longer (`s`, seconds): full ones, and those that only moved the Sun's prominences. */
@@ -117,9 +117,9 @@ test('from a bright star to a disc with a corona and prominences, without a jump
   }
   // The picture follows the phase alone.
   const a = await pixels(page, 20), again = await pixels(page, 20), later = await pixels(page, 60);
-  const changed = (b: number[]) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 12 ? 1 : 0), 0);
-  expect(changed(again)).toBe(0);
-  expect(changed(later)).toBeGreaterThan(50);
+  const changed = (b: JSHandle<Uint16Array>) => a.evaluate((a, b) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 12 ? 1 : 0), 0), b);
+  expect(await changed(again)).toBe(0);
+  expect(await changed(later)).toBeGreaterThan(50);
 });
 
 test('an idle page draws the Sun at a low rate up close, and not at all otherwise', async ({ page }) => {

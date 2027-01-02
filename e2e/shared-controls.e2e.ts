@@ -59,11 +59,15 @@ test.describe('stacked rows', () => {
 
   // The columns hold in whatever font the system has: its own, and a wide one.
   for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif']) {
-    test(`Launch and Burns: boxes, − and + are under each other, on every clock, ${font ? 'in a wide font' : 'in the system’s font'}`, async ({ page }) => {
+    const named = font ? 'in a wide font' : 'in the system’s font';
+    const sandbox = async (page: Page) => {
       await open(page);
       if (font) await page.addStyleTag({ content: `* { font-family: ${font} !important; }` });
       await page.evaluate(() => (window as any).sendit.editor.selectMission('sandbox'));
       await settled(page);
+    };
+    test(`Launch and Burns: boxes, − and + are under each other, on every clock, ${named}`, async ({ page }) => {
+      await sandbox(page);
       await page.evaluate(() => (window as any).sendit.editor.addNode(4000, { kind: 'orbital', body: 'earth' }, [600, 0, 0]));
       await settled(page);
       for (const mode of ['met', 'utc', 'tdb']) {
@@ -83,7 +87,10 @@ test.describe('stacked rows', () => {
         await everyStep(page, page.locator('.node-detail .ui-step:has(.dv)').first());
         expect(await columns(page.locator('.node-detail'))).toEqual({ rows: 4, box: ONE, dec: ONE, inc: ONE });
       }
+    });
 
+    test(`a start in orbit and the spacecraft: boxes, − and + are under each other, ${named}`, async ({ page }) => {
+      await sandbox(page);
       await openWindow(page, 'launch');
       await page.locator('select[title="How the flight starts"]').selectOption('state');
       const orbit = page.locator('.orbit-box');

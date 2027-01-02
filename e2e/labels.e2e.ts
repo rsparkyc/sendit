@@ -8,7 +8,7 @@
  * only takes the screenshots, for comparing with an older build).
  */
 import { expect, test, type Page } from './test';
-import { solveGeo } from './geo';
+import { loadGeo } from './geo';
 import { settleCamera } from './view';
 import { allWindows } from './windows';
 
@@ -32,8 +32,6 @@ async function frames(page: Page, k = 4): Promise<void> {
 }
 
 async function fresh(page: Page, mission: string): Promise<void> {
-  await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
   await settled(page);
   await page.evaluate((m) => (window as any).sendit.editor.selectMission(m), mission);
@@ -80,7 +78,7 @@ for (const [size, vp] of [['desktop', { width: 1280, height: 720 }]] as const) {
 
     test(`geostationary mission after its solve, near Earth (${size})`, async ({ page }) => {
       await fresh(page, 'geo-from-leo');
-      await solveGeo(page);
+      await loadGeo(page);
       await page.evaluate(() => {
         const w = (window as any).sendit;
         const s = w.store.get();

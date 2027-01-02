@@ -3,7 +3,7 @@
  * move it, none while every line pauses or with the toggle off, and the choice and the reduced-motion default hold.
  * The glow's clock is held at given times (sendit.glow.hold), so nothing here depends on wall time passing.
  */
-import { expect, test, type Page } from './test';
+import { expect, test, type JSHandle, type Page } from './test';
 import { settled } from './flight';
 import { openWindow, unfold } from './windows';
 
@@ -29,9 +29,9 @@ async function showMapFolds(page: Page): Promise<void> {
 }
 const toggle = (page: Page) => page.locator('#animate-orbits');
 
-/** Hold the glow at wall time `s`, let the loop draw it, and read the canvas (r + g + b per pixel). */
-async function heldAt(page: Page, s: number): Promise<{ frames: number; data: number[] }> {
-  return page.evaluate(async (at) => {
+/** Hold the glow at wall time `s`, let the loop draw it, and read the canvas (r + g + b per pixel). It stays in the page: to get a million numbers out took 5 s on a CI runner. */
+async function heldAt(page: Page, s: number): Promise<{ frames: number; data: JSHandle<Uint16Array> }> {
+  const h = await page.evaluateHandle(async (at) => {
     const w = (window as any).sendit;
     w.glow.hold(at);
     for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));
@@ -42,10 +42,11 @@ async function heldAt(page: Page, s: number): Promise<{ frames: number; data: nu
     const g = c.getContext('2d')!;
     g.drawImage(gl, 0, 0);
     const px = g.getImageData(0, 0, c.width, c.height).data;
-    const data: number[] = [];
-    for (let i = 0; i < px.length; i += 4) data.push(px[i] + px[i + 1] + px[i + 2]);
-    return { frames: w.glow.frames(), data };
+    const data = new Uint16Array(px.length / 4);
+    for (let i = 0; i < data.length; i++) data[i] = px[4 * i] + px[4 * i + 1] + px[4 * i + 2];
+    return { frames: w.glow.frames() as number, data };
   }, s);
+  return { frames: await h.evaluate((x) => x.frames), data: await h.evaluateHandle((x) => x.data) };
 }
 /**
  * Whether a frame that only moves the glow draws it at wall time `s`. A full frame draws the glow too and is not counted
@@ -67,7 +68,7 @@ async function glowFrameAt(page: Page, s: number): Promise<boolean> {
     return false;
   }, s);
 }
-const changed = (a: number[], b: number[]) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 12 ? 1 : 0), 0);
+const changed = (a: JSHandle<Uint16Array>, b: JSHandle<Uint16Array>) => a.evaluate((a, b) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 12 ? 1 : 0), 0), b);
 
 test('the glow moves along the lines, pauses, and stops with the toggle', async ({ page }) => {
   await open(page);
@@ -89,9 +90,9 @@ test('the glow moves along the lines, pauses, and stops with the toggle', async 
   const dark = await heldAt(page, 1e6 + 28.5);
   const still = await heldAt(page, 1e6 + 28.6);
   expect(still.frames).toBe(dark.frames);
-  expect(changed(dark.data, still.data)).toBe(0);
-  expect(changed(a.data, dark.data), 'lit pixels').toBeGreaterThan(500);
-  expect(changed(a.data, b.data), 'the glow has moved').toBeGreaterThan(500);
+  expect(await changed(dark.data, still.data)).toBe(0);
+  expect(await changed(a.data, dark.data), 'lit pixels').toBeGreaterThan(500);
+  expect(await changed(a.data, b.data), 'the glow has moved').toBeGreaterThan(500);
   // Toggle off: no glow frames on the real clock, and the flight's lines are at their full opacity again.
   const bright = () => page.evaluate(() => (window as any).sendit.scene.trajectory.material.opacity as number);
   expect(await bright()).toBeCloseTo(0.4, 6);

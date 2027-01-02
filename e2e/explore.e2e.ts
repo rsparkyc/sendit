@@ -1,6 +1,7 @@
 /** Exploring on the Tisserand Graph of the Flyby chain tab: a tour made up by clicking, with no destination, then dates for it. */
 import { expect, test, type Locator, type Page } from './test';
 import { atRest, mapView, measure, zoomAt } from './orbit-map';
+import { hide3d } from './view';
 import { toolButton } from './windows';
 
 const SHOTS = 'test-results/planner';
@@ -15,6 +16,7 @@ async function graph(page: Page): Promise<{ pl: Locator; errors: string[] }> {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.setViewportSize({ width: 1440, height: 950 });
+  await hide3d(page);
   await page.goto('http://localhost:4173/');
   await page.waitForFunction(() => (window as any).sendit?.store.get().replayStatus === 'idle', null, { timeout: 120_000 });
   await toolButton(page, 'planner').click();
@@ -26,7 +28,8 @@ async function graph(page: Page): Promise<{ pl: Locator; errors: string[] }> {
   return { pl, errors };
 }
 
-test('exploring: from planet to planet by clicking, back and another way; the chain stays, until Find dates makes it the chain', async ({ page }) => {
+/** What the tests of exploring by clicking work with. */
+async function exploring(page: Page) {
   const { pl, errors } = await graph(page);
   const where = pl.locator('.pl-where');
   const text = pl.locator('.pl-where-text .pl-room > :last-child');
@@ -49,6 +52,11 @@ test('exploring: from planet to planet by clicking, back and another way; the ch
     }
     throw new Error(`not on the map: ${part}`);
   };
+  return { pl, errors, text, explore, steps, trail, click };
+}
+
+test('exploring: from planet to planet by clicking, back and another way; the chain stays', async ({ page }) => {
+  const { pl, errors, text, explore, steps, trail, click } = await exploring(page);
   const chain = await stops(pl);
   const chainText = (await text.textContent())!;
   const plan = () => page.evaluate(() => JSON.stringify((window as any).sendit.store.get().plan));
@@ -140,6 +148,23 @@ test('exploring: from planet to planet by clicking, back and another way; the ch
   await expect(pl.getByRole('button', { name: /^Undo/ })).toBeDisabled();
   await explore.click();
   await trail(['Earth', 'Venus', 'Earth', '2:1 Earth', 'Jupiter']);
+  expect(errors).toEqual([]);
+});
+
+test('exploring: Find dates makes what was explored the chain, or says that there are none and loses nothing', async ({ page }) => {
+  const { pl, errors, text, explore, trail, click } = await exploring(page);
+  const chain = await stops(pl);
+  await explore.click();
+  await pl.getByRole('button', { name: /^Enlarge/ }).click();
+  await click('.pl-target[data-body="venus"]', /Leaves Earth at v∞ 6\.00 km\/s, C3 36\.0/, [-20, -20]);
+  await trail(['Earth', 'Venus']);
+  await click('.pl-target[data-body="earth"]', 'Click to go to Earth');
+  await trail(['Earth', 'Venus', 'Earth']);
+  await click('.pl-mark[data-ratio="2:1"][data-passes="1"]', '2:1, back at Earth after 2.0 years');
+  await trail(['Earth', 'Venus', 'Earth', '2:1 Earth']);
+  await click('.pl-target[data-body="jupiter"]', 'Click to go to Jupiter');
+  await trail(['Earth', 'Venus', 'Earth', '2:1 Earth', 'Jupiter']);
+  await pl.getByRole('button', { name: /^Smaller/ }).click();
 
   // No dates: it says so, and nothing is lost. (Hard to come by with real planets: the answer is made to be too low.)
   await page.evaluate(() => {
@@ -172,7 +197,13 @@ test('exploring: from planet to planet by clicking, back and another way; the ch
   expect(errors).toEqual([]);
 });
 
-test('exploring zoomed in: marks come apart, no drag is a step, a click takes what is under it, and what comes next is in view', async ({ page }) => {
+const drag = async (page: Page, from: [number, number], to: [number, number]) => {
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(...to, { steps: 6 });
+};
+/** What the tests of exploring zoomed in work with. */
+async function zoomed(page: Page) {
   const { pl, errors } = await graph(page);
   const MAP = ['chainUi', 'where', 'map'];
   const where = pl.locator('.pl-where'), pic = where.locator('.pl-where-pic');
@@ -197,6 +228,11 @@ test('exploring zoomed in: marks come apart, no drag is a step, a click takes wh
       });
     });
   };
+  return { pl, errors, MAP, where, pic, text, trail, out, reset, view, width, next };
+}
+
+test('exploring zoomed in: marks come apart, no drag is a step, a click takes what is under it, and what comes next is in view', async ({ page }) => {
+  const { pl, errors, MAP, where, text, trail, out, reset, view, next } = await zoomed(page);
   const earths = async () => (await next()).filter((p) => p.key.startsWith('body:earth'));
   const apart = (all: Mark[]) => Math.min(...all.slice(1).map((p, i) => Math.hypot(p.at[0] - all[i].at[0], p.at[1] - all[i].at[1])));
 
@@ -223,15 +259,10 @@ test('exploring zoomed in: marks come apart, no drag is a step, a click takes wh
 
   // A box begun and ended on marks, and moving along from a mark, are no steps. Nor is the click that ends them.
   const closer = await view();
-  const drag = async (from: [number, number], to: [number, number]) => {
-    await page.mouse.move(...from);
-    await page.mouse.down();
-    await page.mouse.move(...to, { steps: 6 });
-  };
   const free = near.filter((p) => p.free);
   expect(free.length).toBeGreaterThan(1);
   const [a, b] = [free[0].at, free[free.length - 1].at];
-  await drag([a[0], a[1] + 60], b);
+  await drag(page, [a[0], a[1] + 60], b);
   await expect(where.locator('.pl-zoom-box')).toBeVisible();
   await page.mouse.up();
   await atRest(page, MAP);
@@ -240,7 +271,7 @@ test('exploring zoomed in: marks come apart, no drag is a step, a click takes wh
   await out.click();
   await atRest(page, MAP);
   await page.keyboard.down('Shift');
-  await drag(a, [a[0] + 25, a[1] + 10]);
+  await drag(page, a, [a[0] + 25, a[1] + 10]);
   await page.mouse.up();
   await page.keyboard.up('Shift');
   await atRest(page, MAP);
@@ -266,19 +297,23 @@ test('exploring zoomed in: marks come apart, no drag is a step, a click takes wh
   await page.screenshot({ path: `${SHOTS}/5f-explore-next.png` });
   const taken = await page.evaluate(() => { const { rp, ra } = (window as any).sendit.planner.chainUi.explorer.tour.steps[1].orbit; return [rp, ra].map((v) => (v / 149597870700).toFixed(2)).join(' × '); });
   expect(`${taken} AU`).toBe(orbit);
-
-  // When what comes next is in view, the map stays as it is. (Zoomed about the middle of what is there before and after a return.)
   await reset.click();
   await atRest(page, MAP);
+  await expect(reset).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('exploring zoomed in: when what comes next is in view the map stays as it is, and its buttons are clear of the others', async ({ page }) => {
+  const { pl, errors, MAP, where, pic, trail, reset, view, width, next } = await zoomed(page);
+  await pl.getByRole('button', { name: 'Explore', exact: true }).click();
   // (All of it is in view: there is nowhere to move it to, and that is no zoom.)
   const [{ at: whole }] = await measure(where, ['.pl-where-pic']);
   await page.keyboard.down('Shift');
-  await drag(whole, [whole[0] + 25, whole[1] + 10]);
+  await drag(page, whole, [whole[0] + 25, whole[1] + 10]);
   await page.mouse.up();
   await page.keyboard.up('Shift');
   await expect(reset).toBeHidden();
   await width(1310);
-  await trail.first().click();
   await page.mouse.click(...(await next()).find((p) => p.key === 'body:venus')!.at);
   await expect(trail).toHaveText(['Earth', 'Venus']);
   const back = async () => (await next()).find((p) => p.key === 'return:1:1')!.at;
@@ -294,6 +329,7 @@ test('exploring zoomed in: marks come apart, no drag is a step, a click takes wh
   await expect(trail).toHaveText(['Earth', 'Venus', '1:1 Venus']);
   expect((await next()).every((p) => p.seen)).toBe(true);
   expect(await view()).toEqual(was);
+  // (That was zoomed about the middle of what is there before and after the return.)
   // Another planet to begin from, out of view: it comes into view.
   await pl.locator('select[title="Body to explore from"]').selectOption('jupiter');
   expect((await next()).filter((p) => !p.seen)).toEqual([]);

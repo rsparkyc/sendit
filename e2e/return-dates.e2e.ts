@@ -5,6 +5,7 @@
  */
 import { holdPositions, installPositionsHold, releasePositions } from './hold-results';
 import { expect, test, type Page } from './test';
+import { hide3d } from './view';
 import { toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -12,15 +13,19 @@ const STOPS = [['earth', '2027-12-05'], ['venus', '2028-06-12'], ['earth', '2029
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: the planner is tested in Chromium and WebKit');
 
+/** Midnight UTC of a day, s from J2000 on the clock of the planner's times. */
+const TDB = (day: string) => (Date.parse(day) - Date.UTC(2000, 0, 1, 12)) / 1000 + 69.184;
+
 const settled = (page: Page) => page.waitForFunction(() => {
   const s = (window as any).sendit?.store.get();
   return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null;
 }, null, { timeout: 120_000 });
 
-/** The chain with its dates typed in order, and the positions there from the start, or only after `late` of the dates. */
-async function typed(page: Page, late: number | null): Promise<{ shown: string[]; times: number[] }> {
-  // (Anew each time: the planner would be open already.)
-  if (page.url() !== 'about:blank') await page.evaluate(() => localStorage.clear());
+/**
+ * The chain with its dates typed in order, and the positions there from the start, or only after `late` of the dates. Then its plots are
+ * waited for, or with `plots` false only its return on its exact date: the plots take WebKit on CI 20 s and more (#463).
+ */
+async function typed(page: Page, late: number | null, plots = true): Promise<{ shown: string[]; times: number[] }> {
   await page.goto(`${BASE}/`);
   await settled(page);
   await holdPositions(page);
@@ -32,7 +37,8 @@ async function typed(page: Page, late: number | null): Promise<{ shown: string[]
   for (const [i, [body]] of STOPS.entries()) await pl.locator(`select[title="Stop ${i + 1} body"]`).selectOption(body);
   await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
   await pl.locator('select[title="Leg 3 resonance"]').selectOption('2:1');
-  const ready = () => expect(pl.locator('.pl-legplots')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+  const ready = () => plots ? expect(pl.locator('.pl-legplots')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 })
+    : page.waitForFunction(() => !(window as any).sendit.planner.chainUi.stops[3].guessed, null, { timeout: 60_000 });
   if (late === null) {
     await releasePositions(page);
     await ready();
@@ -57,25 +63,27 @@ async function typed(page: Page, late: number | null): Promise<{ shown: string[]
   };
 }
 
-// All typed before any positions came, or all but the last.
-for (const late of [6, 5]) test(`flyby chain: dates typed while planet positions load are the dates it flies on (positions after ${late} stops)`, async ({ page }) => {
+// With the positions there from the start; and all typed before any came, or all but the last.
+for (const late of [null, 6, 5]) test(`flyby chain: dates typed while planet positions load are the dates it flies on (positions ${late === null ? 'from the start' : `after ${late} stops`})`, async ({ page }) => {
   test.setTimeout(180_000);
+  await hide3d(page);
   await installPositionsHold(page);
-  const usual = await typed(page, null);
-  for (const [i, [, day]] of STOPS.entries()) if (day) expect(usual.shown[i]).toBe(day);
-  const slow = await typed(page, late);
-  expect(slow.shown).toEqual(usual.shown);
-  for (const [i, t] of slow.times.entries()) expect(Math.abs(t - usual.times[i]), `stop ${i + 1}`).toBeLessThan(1);
+  const { shown, times } = await typed(page, late);
+  // The same however late they came: each date as typed, and the return where the positions put it.
+  const back = await page.evaluate(() => { const c = (window as any).sendit.planner.chainUi; return c.returns(true).after(2, c.stops[2].t) as number; });
+  expect(shown).toEqual(STOPS.map(([, day]) => day || '2031-02-20'));
+  for (const [i, [, day]] of STOPS.entries()) expect(Math.abs(times[i] - (day ? TDB(day) : back)), `stop ${i + 1}, s off`).toBeLessThan(1);
 });
 
 /**
  * What else is done while positions load, and where the dates are once they are there: each on a page of its own, on which the chain goes on to
  * years whose positions are not there yet. (The chains need not be flyable, only their dates count.)
  */
-async function loading(page: Page) {
+async function loading(page: Page, plots = true) {
   test.setTimeout(180_000);
+  await hide3d(page);
   await installPositionsHold(page);
-  await typed(page, 6);
+  await typed(page, 6, plots);
   const pl = page.locator('.planner');
   const field = (stop: number) => pl.locator(`input[aria-label="Stop ${stop} date"]`);
   const type = async (stop: number, day: string) => { await field(stop).fill(day); await field(stop).press('Enter'); await expect(field(stop)).toHaveValue(day); };
@@ -173,7 +181,7 @@ test('flyby chain, while planet positions load: a drag under way when they come,
 });
 
 test('flyby chain, while planet positions load: a search under way when they come', async ({ page }) => {
-  const { pl, later, ready } = await loading(page);
+  const { pl, later, ready } = await loading(page, false); // (the search is of other dates: it needs no plots of the first)
   await later(48);
   await pl.getByRole('button', { name: /^Search dates/ }).click();
   const status = pl.locator('.pl-chain-status');

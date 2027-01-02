@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { atRest, mapView, measure, noteScroll, noteTrouble, noted, scrollersIn, wheelOver, zoomAt, zoomButtons } from './orbit-map';
 import { expect, test, type Page } from './test';
+import { hide3d } from './view';
 import { openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -14,14 +15,7 @@ const PLAN = JSON.parse(readFileSync(new URL('./fixtures/jupiter-arrival.json', 
  * flight a frame takes three times what it does on the first page, which a CI runner, drawing in software, does not keep up with even
  * at rest: each click then took ten seconds or more.
  */
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    const id = setInterval(() => {
-      const scene = (window as any).sendit?.scene?.scene;
-      if (scene) { scene.visible = false; clearInterval(id); }
-    }, 20);
-  });
-});
+test.beforeEach(({ page }) => hide3d(page));
 
 async function settled(page: Page): Promise<void> {
   await page.waitForFunction(() => {
@@ -226,7 +220,8 @@ test('a tour of moons that is flown again for less: the first one is shown, and 
   expect(await page.evaluate(() => (window as any).sendit.store.get().tour.flown.ok)).toBe(true);
 });
 
-test('a tour of moons: the map enlarged scrolls away to the goal, the list and the results, and back', async ({ page }) => {
+/** The tour of moons, built by hand, with the first passes to choose from; and what the tests of its map enlarged measure. */
+async function byHand(page: Page) {
   test.setTimeout(300_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -238,7 +233,6 @@ test('a tour of moons: the map enlarged scrolls away to the goal, the list and t
   await openTour(page);
   const tour = page.locator('.pl-moons');
   const rows = tour.locator('.pl-tour-row[data-stop]');
-  const pic = tour.locator('.pl-where-pic');
   const text = tour.locator('.pl-where-text');
   const enlarge = tour.getByRole('button', { name: 'Enlarge', exact: true }), smaller = tour.getByRole('button', { name: 'Smaller', exact: true });
   const where = tour.locator('.pl-where');
@@ -269,7 +263,12 @@ test('a tour of moons: the map enlarged scrolls away to the goal, the list and t
   await tour.getByRole('button', { name: 'Build by hand' }).click();
   await expect(tour.locator('.pl-next button').first()).toBeVisible({ timeout: 150_000 });
   await idle(page);
-  for (const width of [1000, 520]) {
+  return { errors, tour, rows, text, enlarge, smaller, where, column, found, foot, top, shown, size, drawn };
+}
+
+for (const width of [1000, 520]) {
+  test(`a tour of moons: the map enlarged scrolls away to the goal, the list and the results, and back (${width} px wide)`, async ({ page }) => {
+    const { errors, tour, rows, text, enlarge, smaller, where, column, found, foot, top, shown, size, drawn } = await byHand(page);
     await page.locator('.planner').evaluate((e, w) => { e.style.width = `${w}px`; }, width);
     await measure(where, []); // (its layout goes by its width a frame later)
     await expect(tour).toHaveClass(width > 760 ? /beside/ : /^(?!.*beside)/);
@@ -431,7 +430,14 @@ test('a tour of moons: the map enlarged scrolls away to the goal, the list and t
     await drawn();
     await expect(tour.locator('select[title="Goal"]')).toBeVisible();
     await expect(enlarge).toBeVisible();
-  }
+    expect(errors).toEqual([]);
+  });
+}
+
+test('a tour of moons: the map enlarged says what the list does, and stays with the tour: not with the flyby chain or another planet', async ({ page }) => {
+  const { errors, tour, text, enlarge, smaller, where, drawn } = await byHand(page);
+  await page.locator('.planner').evaluate((e) => { e.style.width = '520px'; });
+  await measure(where, []); // (its layout goes by its width a frame later)
   // What the list says is said on the map too, as it is out of view while that is large: here that nothing leads on.
   await enlarge.click();
   await page.evaluate(() => {

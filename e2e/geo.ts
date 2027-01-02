@@ -115,6 +115,22 @@ export async function solveGeo(page: Page, durationDays?: number): Promise<numbe
   return page.evaluate(() => (window as any).sendit.nodesOf().map((x: { stage: number }) => x.stage));
 }
 
+/**
+ * The plan solveGeo ends with, loaded at once: for specs about what is shown of it. Typing it in takes 30 to 50 s on a CI runner and is
+ * tested by itself (editor.e2e.ts, and with the separation's marks in vehicles.e2e.ts). On the mission, its site picked already.
+ */
+export async function loadGeo(page: Page): Promise<void> {
+  const site = await page.evaluate(() => (window as any).sendit.store.get().plan.start.site as string);
+  const p = solutionPlan(CAMPAIGN.find((x) => x.id === 'geo-from-leo')!, site, WORLD_FINGERPRINT);
+  // (Where solveGeo leaves them: the flight's length as typed, the upper stage dropped a second after its burn, the last burn selected, and the windows
+  // of the launch and of the burns open.)
+  const duration = (Math.ceil((p.duration / 86400) * 100) / 100) * 86400, separations = [{ time: p.burns[0].start + p.burns[0].duration + 1 }];
+  await page.evaluate((plan) => { const w = (window as any).sendit; w.editor.load('geo-from-leo', plan); w.store.set({ selectedNode: plan.burns.length - 1 }); }, { ...p, duration, separations });
+  await settled(page);
+  expect(await page.evaluate(() => (window as any).sendit.planErrors())).toEqual([]);
+  for (const id of ['launch', 'burn'] as const) await openWindow(page, id);
+}
+
 /** Fly what solveGeo typed in, with the errors the reference's trims were solved against. */
 export async function flyGeo(page: Page): Promise<void> {
   const site = await page.evaluate(() => (window as any).sendit.store.get().plan.start.site as string);

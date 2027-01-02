@@ -17,7 +17,7 @@
  */
 import { expect, test, type Page } from './test';
 import { allWindows, closeWindow, openWindow, reveal, unfold } from './windows';
-import { flyGeo, solveGeo } from './geo';
+import { flyGeo, loadGeo } from './geo';
 import { frames } from './view';
 
 const BASE = 'http://localhost:4173';
@@ -37,8 +37,6 @@ async function settled(page: Page): Promise<void> {
 }
 
 async function fresh(page: Page, mission?: string): Promise<void> {
-  await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
   await settled(page);
   if (mission) {
@@ -217,7 +215,7 @@ const SCENARIOS: { name: string; setup: (page: Page) => Promise<number | null> }
     name: 'geo-solved',
     setup: async (page) => {
       await fresh(page, 'geo-from-leo');
-      await solveGeo(page);
+      await loadGeo(page);
       await flyGeo(page); // its trims correct the errors it was solved with
       expect(await page.evaluate(() => (window as any).sendit.store.get().replay.evaluation.success)).toBe(true);
       await setTime(page, 3 * 86400);

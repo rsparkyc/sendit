@@ -24,8 +24,6 @@ async function settled(page: Page): Promise<void> {
 
 async function setup(page: Page): Promise<void> {
   await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`${BASE}/`);
   await settled(page);
   await page.evaluate(() => (window as any).sendit.editor.selectMission('plane-change'));
   await settled(page);
@@ -71,20 +69,20 @@ test.describe('desktop', () => {
     await page.mouse.down();
     const t0 = Date.now();
     const costs = new Set<string>();
-    for (let i = 1; i <= 40; i++) { // 60° → 110° over ~0.7 s, then far into the red
-      const p = await xOf(page, 60 + (50 * i) / 40);
+    for (let i = 1; i <= 16; i++) { // 60° → 110°, then far into the red (each step is a frame or two: over a second on a slow CI runner)
+      const p = await xOf(page, 60 + (50 * i) / 16);
       await page.mouse.move(p.x, p.y);
       await page.waitForTimeout(16);
       costs.add((await page.locator('.launch-cost .lc-main').textContent())!);
     }
     const mid = await page.evaluate(() => { const s = (window as any).sendit.store.get(); return { plan: s.plan.start.params[1], replay: s.replay?.plan.start.params[1] }; });
     const far = await xOf(page, 136);
-    await page.mouse.move(far.x, far.y, { steps: 10 });
+    await page.mouse.move(far.x, far.y, { steps: 5 });
     await expect.poll(() => az(page)).toBe(120); // live, before release
     const dragMs = Date.now() - t0;
     await expect.poll(() => page.evaluate(() => (window as any).sendit.store.get().replay?.plan.start.params[1])).toBe(120);
     const runs = (await page.evaluate(() => (window as any).sendit.replayStats.runs)) - runs0;
-    console.log(`drag ${dragMs} ms: ${runs} replays (${((runs * 1000) / dragMs).toFixed(1)}/s), ${costs.size} distinct cost lines over 40 moves; mid-drag plan ${mid.plan}°, replay ${mid.replay}°`);
+    console.log(`drag ${dragMs} ms: ${runs} replays (${((runs * 1000) / dragMs).toFixed(1)}/s), ${costs.size} distinct cost lines over 16 moves; mid-drag plan ${mid.plan}°, replay ${mid.replay}°`);
     expect(mid.plan).toBeGreaterThan(100);
     expect(mid.replay).not.toBe(60);
     expect(costs.size).toBeGreaterThan(1);
@@ -97,7 +95,10 @@ test.describe('desktop', () => {
     await settled(page);
     await page.evaluate(() => (window as any).sendit.editor.undo());
     expect(await az(page)).not.toBe(120);
+  });
 
+  test('a press inside the red and an azimuth typed outside the corridor end on the nearest limit', async ({ page }) => {
+    await setup(page);
     // A press inside the left red region snaps to the nearest limit.
     const red = await xOf(page, 25);
     await page.mouse.click(red.x, red.y);

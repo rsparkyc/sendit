@@ -21,8 +21,6 @@ async function settled(page: Page): Promise<void> {
 
 async function fresh(page: Page, mission = 'sandbox'): Promise<void> {
   await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`${BASE}/`);
   await settled(page);
   await page.evaluate((m) => (window as any).sendit.editor.selectMission(m), mission);
   await settled(page);
@@ -83,17 +81,18 @@ async function sameKeys(page: Page, name: string, day: boolean): Promise<void> {
 }
 
 // The same keys in every place a time is set: a test for each window, or one of them outlasts a slow runner (#273).
-test('the same keys: the liftoff and a burn', async ({ page }) => {
+test('the same keys: the liftoff', async ({ page }) => {
   await fresh(page);
   await openWindow(page, 'launch');
   await sameKeys(page, 'Liftoff', false);
-  await closeWindow(page, 'launch');
+});
 
+for (const clock of ['met', 'utc']) test(`the same keys: a burn, ${clock.toUpperCase()}`, async ({ page }) => {
+  await fresh(page);
   await page.evaluate(() => (window as any).sendit.editor.addNode(40000.123456, { kind: 'orbital', body: 'earth' }, [60, 0, 0]));
   await settled(page);
   await openWindow(page, 'burn');
-  await sameKeys(page, 'Ignition time', false);
-  await mode(page, 'utc');
+  await mode(page, clock);
   await sameKeys(page, 'Ignition time', false);
 });
 

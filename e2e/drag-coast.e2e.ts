@@ -39,8 +39,6 @@ type Burn = [ignition: number, dv: number];
 /** The sandbox from Cape Canaveral into a parking orbit of about 200 km, seen straight from above its plane, with these burns. */
 async function start(page: Page, burns: Burn[], duration = 2 * 86400, frame = 'inertial', distance = 5.5e7): Promise<void> {
   await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`${BASE}/`);
   await settled(page);
   await page.evaluate(({ duration, frame }) => {
     const w = (window as any).sendit, earth = w.bodies.indexOf('earth');
@@ -92,7 +90,7 @@ async function press(page: Page, i: number): Promise<Pt> {
   await page.mouse.down();
   return g;
 }
-/** Take the pointer along the track from mission time a to b. */
+/** Take the pointer along the track from mission time a to b. (A step takes half a second on a CI runner, one on a slow one.) */
 async function follow(page: Page, k: Track, a: number, b: number, steps = 24): Promise<void> {
   for (let i = 1; i <= steps; i++) {
     const p = on(k, a + ((b - a) * i) / steps);
@@ -173,14 +171,14 @@ test('the second of three burns slides along the flight without it, which is dra
   expect(way.to).toBeGreaterThan(3000);
   await expect(page.getByTestId('gizmo-precision')).toContainText(/ignition .*\n.* m\/s \(Earth\)/);
   // On to the third burn: it stops before that one, still the second, in a plan that can be flown.
-  await follow(page, coast, later, T0 + 22_500, 36);
+  await follow(page, coast, later, T0 + 22_500, 24);
   const last = await burnAt(page, 1), next = await burnAt(page, 2);
   expect(next.start - last.end).toBeGreaterThanOrEqual(0);
   expect(next.start - last.end).toBeLessThan(0.2);
   expect(await page.evaluate(() => (window as any).sendit.planErrors())).toEqual([]);
   await onCoast(page, 1, coast, null, 'at the third burn');
   // And back to the first.
-  await follow(page, coast, last.t, T0 + 400, 45);
+  await follow(page, coast, last.t, T0 + 400, 30);
   await page.mouse.up();
   const back = await burnAt(page, 1), before = await burnAt(page, 0);
   expect(back.start - before.end).toBeGreaterThanOrEqual(0);
@@ -211,44 +209,50 @@ test('in frames that turn: with the ground, and with the Moon', async ({ page })
   await at('Earth and Moon');
 });
 
-/** The place of the burn being dragged: its time, whether it is behind Earth, and what of the gizmo is there to see. */
-const place = (page: Page) => page.evaluate(() => {
+/** Once that is drawn (as `drawn`), the place of the burn being dragged: its time, whether it is behind Earth, and what of the gizmo is there to see. */
+const place = (page: Page) => page.evaluate(async () => {
+  await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
   const w = (window as any).sendit, { t } = w.nodesOf()[0].node, grip = document.querySelector('[data-testid="gizmo-time"]')!;
   return { t: t as number, hidden: !w.wayAt(t, true), dimmed: !!grip.closest('.gizmo.behind'), shown: grip.checkVisibility(), text: document.querySelector('[data-testid="gizmo-precision"]')!.checkVisibility() };
 });
 const PERIOD = 5317;
 
-test('a burn dragged on goes behind Earth and out again, twice around and back, and is seen there', async ({ page }) => {
+/** A burn `at` so long after launch, seen from aslant, is dragged on by `by`, and on by `then` with the same press, with the pointer on the way at each step: how many steps it was behind Earth, and how many times it came out, on the way by `by`. */
+async function behindEarth(page: Page, at: number, by: number, name: string, then = 0): Promise<{ behind: number; out: number }> {
   await start(page, []);
   await above(page, 6e7, 57);
   const coast = await track(page, T0 - 1.5 * PERIOD, T0 + 3 * PERIOD);
-  await burn(page, [T0, 2612]);
+  await burn(page, [at, 2612]);
   const { t } = await burnAt(page, 0);
   await press(page, 0);
-  /** With the pointer on the way at each step; how many steps the burn was behind Earth, and how many times it came out. */
-  const go = async (a: number, b: number, name: string): Promise<{ behind: number; out: number }> => {
-    let behind = 0, out = 0, was = false;
-    const n = Math.round(Math.abs(b - a) / 230);
-    for (let k = 1; k <= n; k++) {
-      const want = a + ((b - a) * k) / n, p = on(coast, want);
-      await page.mouse.move(p.x, p.y);
-      await drawn(page);
-      const x = await place(page);
-      expect(Math.abs(x.t - want), `${name}, step ${k}${x.hidden ? ' (behind Earth)' : ''}: the burn is at the time of the place pointed at`).toBeLessThan(60);
-      expect([x.shown, x.text, x.dimmed], `${name}, step ${k}: the grip and its text are there, dimmed behind Earth`).toEqual([true, true, x.hidden]);
-      if (x.hidden) behind++;
-      else if (was) out++;
-      was = x.hidden;
-    }
-    return { behind, out };
-  };
-  const later = await go(t, t + 2.2 * PERIOD, 'later');
-  expect(later.out).toBe(2);
-  expect(later.behind).toBeGreaterThan(10);
-  expect((await go(t + 2.2 * PERIOD, t - 0.8 * PERIOD, 'earlier')).out).toBe(3);
+  let behind = 0, out = 0, was = false;
+  const steps = (a: number, by: number) => { const n = Math.round(Math.abs(by) / 300); return Array.from({ length: n }, (_, j) => a + (by * (j + 1)) / n); };
+  const first = steps(t, by);
+  for (const [j, want] of [...first, ...steps(t + by, then)].entries()) {
+    const k = j + 1, p = on(coast, want);
+    await page.mouse.move(p.x, p.y);
+    const x = await place(page);
+    expect(Math.abs(x.t - want), `${name}, step ${k}${x.hidden ? ' (behind Earth)' : ''}: the burn is at the time of the place pointed at`).toBeLessThan(60);
+    expect([x.shown, x.text, x.dimmed], `${name}, step ${k}: the grip and its text are there, dimmed behind Earth`).toEqual([true, true, x.hidden]);
+    if (j >= first.length) continue;
+    if (x.hidden) behind++;
+    else if (was) out++;
+    was = x.hidden;
+  }
   await onCoast(page, 0, coast, null, 'at the end');
   await page.mouse.up();
   await settled(page);
+  return { behind, out };
+}
+
+test('a burn dragged on goes behind Earth and out again, twice around and a little back, and is seen there', async ({ page }) => {
+  const { behind, out } = await behindEarth(page, T0, 2.2 * PERIOD, 'later', -0.5 * PERIOD);
+  expect(out).toBe(2);
+  expect(behind).toBeGreaterThan(10);
+});
+
+test('a burn dragged back goes behind Earth and out again, three times around, and is seen there', async ({ page }) => {
+  expect((await behindEarth(page, T0 + 2.2 * PERIOD, -3 * PERIOD, 'earlier')).out).toBe(3);
 });
 
 test('the orbit seen edge-on: a burn dragged from end to end of it goes around, not to and fro on one side', async ({ page }) => {
@@ -264,27 +268,31 @@ test('the orbit seen edge-on: a burn dragged from end to end of it goes around, 
   await settled(page);
 });
 
-test('a burn dragged past the end of the flight, or to where the coast hits the atmosphere, stops there and comes back', async ({ page }) => {
-  /** Takes burn i from `t` to `past` the end of the coast, at `end`, and back. */
-  const toEnd = async (i: number, coast: Track, end: number, past: number, name: string): Promise<void> => {
-    const { t } = await burnAt(page, i);
-    await press(page, i);
-    await follow(page, coast, t, past, 30);
-    const at = (await burnAt(page, i)).t;
-    expect(at, name).toBeLessThanOrEqual(end + 0.1);
-    expect(end - at, name).toBeLessThan(30);
-    await follow(page, coast, end, t, 20);
-    expect(Math.abs((await burnAt(page, i)).t - t), `${name}, and back`).toBeLessThan(60);
-    await page.mouse.up();
-    await settled(page);
-  };
+/** Takes burn i from where it is to `past` the end of the coast, at `end`, and back. */
+async function toEnd(page: Page, i: number, coast: Track, end: number, past: number, name: string): Promise<void> {
+  const { t } = await burnAt(page, i);
+  await press(page, i);
+  await follow(page, coast, t, past, 30);
+  const at = (await burnAt(page, i)).t;
+  expect(at, name).toBeLessThanOrEqual(end + 0.1);
+  expect(end - at, name).toBeLessThan(30);
+  await follow(page, coast, end, t, 20);
+  expect(Math.abs((await burnAt(page, i)).t - t), `${name}, and back`).toBeLessThan(60);
+  await page.mouse.up();
+  await settled(page);
+}
+
+test('a burn dragged past the end of the flight stops there and comes back', async ({ page }) => {
   await start(page, []);
   const orbit = await track(page, T0 - 1000, T0 + 9000), end = T0 + 6000;
   await page.evaluate((d) => (window as any).sendit.editor.setDuration(d), end);
   await burn(page, [T0, 100]);
-  await toEnd(0, orbit, end, T0 + 7500, 'end of the flight');
+  await toEnd(page, 0, orbit, end, T0 + 7500, 'end of the flight');
+});
+
+test('a burn dragged to where the coast hits the atmosphere stops there and comes back', async ({ page }) => {
   // After a burn that takes the ship out of orbit the coast ends in the atmosphere.
-  await page.evaluate(() => { const { editor } = (window as any).sendit; editor.removeNode(0); editor.setDuration(2 * 86400); });
+  await start(page, []);
   await above(page, 5.5e7, 57);
   await burn(page, [T0, -120]);
   const entry = await page.evaluate(() => { const s = (window as any).sendit.store.get(), x = s.replay.samples; return { t: x[x.length - 8] - s.plan.epoch, outcome: s.replay.result.outcome }; });
@@ -292,5 +300,5 @@ test('a burn dragged past the end of the flight, or to where the coast hits the 
   expect(entry.t).toBeGreaterThan(T0 + 500);
   const fall = await track(page, T0 + 100, entry.t);
   await burn(page, [T0 + 200, 300]);
-  await toEnd(1, fall, entry.t, entry.t, 'entry');
+  await toEnd(page, 1, fall, entry.t, entry.t, 'entry');
 });

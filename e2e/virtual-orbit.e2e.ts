@@ -24,8 +24,7 @@ async function settled(page: Page): Promise<void> {
   }, null, { timeout: 120_000 });
 }
 async function fresh(page: Page): Promise<void> {
-  await page.goto(`${BASE}/`);
-  await page.evaluate(() => localStorage.clear());
+  if (page.url() !== 'about:blank') await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
   await settled(page);
 }
@@ -47,7 +46,7 @@ async function pull(page: Page, role: string, dx: number, dy: number, held?: (h:
   expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest<HTMLElement>('.vo-handle')?.dataset.role ?? null, h), role).toBe(role);
   await page.mouse.move(h.x, h.y);
   await page.mouse.down();
-  await page.mouse.move(h.x + dx, h.y + dy, { steps: 10 });
+  await page.mouse.move(h.x + dx, h.y + dy, { steps: 5 }); // (a step takes half a second on a CI runner)
   await frames(page, 1);
   await held?.(h);
   await page.mouse.up();
@@ -628,12 +627,17 @@ test('inclined geosynchronous and Tundra loop over their longitude, the graveyar
   await expect(win).toContainText(/drifts 3\.\d° a day west/);
 });
 
-test('the node of a Sun-synchronous orbit is set with the time field: by button, key, drag and typed, a run one step to undo', async ({ page }) => {
-  test.setTimeout(120_000);
+/** A Sun-synchronous orbit just made, and the time field for its node. */
+async function sunSync(page: Page) {
   const { win } = await loaded(page, 'sun-sync');
   const i = win.locator('[data-choice="hour"]'), r = win.locator('.ui-time', { has: page.locator('[data-choice="hour"]') }), said = r.locator('.ui-time-said');
   const node = async () => (await orbit(page)).raanDeg, turned = async (from: number) => Math.round(((await node()) - from + 720) % 360 * 1000) / 1000;
-  const marked = () => page.evaluate(() => { const a = document.activeElement as HTMLInputElement; return a.value.slice(a.selectionStart!, a.selectionEnd!); });
+  return { win, i, r, said, node, turned };
+}
+
+test('the node of a Sun-synchronous orbit is set with the time field: by its buttons, a run one step to undo', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { win, i, r, node, turned } = await sunSync(page);
   const n0 = await node();
   await expect(i).toHaveValue('10:30');
   await expect(r.locator('.ui-time-clock')).toHaveText('local');
@@ -657,6 +661,17 @@ test('the node of a Sun-synchronous orbit is set with the time field: by button,
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect(i).toHaveValue('13:30');
   expect(await turned(n0)).toBe(45);
+});
+
+test('the node of a Sun-synchronous orbit is set with the time field: by key, drag and typed, a run one step to undo', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { win, i, r, said, node, turned } = await sunSync(page);
+  const marked = () => page.evaluate(() => { const a = document.activeElement as HTMLInputElement; return a.value.slice(a.selectionStart!, a.selectionEnd!); });
+  const n0 = await node();
+  await i.fill('13:30');
+  await i.press('Enter');
+  await expect(i).toHaveValue('13:30');
+  await i.blur();
 
   // By keyboard: the same field all the while, its part still marked; past midnight and the minutes too.
   await i.focus();
