@@ -742,7 +742,8 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
     out.push(line('', reach, DARK, 8), line('pl-reach', reach, color, 5));
   }
   // The passes: thin lines with an arrowhead each, over a dark edge that parts them from the bodies' lines in the same color.
-  const heads: Px[] = [];
+  // (The arrowheads over all of them.)
+  const heads: Px[] = [], arrows: string[] = [];
   for (const w of l.ways ?? []) {
     const pts = wayLine(w, l.points, marks, f), d = `M${pts.map((q) => q.map(fx).join()).join('L')}`;
     if (w.planned) {
@@ -755,8 +756,9 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
     const { at: [px, py], to: [ux, uy] } = head;
     heads.push(head.at);
     const at = (along: number, side: number) => `${fx(px + ux * along - uy * side)},${fx(py + uy * along + ux * side)}`;
-    out.push(`<path class="pl-way-head" d="M${at(5, 0)}L${at(-4, 4)}L${at(-4, -4)}z" fill="${w.color}" stroke="${DARK}"/>`);
+    arrows.push(`<path class="pl-way-head" d="M${at(5, 0)}L${at(-4, 4)}L${at(-4, -4)}z" fill="${w.color}" stroke="${DARK}"/>`);
   }
+  out.push(...arrows);
   const on = at?.key === undefined ? undefined : l.points.find((p) => p.key === at.key);
   // The body pointed at: the orbits that meet it that slowly, and the part of the line that comes to it at all.
   const to = on?.to && bodies.find((b) => b.id === on.to!.id);
