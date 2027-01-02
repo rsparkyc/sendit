@@ -62,6 +62,8 @@ input.ui-range.fw-opacity { width: 36px; margin-inline: 2px; }
 /* Folds stand line on line; what comes before them keeps its distance. */
 .fw-body .traj-view > .sec-body { gap: 0; }
 .win-page > .panel:has(+ .ui-fold, + .traj-view) { margin-bottom: var(--sp-2); }
+/* The sections of Settings (settings-ui.ts), each under its title. */
+.win-page > .settings + .settings { margin-top: var(--sp-3); }
 /* What is only for the window itself shows while it is in hand; its place in the bar is kept. */
 .fw-opacity, .fw-bar .fw-move, .fw-collapse, .fw-rz.se { opacity: 0; transition: opacity 0.12s; }
 .float-win:is(:hover, :focus-within, .collapsed) :is(.fw-opacity, .fw-move, .fw-collapse, .fw-rz.se) { opacity: 1; }

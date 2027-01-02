@@ -122,7 +122,7 @@
 .pl-capture-fields:has(> [hidden]:first-child) { display: none; }
 .pl-capture-fields > .pl-field { flex: 1 0 auto; min-width: 6.4rem; }
 .pl-capture .pl-field { white-space: nowrap; }
-/* (A column is as wide as its label, which depends on the font and the View setting.) */
+/* (A column is as wide as its label, which depends on the font and the Distances setting.) */
 .pl-capture .pl-field > .ui-number { width: 0; min-width: 100%; }
 .pl-capture .pl-field[hidden] { display: none; }
 /* What the burn takes and the ship has for it: a line of its own, which does not make the list wider. */

@@ -2,7 +2,7 @@
  * Orbit panel: the spacecraft's state and osculating orbit at the time
  * cursor, relative to a reference body (the dominant body by default, or one
  * the player pins, the Sun included), in the reference plane shared with the
- * AN / DN markers (View: the body's equator, the ecliptic, or a target's
+ * AN / DN markers (View window: the body's equator, the ecliptic, or a target's
  * orbital plane). Updates as the cursor moves (scrub, play, event or node
  * selection, a picked trajectory point). Values are selectable text.
  *

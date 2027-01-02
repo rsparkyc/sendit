@@ -1,6 +1,6 @@
 /**
  * HUD in plain DOM: the status bar (time, play / warp, undo, outcome, key number,
- * shortcut reference), the Time cursor and View panels, the readouts and the loading
+ * shortcut reference), the Time cursor and Focus and frame panels, the readouts and the loading
  * banner. Controls write to the store; the HUD re-renders from store changes.
  * Per-frame numbers (readouts, perf) come through `frame()`. Where each piece
  * sits on screen is the layout's business (layout.ts).
@@ -137,7 +137,7 @@ export class Hud {
     };
     this.secondarySel.onchange = onFrame;
     const lab = (t: string, s: HTMLSelectElement, cls = '') => el('label', { className: `frow ${cls}` }, el('span', { textContent: t }), s);
-    this.viewPanel = section('View', 'view', lab('Focus', this.focusSel), lab('Frame', this.kindSel), lab('Center', this.centerSel, 'center'), lab('Toward', this.secondarySel, 'secondary'), this.frameNote);
+    this.viewPanel = section('Focus and frame', 'view', lab('Focus', this.focusSel), lab('Frame', this.kindSel), lab('Center', this.centerSel, 'center'), lab('Toward', this.secondarySel, 'secondary'), this.frameNote);
 
     this.infoPanel = section('In this frame', 'info', this.readouts);
     this.perfPanel = section('Performance', 'perf-d', this.perf);

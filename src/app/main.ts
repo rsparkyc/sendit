@@ -35,6 +35,7 @@ import { crossingsJob, crossingsNear, type PlacedCrossings, type PlaneCrossing }
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated, saveViewSettings } from './view-settings';
 import { bodyGlow, GLOW_QUICK, glowParts, keepParts, OrbitGlow, partsUntil, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
 import { ViewOptions } from './view-ui';
+import { SettingsPanel } from './settings-ui';
 import { Timeline } from './timeline';
 import { ClockBar, REWIND_HINT } from './clock-ui';
 import { advance, atIgnition, burnsIgnited, earliestIgnition, firingBurn, flightOver, flightRecord, nextIgnition, nowMet, nowT, openPlan } from './flight';
@@ -705,10 +706,10 @@ const viewOptions = new ViewOptions(store, viewSettings, () => {
   viewDirty = true;
   crossingsDirty = true;
   updateDrawn();
-  applyGlow();
   trajectoryDirty = true; // the drawn span splits the lines ahead and sets the glow's pulses
   orbitPanel?.schedule();
 });
+const settingsPanel = new SettingsPanel(viewSettings, hud.perfPanel, () => applyGlow());
 const orbitMass = (t: number): number => {
   const r = bestEstimate(store.get());
   if (!r) return NaN;
@@ -900,7 +901,9 @@ layout.addWindow('orbit', 'Orbit', orbitPanel.root, { size: { w: 360, h: 640 }, 
 layout.addWindow('target', 'Target', targetPanel.root, { size: { w: 340, h: 560 }, min: { w: 310, h: 140 }, fit: true, side: 'right', opened: () => targetPanel.show() });
 targetPanel.onResize = () => layout.arrange();
 layout.addWindow('results', 'Results', page(new ResultsPanel(ui).root, panelFold('results-events', eventsPanel.root, true), leaderboard.root), { size: { w: 360, h: 760 }, fit: true, side: 'right' });
-layout.addWindow('map', 'Map', page(hud.viewPanel, viewOptions.root, panelFold('map-frame', hud.infoPanel), panelFold('map-time', hud.timePanel), panelFold('map-perf', hud.perfPanel)), { size: { w: 364, h: 760 }, fit: true, side: 'right' });
+// (Its key is from when it was called Map: what is kept under it, its place and its folds, stays.)
+layout.addWindow('map', 'View', page(hud.viewPanel, viewOptions.root, panelFold('map-frame', hud.infoPanel), panelFold('map-time', hud.timePanel)), { size: { w: 364, h: 760 }, fit: true, side: 'right' });
+layout.addWindow('settings', 'Settings', settingsPanel.root, { size: { w: 340, h: 560 }, fit: true, side: 'right' });
 for (const t of TOOLS) layout.addTool(t.id === 'planner' ? { ...t, open: () => planner.open() } : t);
 const timeline = new Timeline(store, {
   busy: mayWait,
@@ -2373,7 +2376,7 @@ function pathSpan(i: number, frame: FrameSpec): number {
   return JULIAN_YEAR;
 }
 
-/** Orbit-line visibility per body: the Map window's overrides over the auto rule (orbit-lines.ts). */
+/** Orbit-line visibility per body: the View window's overrides over the auto rule (orbit-lines.ts). */
 const PARENTS = meta.map((m) => m.parent);
 function pathVisibility(frame: FrameSpec): boolean[] {
   const s = store.get();
@@ -2432,12 +2435,12 @@ function invalidatePaths(): void {
   trajectoryDirty = true;
 }
 
-// The glow traveling along the orbit lines (orbit-glow.ts): "Animate orbits" in the Map window.
+// The glow traveling along the orbit lines (orbit-glow.ts): "Animate orbits" in the Settings window.
 const orbitGlow = new OrbitGlow(scene.glow);
 let glowOn = false;
 function applyGlow(): void {
   const on = orbitsAnimated(viewSettings, reducedMotion.matches);
-  viewOptions.setAnimated(on);
+  settingsPanel.setAnimated(on);
   if (on === glowOn) return;
   glowOn = on;
   scene.setGlow(on);
@@ -2988,7 +2991,7 @@ let crossings: PlaneCrossing[] = [];
 let crossingPos: (Float64Array | null)[] = [];
 let crossingCenter = -1;
 let crossingLabel = '';
-/** The target whose plane they are against (null: the Map window's plane), and the ephemeris missing for a part of the flight. */
+/** The target whose plane they are against (null: the View window's plane), and the ephemeris missing for a part of the flight. */
 let crossingTarget: string | null = null;
 let crossingGaps = new EphemerisGaps(eph);
 /** Plane normal (ICRF) for the target-plane option at t, or null. */
@@ -3072,7 +3075,7 @@ function computeCrossings(deadline: number): void {
   crossingsWait = 0;
   crossingWork = null;
   const r = bestEstimate(store.get());
-  // Against the target's plane, about the body it orbits; without a target (or for the Sun, which has no plane) as the Map window says.
+  // Against the target's plane, about the body it orbits; without a target (or for the Sun, which has no plane) as the View window says.
   const aim = targetPlane();
   const center = aim ? aim.center : nodeCenter();
   crossingCenter = center;
@@ -3156,12 +3159,12 @@ function keepCrossing(r: ReplayView, plane: string): void {
 let nodeSummaryCenter = '';
 /** The crossings numbers are read from: none of the flight before an edit. */
 const readCrossings = (): PlaneCrossing[] => (bestEstimate(store.get())?.kept ? crossings.filter((c) => !keptAt(c.t)) : crossings);
-/** The crossings in the Events tab and View. */
+/** The crossings in the Events tab and the View window. */
 function listCrossings(): void {
   if (viewSettings.showNodes) eventsPanel.setCrossings(readCrossings(), store.get().plan.epoch, crossingLabel);
   nodeSummary();
 }
-/** The node-crossing summary in View: its "next" crossing follows the time cursor. */
+/** The node-crossing summary in the View window: its "next" crossing follows the time cursor. */
 function nodeSummary(): void {
   const s = store.get(), crossings = readCrossings();
   const nx = crossings.findIndex((c) => c.t >= s.t);
@@ -3960,7 +3963,7 @@ function phaseAt(t: number): string {
  * bound orbit whose period is short against the drawn path (a parking orbit
  * wrapped dozens of times), the revolution last flown (or before the cursor,
  * when it is in the past) and one revolution after it; the rest is drawn faint. "Show all revolutions" in
- * the Map window turns this off.
+ * the View window turns this off.
  */
 function revolutionWindow(t: number, times: Float64Array | number[], scVisible: boolean): [number, number] {
   const all: [number, number] = [0, times.length - 1];

@@ -4,7 +4,7 @@
  * for a free-orbit start; negative before it), or an absolute calendar time
  * in UTC (derived from TDB with the leap-second table; a prediction beyond
  * it, which only tooltips say: predictedNote; not defined before 1972, where
- * TDB is shown) or in TDB (what the simulation uses). Chosen in View or by tapping the status-bar clock,
+ * TDB is shown) or in TDB (what the simulation uses). Chosen in Settings or by tapping the status-bar clock,
  * persisted with the view settings. Durations (burn length, periods, time to
  * an event, limits) are not points in time and never go through here.
  *
@@ -35,7 +35,7 @@ export function setTimeEpoch(e: number): void {
 }
 export const timeEpoch = (): number => epoch;
 
-/** The mode a click on any time switches to: MET and UTC toggle (TDB, chosen in View, goes back to MET). */
+/** The mode a click on any time switches to: MET and UTC toggle (TDB, chosen in Settings, goes back to MET). */
 export const nextTimeMode = (m: TimeMode): TimeMode => (m === 'met' ? 'utc' : 'met');
 export const TIME_MODE_LABEL: Record<TimeMode, string> = { met: 'MET', utc: 'UTC', tdb: 'TDB' };
 
