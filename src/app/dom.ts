@@ -222,6 +222,84 @@ export const sliderRow = (s: HTMLInputElement, value: HTMLElement): HTMLElement 
   return el('div', { className: 'ui-range-row' }, s, value);
 };
 
+export interface ResizeEdge {
+  label: string;
+  title: string;
+  /** As tall as it is now, and what it can be, px. */
+  height(): number;
+  limits(): readonly [number, number];
+  /** Make it this tall; `done`: it is let go, and not still in hand. */
+  set(height: number, done: boolean): void;
+  /** A drag was given up: as it was before. */
+  giveUp(): void;
+  /** Double-clicked: back to the usual height. */
+  reset(): void;
+}
+/**
+ * The one edge of a docked bar that is dragged to make the bar taller (window.css `ui-edge`): put it in the bar, whose top edge it
+ * then is. Escape gives a drag up, and a double click goes back to the usual height. Focused, Arrow Up / Down go by 10 px (Shift: 40),
+ * Home and End to the limits. `sync` after the height has changed otherwise. (A window over the map has its own: float-window.ts.)
+ */
+export function resizeEdge(o: ResizeEdge): { root: HTMLElement; sync(): void } {
+  const root = el('div', { className: 'ui-edge', role: 'separator', tabIndex: 0, title: o.title, ariaLabel: o.label, ariaOrientation: 'horizontal' });
+  const sync = () => {
+    const [least, most] = o.limits();
+    Object.assign(root, { ariaValueMin: String(Math.round(least)), ariaValueMax: String(Math.round(most)), ariaValueNow: String(Math.round(o.height())) });
+  };
+  const to = (h: number, done: boolean) => {
+    const [least, most] = o.limits();
+    o.set(Math.max(least, Math.min(most, h)), done);
+    sync();
+  };
+  let drag: { id: number; y: number; was: number; moved: boolean } | null = null;
+  const end = (keep: boolean) => {
+    const d = drag;
+    if (!d) return;
+    drag = null;
+    root.classList.remove('dragging');
+    window.removeEventListener('keydown', giveUp, true);
+    if (!d.moved) return;
+    if (keep) to(o.height(), true);
+    else o.giveUp();
+    sync();
+  };
+  const giveUp = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    end(false);
+  };
+  root.addEventListener('pointerdown', (e) => {
+    if (drag || e.button !== 0) return;
+    e.preventDefault(); // (selects no text, and leaves the focus where it is)
+    try { root.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+    drag = { id: e.pointerId, y: e.clientY, was: o.height(), moved: false };
+    root.classList.add('dragging');
+    window.addEventListener('keydown', giveUp, true);
+  });
+  root.addEventListener('pointermove', (e) => {
+    if (drag?.id !== e.pointerId || (!drag.moved && e.clientY === drag.y)) return;
+    drag.moved = true;
+    to(drag.was + drag.y - e.clientY, false);
+  });
+  root.addEventListener('pointerup', (e) => { if (drag?.id === e.pointerId) end(true); });
+  for (const type of ['pointercancel', 'lostpointercapture'] as const) root.addEventListener(type, (e) => { if (drag?.id === e.pointerId) end(false); });
+  root.addEventListener('dblclick', () => {
+    o.reset();
+    sync();
+  });
+  root.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const by = e.shiftKey ? 40 : 10, [least, most] = o.limits();
+    const h = ({ ArrowUp: o.height() + by, ArrowDown: o.height() - by, Home: least, End: most } as Record<string, number>)[e.key];
+    if (h === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    to(h, true);
+  });
+  return { root, sync };
+}
+
 /** A part folded away behind its title; `foldNote` says in a few words what is in it. */
 export function fold(title: string, ...children: HTMLElement[]): HTMLDetailsElement {
   return el('details', { className: 'ui-fold' }, el('summary', {}, title, el('span', { className: 'ui-fold-note' })), ...children);

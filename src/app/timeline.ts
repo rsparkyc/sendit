@@ -18,6 +18,7 @@
  *    calendar date of the cursor is in the readout's tooltip.
  *  - Burn spans, nodes, events and plane crossings stay on the axis at every
  *    zoom; ticks closer than a few pixels merge into one.
+ *  - Its top edge is dragged to make it taller (timeline-height.ts): the marks get larger, and close ones spread over rows.
  *  - The flight's end is a flag at the right edge (flight-end.ts): drag it, or click it, to set the flight's length.
  *
  * The window only controls what the timeline shows; it never changes what is
@@ -28,7 +29,7 @@ import { bestEstimate } from './ahead';
 import { cursorText } from './clock-ui';
 import { burnsIgnited, nowT } from './flight';
 import { earlyEnd, FlightEnd, type EndEditor } from './flight-end';
-import { button, clockButton, el, formatMet, setText } from './dom';
+import { button, clockButton, el, formatMet, resizeEdge, setText } from './dom';
 import { axisTime, fmtTime, otherTime, parseTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL, setTimeEpoch } from './timefmt';
 import { stopOfBurn, tourLine } from './kept-tour';
 import { nodesOf } from './nodes';
@@ -37,6 +38,7 @@ import { stageStyle } from './palette';
 import { stageRows } from './vehicle';
 import type { AppState, Store } from './store';
 import { centerWindow, clampWindow, followWindow, keyTime, overviewBox, overviewWindow, scrubTime, sideOf, timeAt, xOf, zoomCenter } from './timeline-scale';
+import { keepHeight, markRows, MOST, mostHeight, packRows, readHeight, USUAL } from './timeline-height';
 import { formatCalendar, tdbToCalendar } from './time';
 
 /** Nice axis steps, s. */
@@ -92,18 +94,6 @@ export function zoomWindow(w0: number, w1: number, c: number, f: number, a: numb
   const span = Math.min(b - a, Math.max(MIN_WINDOW, (w1 - w0) * f));
   const u = w1 > w0 ? (c - w0) / (w1 - w0) : 0.5;
   return clampWindow(c - u * span, c - u * span + span, a, b);
-}
-
-/** Merge pixel positions closer than `px` into clusters (sorted input not required). */
-export function cluster<T extends { x: number }>(items: readonly T[], px: number): T[][] {
-  const sorted = [...items].sort((p, q) => p.x - q.x);
-  const out: T[][] = [];
-  for (const it of sorted) {
-    const last = out[out.length - 1];
-    if (last && it.x - last[last.length - 1].x < px) last.push(it);
-    else out.push([it]);
-  }
-  return out;
 }
 
 export interface TimelineMarks {
@@ -169,6 +159,16 @@ export class Timeline {
   private readonly endedEarly = el('div', { className: 'tl-early', ariaHidden: 'true' });
   /** While the end is dragged: the scale, held as it is, and where the end is. */
   private held: { scale: [number, number]; end: number } | null = null;
+  /** The height the player gave the lanes, px. A small browser window shows less of it, and keeps it. */
+  private height = readHeight();
+  private readonly edge = resizeEdge({
+    label: 'Height of the timeline', title: 'Drag to make the timeline taller; double-click for its usual height',
+    height: () => this.lanes.getBoundingClientRect().height,
+    limits: () => [USUAL, mostHeight(window.innerHeight)],
+    set: (h, done) => this.setHeight(h, done),
+    giveUp: () => this.setHeight(this.height, false),
+    reset: () => this.setHeight(USUAL, true),
+  });
   /** Visible window, absolute s; null = the whole flight. */
   private win: [number, number] | null = null;
   private winKey = '';
@@ -177,7 +177,7 @@ export class Timeline {
   /** Two fingers are on the track: neither scrubs. */
   private pinching = false;
 
-  constructor(private readonly store: Store<AppState>, private readonly marks: TimelineMarks, editor: EndEditor) {
+  constructor(private readonly store: Store<AppState>, private readonly marks: TimelineMarks, editor: EndEditor, private readonly resized: () => void = () => {}) {
     const b = (text: string, title: string, f: () => void, cls = '') => button(text, f, `small ${cls}`, { title, ariaLabel: title });
     const start = b('⏮', 'Look at the flight’s start (moves the time cursor only)', () => {
       const [a] = this.span();
@@ -209,7 +209,8 @@ export class Timeline {
       },
       width: () => this.width(),
     });
-    this.root = el('div', { className: 'panel scrubber' }, start, this.track, this.end.root, el('div', { className: 'tl-zoom' }, zout, zin, fit, presets), this.met);
+    this.root = el('div', { className: 'panel scrubber' }, start, this.track, this.end.root, el('div', { className: 'tl-zoom' }, zout, zin, fit, presets), this.met, this.edge.root);
+    this.setHeight(this.height, false);
     this.wireZoom();
     this.wireRuler();
     this.wireTicks();
@@ -246,6 +247,15 @@ export class Timeline {
     const [a, b] = this.span();
     if (!this.win) return [a, b];
     return clampWindow(this.win[0], this.win[1], a, b);
+  }
+
+  /** Make the lanes this tall. (The marks follow when the track has its new size: the observer's render.) `done`: not still being dragged. */
+  private setHeight(h: number, done: boolean): void {
+    this.lanes.style.height = `clamp(${USUAL}px, ${h}px, ${MOST * 100}vh)`;
+    if (!done) return;
+    this.height = h;
+    keepHeight(h);
+    this.resized();
   }
 
   /** The track's width, px. */
@@ -689,7 +699,13 @@ export class Timeline {
       if (labels.length > 60) break;
     }
     this.axis.replaceChildren(...labels);
-    // Ticks: burn spans, nodes, events, crossings; clustered.
+    // Ticks: burn spans, nodes, events, crossings; in rows, and clustered.
+    this.edge.sync();
+    const size = markRows(this.lanes.getBoundingClientRect().height);
+    this.lanes.style.setProperty('--burn-h', `${size.burn}px`);
+    this.lanes.style.setProperty('--mark-h', `${size.mark}px`);
+    /** What marks of one point in time keep clear of where there are more rows: the burns, and the tags over them (from, to, and up to which row), px. */
+    const taken: [number, number, number][] = [];
     const out: HTMLElement[] = [];
     const r = bestEstimate(s);
     const flown = r && r.plan === s.plan && r.preview === null ? r.result.burns : null;
@@ -712,6 +728,7 @@ export class Timeline {
       band.dataset.fit = `${ends[0] - m},${ends[1] + m}`;
       band.style.left = `${(x0 / W) * 100}%`;
       band.style.width = `${((x1 - x0) / W) * 100}%`;
+      taken.push([x0, x1, 0]);
       out.push(band);
     }
     infos.forEach((n, i) => {
@@ -723,14 +740,17 @@ export class Timeline {
       const short = !!flown?.[i] && flown[i].burnTime < n.burn.duration * 0.999;
       const x0 = ((t0 - w0) / (w1 - w0)) * 100;
       const w = (dur / (w1 - w0)) * 100;
+      const left = (x0 * W) / 100, tagged = staged && w > 3;
+      taken.push([left, left + (w * W) / 100, 0]);
       if (x0 > 100 || x0 + w < 0) return;
+      if (tagged) taken.push([Math.max(0, left), Math.max(0, left) + 8 * ss.tag.length, 1]);
       const burnTip = `Burn ${i + 1}${i < fired ? ' (flown)' : ''}${staged ? ` · fired by ${row?.name ?? ss.tag} (${ss.tag})` : ''} · ${fmtTime(n.burn.start, 0)} to ${fmtTime(n.burn.start + dur, 0)}${short ? ' (cut short: out of propellant)' : ''}`;
       const sp = markEl(`span burn${short ? ' short' : ''}${s.selectedNode === i ? ' selected' : ''}`, burnTip, [t0]);
       if (touchUi()) sp.removeAttribute('role');
       sp.style.setProperty('--stage', ss.color);
       sp.dataset.stage = ss.tag;
       // The tag written on the span when there is room (CSS hides it on narrow spans); color is the second cue.
-      if (staged && w > 3) sp.append(el('span', { className: 'span-tag', textContent: ss.tag }));
+      if (tagged) sp.append(el('span', { className: 'span-tag', textContent: ss.tag }));
       sp.style.left = `${Math.max(0, x0)}%`;
       sp.style.width = `${Math.min(100 - Math.max(0, x0), Math.max(w, 0))}%`;
       out.push(sp);
@@ -743,12 +763,22 @@ export class Timeline {
     const when = (t: number) => fmtTime(t - ep, 0);
     // (Its passes and turns are as close as its burns: they come with them, and what ended the flight always shows.)
     const covered = (p: Mark) => banded && p.kind !== 'node' && p.kind !== 'failure' && p.t >= ends[0] && p.t <= ends[1];
-    for (const g of cluster(pts.filter((p) => p.x >= -2 && p.x <= W + 2 && !covered(p)), 5)) {
+    const endedAt = r && r.result.outcome !== 'completed' && Number.isFinite(r.result.finalT) ? r.result.finalT : null;
+    if (endedAt !== null) taken.push([px(endedAt), px(endedAt), 0]);
+    const clear = size.mark / 2 + 2;
+    // (A node stands on its burn.)
+    const inTheWay = (p: Mark, row: number) => size.rows > 1 && (p.kind === 'node' ? row > 0 : taken.some(([from, to, up]) => row <= up && p.x > from - clear && p.x < to + clear));
+    for (const { row, marks } of packRows(pts.filter((p) => !covered(p)), size.rows, size.mark + 2, inTheWay)) {
+      const g = marks.filter((p) => p.x >= -2 && p.x <= W + 2);
+      if (!g.length) continue;
       const kinds = new Set(g.map((p) => p.kind));
       const k = kinds.has('failure') ? 'failure' : kinds.has('node') ? 'node' : [...kinds][0];
       const tip = tipText(g, when);
       const tk = markEl(`tick ${k}${g.length > 1 ? ' many' : ''}${g.every((p) => p.old) ? ' old' : ''}`, tip, g.map((p) => p.t));
       tk.style.left = `${(g[0].x / W) * 100}%`;
+      tk.style.setProperty('--foot', `${size.foot(row)}px`);
+      // (Up to the row above, or from the highest one over the line above it.)
+      if (row < size.rows - 1) tk.style.setProperty('--up', `${size.foot(row + 1) - size.foot(row) - size.mark}px`);
       out.push(tk);
     }
     // Separations: draggable (release moves it: one edit, one undo step); a tap selects it.
@@ -768,9 +798,9 @@ export class Timeline {
       } else this.wireSeparation(tk, j, sp.t);
       out.push(tk);
     });
-    if (r && r.result.outcome !== 'completed' && Number.isFinite(r.result.finalT) && r.result.finalT <= w1) {
-      const t = markEl('tick end', `End of flight · ${fmtTime(r.result.finalT - ep, 0)}`, [r.result.finalT]);
-      t.style.left = `${((r.result.finalT - w0) / (w1 - w0)) * 100}%`;
+    if (endedAt !== null && endedAt <= w1) {
+      const t = markEl('tick end', `End of flight · ${fmtTime(endedAt - ep, 0)}`, [endedAt]);
+      t.style.left = `${((endedAt - w0) / (w1 - w0)) * 100}%`;
       out.push(t);
     }
     this.ticks.replaceChildren(...out);

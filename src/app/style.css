@@ -186,29 +186,30 @@ table.burns td { text-align: right; padding: 1px 3px; }
 /* Timeline. */
 .scrubber { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
 .scrub-track { position: relative; flex: 1; min-width: 0; }
-/* Two lanes: the marks (0 to 20 px: a line for ✂, the stage tags and "Now", then the marks), and below them the ruler, where the
-   playhead is dragged. No mark's hit area reaches into the ruler. */
-.tl-lanes { position: relative; height: 42px; }
-.tl-ruler { position: absolute; left: 0; right: 0; top: 20px; bottom: 0; cursor: pointer; touch-action: none; border-radius: 3px; }
+/* Two lanes: the marks (a line of 12 px for ✂ and "Now", then the marks in rows), and below them the ruler, 22 px, where the
+   playhead is dragged. No mark's hit area reaches into the ruler. The height is the player's (timeline-height.ts), all of it the marks':
+   --burn-h is a burn's, --mark-h an event's, --foot where a mark's row stands. */
+.tl-lanes { --burn-h: 8px; --mark-h: 8px; position: relative; height: 42px; }
+.tl-ruler { position: absolute; left: 0; right: 0; height: 22px; bottom: 0; cursor: pointer; touch-action: none; border-radius: 3px; }
 .tl-ruler::before { content: ''; position: absolute; inset: 0 -8px; } /* the grip's whole width at the ends of the scale */
 .tl-ruler::after { content: ''; position: absolute; left: 0; right: 0; top: 3px; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.16); pointer-events: none; }
 .tl-ruler:hover::after, .tl-ruler.dragging::after { background: rgba(255,255,255,0.26); }
 .tl-ruler:focus { outline: none; }
 .tl-ruler:focus-visible:not(.pointed) { outline: 2px solid var(--text); outline-offset: 1px; }
 /* The playhead: white, a line through both lanes that takes no pointer, and its grip on the ruler. */
-.tl-headline { position: absolute; top: 0; height: 22px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.55); pointer-events: none; z-index: 3; }
+.tl-headline { position: absolute; top: 0; bottom: 20px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.55); pointer-events: none; z-index: 3; }
 .tl-grip { position: absolute; top: 0; bottom: 0; width: 16px; margin-left: -8px; cursor: grab; z-index: 3; }
 .tl-grip::before { content: ''; position: absolute; left: 1.5px; width: 13px; top: 0; height: 12px; background: #fff; clip-path: polygon(50% 0, 100% 50%, 100% 100%, 0 100%, 0 50%); }
 .tl-ruler.dragging, .tl-ruler.dragging .tl-grip { cursor: grabbing; }
 .tl-away { position: absolute; left: 0; bottom: 0; z-index: 4; }
 .tl-away.after { left: auto; right: 0; }
 .tl-away[hidden] { display: none; }
-.scrub-ticks { position: absolute; left: 0; right: 0; top: 12px; height: 8px; pointer-events: none; }
-.tick { position: absolute; width: 3px; height: 8px; margin-left: -1px; border-radius: 1px; }
+.scrub-ticks { position: absolute; left: 0; right: 0; top: 12px; bottom: 22px; pointer-events: none; isolation: isolate; }
+.tick { position: absolute; width: 3px; height: var(--burn-h); margin-left: -1px; border-radius: 1px; }
 .tick.end { background: #ff4d4d; }
-.span.burn { position: absolute; top: 0; height: 8px; min-width: 3px; background: repeating-linear-gradient(45deg, var(--burn) 0 3px, rgba(255,138,61,0.45) 3px 6px); border-radius: 1px; }
-.span.burn.selected { top: -2px; height: 10px; box-shadow: 0 0 0 2px #fff; }
-.tl-tour { position: absolute; top: 0; box-sizing: border-box; height: 8px; min-width: 6px; background: rgba(255,138,61,0.4); border: 1px solid var(--burn); border-radius: 2px; }
+.span.burn { position: absolute; bottom: 0; height: var(--burn-h); min-width: 3px; background: repeating-linear-gradient(45deg, var(--burn) 0 3px, rgba(255,138,61,0.45) 3px 6px); border-radius: 1px; }
+.span.burn.selected { height: calc(var(--burn-h) + 2px); box-shadow: 0 0 0 2px #fff; }
+.tl-tour { position: absolute; bottom: 0; box-sizing: border-box; height: var(--burn-h); min-width: 6px; background: rgba(255,138,61,0.4); border: 1px solid var(--burn); border-radius: 2px; }
 .tl-tour:hover { background: rgba(255,138,61,0.65); }
 .span.burn.short { border-right: 3px solid #ff4d4d; }
 .scrub-met { justify-content: flex-end; }
@@ -225,25 +226,29 @@ html.touch .scrub-overview { height: 16px; }
 .ov-cursor { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: #fff; }
 /* Timeline marks: shape and color match the map legend (palette.ts MAP): ◆ event (blue), ◆ closest approach
    (yellow), ■ failure (red), | maneuver node (orange), ▲ / ▼ plane crossing (violet), ● ringed: several marks. */
-.tick { top: 0; background: #9fc6ff; }
-.tick.event, .tick.closest, .tick.pnode { width: 8px; height: 8px; top: 0; margin-left: -4px; background: none; border-radius: 0; }
+.tick { bottom: var(--foot, 0px); background: #9fc6ff; }
+.tick.event, .tick.closest, .tick.pnode { width: var(--mark-h); height: var(--mark-h); margin-left: calc(var(--mark-h) / -2); background: none; border-radius: 0; }
 .tick.event::after, .tick.closest::after, .tick.pnode::after { content: ''; position: absolute; inset: 0; background: #9fc6ff; pointer-events: none; }
 .tick.event::after, .tick.closest::after { inset: 1px; transform: rotate(45deg); }
 .tick.closest::after { background: #ffd36b; }
 .tick.pnode::after { background: #c9a2ff; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .tick.pnode.dn::after { clip-path: polygon(0 0, 100% 0, 50% 100%); }
-.tick.node { background: #ff8a3d; height: 10px; top: -2px; }
-.tick.failure { background: #ff4d4d; width: 7px; height: 7px; top: 0; margin-left: -3px; border-radius: 1px; }
-.tick.many { width: 7px; height: 7px; top: 0; margin-left: -3px; border-radius: 50%; box-shadow: 0 0 0 1.5px #fff; }
+.tick.node { background: #ff8a3d; height: calc(var(--burn-h) + 2px); }
+.tick:is(.failure, .many) { width: calc(var(--mark-h) - 1px); height: calc(var(--mark-h) - 1px); margin: 0 0 1px calc(1px - var(--mark-h) / 2); }
+.tick.failure { background: #ff4d4d; border-radius: 1px; }
+.tick.many { border-radius: 99px; box-shadow: 0 0 0 1.5px #fff; }
 .tick.many::after { border-radius: 50%; inset: 0; transform: none; clip-path: none; }
-.tick.end { height: 12px; top: -4px; }
+/* (Several burns in one: as tall as they are.) */
+.tick.node.many { height: calc(var(--burn-h) - 1px); }
+.tick.end { height: calc(var(--burn-h) + 4px); }
 .tick.old { opacity: 0.35; }
-/* Marks explain themselves: hover (mouse) or tap shows .tl-tip; the hit area reaches up over the line above, clear of the ruler. */
+/* Marks explain themselves: hover (mouse) or tap shows .tl-tip; the hit area reaches up over the line above, clear of the ruler, or to
+   the row above. It lies under every mark, so that each is taken where it is drawn. */
 .scrub-ticks [data-tip] { pointer-events: auto; cursor: pointer; touch-action: none; }
-.scrub-ticks [data-tip]::before { content: ''; position: absolute; left: -5px; right: -5px; top: -10px; bottom: 0; }
+.scrub-ticks [data-tip]::before { content: ''; position: absolute; z-index: -1; left: -5px; right: -5px; top: calc(-1 * var(--up, 10px)); bottom: 0; }
 /* Touch: each mark's own box is a 40 px tap target (reaching up from the strip, clear of the handle),
    transparent, with the visible glyph drawn at its foot. Burn bars are not tap targets on touch. */
-html.touch .scrub-ticks .tick[data-tip] { width: 40px; height: 40px; top: -32px; margin-left: -20px; background: none; box-shadow: none; border-radius: 0; transform: none; }
+html.touch .scrub-ticks .tick[data-tip] { width: 40px; height: 40px; margin: 0 0 0 -20px; background: none; box-shadow: none; border-radius: 0; transform: none; }
 html.touch .scrub-ticks .tick[data-tip]::before { display: none; }
 html.touch .scrub-ticks .tick[data-tip]::after { content: ''; position: absolute; inset: auto; left: 50%; bottom: 0; width: 3px; height: 8px; transform: translateX(-50%); background: #9fc6ff; border-radius: 1px; clip-path: none; box-shadow: none; pointer-events: none; }
 html.touch .scrub-ticks .tick.node[data-tip]::after { background: #ff8a3d; height: 10px; bottom: -1px; }
@@ -432,7 +437,7 @@ canvas#view.add-here { cursor: crosshair; }
 /* ---- Stages and separations ---- */
 :root { --sep: #3fd0c0; --stage: #b9a2ff; }
 .nstage-name { color: var(--stage); }
-.tick.sep { background: var(--sep); width: 3px; height: 9px; top: -1px; margin-left: -1px; cursor: ew-resize; touch-action: none; pointer-events: auto; z-index: 2; }
+.tick.sep { background: var(--sep); width: 3px; height: auto; top: -1px; bottom: 0; margin-left: -1px; cursor: ew-resize; touch-action: none; pointer-events: auto; z-index: 2; }
 /* (Taken by what is drawn, no more: beside it are other marks, below it the playhead.) */
 .tick.sep::before { content: ''; position: absolute; left: -2px; right: -2px; top: 0; bottom: 0; }
 .tick.sep .sep-glyph { position: absolute; left: 50%; top: -11px; width: 15px; height: 12px; transform: translateX(-50%); font-size: 12px; line-height: 12px; text-align: center; color: var(--sep); }
