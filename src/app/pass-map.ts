@@ -17,7 +17,7 @@
 import { button, el, esc, note } from './dom';
 import { drawer, enlarger, roomy, writer } from './chain-views';
 import { PlotAxes } from './porkchop-plot';
-import { badgesOver, distance, escapeSize, graph, graphSvg, inFrame, isLarge, laid, mapFrame, mapLimits, mapScale, meets, nearestOn, offText, onLook, orbitSize, overlaySvg, passInfo, passScene, placeOf, pointed, reachOf, seenAt, speedsText, spotOf, wholeView, ZOOMED, zoomOf, type Graph, type MapBody, type MapFrame, type MapLayers, type MapPoint, type MapSystem, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
+import { badgesOver, distance, escapeSize, flownWays, graph, graphSvg, inFrame, isLarge, laid, mapFrame, mapLimits, mapScale, meets, nearestOn, offText, onLook, orbitSize, overlaySvg, passInfo, passScene, placeOf, pointed, reachOf, RUN, runSvg, seenAt, speedsText, spotOf, wayAt, wholeView, ZOOMED, zoomOf, type Graph, type MapBody, type MapFrame, type MapLayers, type MapPoint, type MapSystem, type MapWay, type Pass, type PassInfo, type PassMapData, type PassScene, type Spot } from './pass-map-view';
 import { legChoices, type LegChoice } from './leg-choice';
 import { bodyColor, type Box } from './flyby-view';
 import type { PlotView } from './plot-zoom';
@@ -47,13 +47,19 @@ export interface OrbitMapHost {
 
 const same = (a: Spot | null, b: Spot | null): boolean => a === b || (!!a && !!b && a.key === b.key && a.pump === b.pump && a.orbit.rp === b.orbit.rp && a.orbit.ra === b.orbit.ra);
 let maps = 0;
+/** What makes a way another one. */
+const wayKey = ({ from, to, color }: MapWay): string => [color, ...[from.rp, from.ra, to.rp, to.ra].map((v) => v.toPrecision(5))].join(' ');
+/** The light runs when nothing has changed for this long, and along all ways takes about this at the most, ms. */
+const SETTLED = 400, LONGEST = 4000;
 
 export class OrbitMap {
   /** Its own on the page. */
   private readonly id = `pl-map-${++maps}`;
   private readonly lines = el('div', { className: 'pl-where-svg' });
   private readonly svg = el('div', { className: 'pl-where-svg' });
-  private readonly pic = el('div', { className: 'pl-where-pic', tabIndex: 0, role: 'slider' }, this.lines, this.svg);
+  /** What runs along the ways, over all else, for as long as it does. */
+  private readonly running = el('div', { className: 'pl-where-svg' });
+  private readonly pic = el('div', { className: 'pl-where-pic', tabIndex: 0, role: 'slider' }, this.lines, this.svg, this.running);
   /** The box being drawn. */
   private readonly boxed = el('div', { className: 'pl-zoom-box', hidden: true });
   /** What it is zoomed to, and the gestures for that. */
@@ -74,6 +80,12 @@ export class OrbitMap {
   private at: Spot | null = null;
   private expired = false;
   private size = { w: 0, h: 0 };
+  /** The ways it has shown the direction of, those it is to, when it does, and the one pointed at. */
+  private told = new Set<string>();
+  private untold = new Set<string>();
+  private soon = 0;
+  private runs: { of: string; all: Animation[] } | null = null;
+  private onWay = '';
   /** The axes it is drawn for. */
   private zoomedTo: PlotView | null = null;
   /** Where the pointer was last. */
@@ -98,7 +110,10 @@ export class OrbitMap {
     plot.append(this.pic, this.boxed, this.axes.hintBox);
     this.root = el('div', { className: 'pl-where' }, el('div', { className: 'pl-where-head' }, ...head, this.axes.buttons, this.big.btn), plot, el('div', { className: 'pl-where-said' }, this.text, this.note), ...foot);
     new ResizeObserver(([e]) => {
+      const hidden = !this.size.w;
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
+      // (Opened: from the start.)
+      if (hidden) this.told.clear();
       // (Beside the results the map can be this narrow, and the choice beside the buttons is to be readable, with the word before it where there is room.)
       this.big.sign(this.size.w > 0 && this.size.w < 320);
       this.draw();
@@ -144,6 +159,64 @@ export class OrbitMap {
     this.expired = false;
     this.at = this.kept(l);
     this.draw();
+  }
+
+  // -- The order of the passes ---------------------------------------------------------
+
+  /** Once what is drawn has stayed for a moment, a light runs along the ways that are new, one after the other: then nothing moves again. */
+  private tell(f: MapFrame): void {
+    const now = new Map((this.layers!.ways ?? []).filter((w) => !w.planned).map((w) => [wayKey(w), w]));
+    const fresh = [...now.keys()].filter((k) => !this.told.has(k));
+    this.untold = new Set([...this.untold, ...fresh].filter((k) => now.has(k)));
+    this.told = new Set(now.keys());
+    const of = [f.w, f.h, ...f.view.x, ...f.view.y, ...now.keys()].join();
+    const moved = !!this.runs && this.runs.of !== of;
+    if (moved) this.halt();
+    if (this.untold.size && (fresh.length || moved || !this.soon)) this.later();
+  }
+
+  private later(): void {
+    clearTimeout(this.soon);
+    this.soon = window.setTimeout(() => {
+      this.soon = 0;
+      if (this.closed || this.size.w < 80 || !this.layers) return;
+      if (this.axes.busy || this.axes.gliding) return this.later();
+      const { untold } = this;
+      this.untold = new Set();
+      this.run((w) => untold.has(wayKey(w)));
+    }, SETTLED);
+  }
+
+  /** Along these ways, in their order, once. */
+  private run(which: (w: MapWay) => boolean): void {
+    this.halt();
+    const { layers: l } = this;
+    if (!l || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const f = this.frame(), ways = flownWays(l, f), lines = ways.filter(({ way }) => which(way)).map((w) => w.line);
+    if (!lines.length) return;
+    this.running.innerHTML = runSvg(lines, f, this.id);
+    const each = Math.max(60, Math.min(450, LONGEST / lines.length));
+    const all = [...this.running.querySelectorAll('g > path')].map((e, i) => e.animate([{ strokeDashoffset: RUN }, { strokeDashoffset: -1 }], { delay: i * each, duration: each * (1 + RUN), fill: 'both' }));
+    const mine = (this.runs = { of: [f.w, f.h, ...f.view.x, ...f.view.y, ...ways.map(({ way }) => wayKey(way))].join(), all });
+    all[all.length - 1].onfinish = () => { if (this.runs === mine) this.halt(); };
+  }
+
+  private halt(): void {
+    for (const a of this.runs?.all ?? []) a.cancel();
+    this.runs = null;
+    this.running.replaceChildren();
+  }
+
+  /** The pass pointed at: the one that leads to the orbit of a point (from the first: the one that leaves it), or whose line is there. */
+  private passAt(at: Spot | null): MapWay | null {
+    const { layers: l, was } = this;
+    const ways = l?.ways?.filter((w) => !w.planned);
+    if (!at || !ways?.length) return null;
+    const is = (o: Orbit) => o.rp === at.orbit.rp && o.ra === at.orbit.ra;
+    if (at.key !== undefined) return ways.find((w) => is(w.to)) ?? ways.find((w) => is(w.from)) ?? null;
+    if (!this.mouse || !was || at.pump !== undefined) return null;
+    const b = this.pic.getBoundingClientRect();
+    return wayAt(flownWays(l!, this.frame()), was[0] - b.left, was[1] - b.top);
   }
 
   /** Have in view what can be done next, and the point it is about; when it is, the view stays. */
@@ -235,6 +308,7 @@ export class OrbitMap {
       this.drawn = { of: now, taken };
     }
     this.paint(overlaySvg(l, v, f, at, this.drawn.taken, this.id));
+    this.tell(f);
     this.pic.classList.toggle('can', this.takes());
     const lines = this.host.read(at);
     this.say(lines);
@@ -268,6 +342,11 @@ export class OrbitMap {
   point(at: Spot | null): void {
     if (same(at, this.at)) return;
     this.at = at;
+    const way = this.passAt(at), on = way ? wayKey(way) : '';
+    if (on !== this.onWay) {
+      this.onWay = on;
+      if (way) this.run((w) => w === way);
+    }
     const { layers } = this;
     this.host.point?.(at);
     // (The host may have drawn it already, with something else on it.)
@@ -465,7 +544,10 @@ export function passLayers(s: PassScene, d: Pick<PassMapData, 'stops' | 'stop'>,
     alt: `Orbits by their closest and farthest from ${about}, with each ${noun}’s lines of equal v∞, and those ${p?.launch ? 'a launch from' : 'a pass of'} ${here?.name} can give${were.length ? ', and faintly the legs as explored' : ''}`,
     strong: new Set([...d.stops.map((b) => b.id), ...(p?.targets ?? []).filter((t) => t.passes === 1).map((t) => t.id), ...(chosen?.ids ?? [])]),
     home: here?.id, points, passes: p ? [{ pass: p, color, whole: true }] : [], main: p,
-    ways: were.flatMap((from, i) => { const to = s.legs[i]; return to ? [{ from, to, color: '#8b93a5', planned: true }] : []; }), chosen: chosen?.orbit ?? null, any: true,
+    ways: [
+      ...were.flatMap((from, i) => { const to = s.legs[i]; return to ? [{ from, to, color: '#8b93a5', planned: true }] : []; }),
+      ...s.legs.slice(1).flatMap((to, i) => { const from = s.legs[i]; return from && to ? [{ from, to, color: bodyColor(d.stops[i + 1]?.id ?? ''), by: s.turns?.[i] }] : []; }),
+    ], chosen: chosen?.orbit ?? null, any: true,
   };
 }
 

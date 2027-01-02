@@ -10,7 +10,7 @@ import { esc } from './dom';
 import { systemView, type MapAxes, type MapBody, type MapLook, type SystemView } from './system-view';
 import type { PlotLimits, PlotPoint, PlotView } from './plot-zoom';
 import { bodyColor, CHAR, labeler, LINE, type Box } from './flyby-view';
-import { arrivalLeast, ballisticPeriapsis, circular, curve, legPaths, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, passesNeeded, progradePumps, pumpAt, resonancePumps, vInfAt, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
+import { arrivalLeast, ballisticPeriapsis, circular, curve, legPaths, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, passesNeeded, progradePumps, pumpAt, resonancePumps, turning, vInfAt, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
 
 const DEG = 180 / Math.PI;
 
@@ -64,6 +64,8 @@ export interface PassScene {
   pass: Pass | null;
   /** (`ra` is Infinity for a leg that escapes the central body; null: no solution.) */
   legs: (Orbit | null)[];
+  /** What the pass between each leg and the next goes through; empty: not known. */
+  turns?: Orbit[][];
 }
 
 const size = (v: readonly number[]) => Math.hypot(v[0], v[1], v[2]);
@@ -79,7 +81,8 @@ export function passScene(d: PassMapData): PassScene {
     const at = { r: r.states[stop].slice(0, 3), v: r.states[stop].slice(3, 6) };
     pass = passFrom(at, meetingAt(at, vInf), { launch, body: stops[stop], minRadius: launch ? 0 : f.minRadius, mu, ratios: d.ratios, bodies: d.bodies });
   }
-  return { pass, legs };
+  const turns = r.flybys.map((y, i) => (y.vInfIn && y.vInfOut ? turning({ r: r.states[i + 1].slice(0, 3), v: r.states[i + 1].slice(3, 6) }, y.vInfIn, y.vInfOut, mu) : []));
+  return { pass, legs, turns };
 }
 
 /** What a pass of `body` can do that comes with this v∞, pump and crank angle, where and as fast as the body then is. */
@@ -557,6 +560,9 @@ export interface MapPoint {
   data?: Readonly<Record<string, string | number>>;
 }
 
+/** A pass, from the orbit it is met on to the one it is left on, in the color of its body. `by`: the orbits between, the first and last as good as its ends; else it is straight. `planned`: not flown, or only a comparison: dashed, without a direction. */
+export interface MapWay { from: Orbit; to: Orbit; color: string; planned?: boolean; by?: readonly Orbit[] }
+
 /** What lies over the bodies' lines. */
 export interface MapLayers {
   /** The picture in a sentence. */
@@ -570,8 +576,8 @@ export interface MapLayers {
   passes: readonly { pass: Pass; color: string; whole: boolean }[];
   /** The one of them the arrow keys follow. */
   main?: Pass | null;
-  /** From orbit to orbit, in order (`by`: the orbits between, else straight); `planned`: not flown. */
-  ways?: readonly { from: Orbit; to: Orbit; color: string; planned?: boolean; by?: readonly Orbit[] }[];
+  /** From orbit to orbit, in order. */
+  ways?: readonly MapWay[];
   /** An apoapsis, or an orbit. */
   goal?: { ra: number } | { at: Orbit } | null;
   /** Key of the point that is picked out elsewhere on the page. */
@@ -630,6 +636,74 @@ export function seenAt(all: readonly Laid[], { key, orbit: o }: Pick<Spot, 'key'
   return [x(o.rp), y(o.ra)];
 }
 
+type Px = [number, number];
+const sameOrbit = (a: Orbit, b: Orbit) => a.rp === b.rp && a.ra === b.ra;
+/** A line that ends beyond the edge where `q` lies for its end: up to where it is as near the edge as that, and on to it. */
+function leadTo(pts: readonly Px[], { x, y, out }: Laid, f: MapFrame): Px[] {
+  /** How far inside of that it is. */
+  const spare = ([px, py]: Px) => Math.min(out![0] < 0 ? px - f.l - INSET : out![0] > 0 ? f.r - INSET - px : Infinity, out![1] < 0 ? py - f.t - INSET : out![1] > 0 ? f.b - INSET - py : Infinity);
+  let last = pts.length - 1;
+  while (last >= 0 && spare(pts[last]) < 0) last--;
+  if (last < 0) return [pts[0], [x, y]];
+  const a = pts[last], b = pts[last + 1];
+  if (!b) return [...pts, [x, y]];
+  const [u, v] = [spare(a), spare(b)], k = u / (u - v);
+  return [...pts.slice(0, last + 1), [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], [x, y]];
+}
+/** A way as a line on the picture, px: from point to point, also where one is at the edge. It may leave the map between. */
+export function wayLine({ from, to, by = [] }: MapWay, points: readonly MapPoint[], marks: readonly Laid[], f: MapFrame): Px[] {
+  const { x, y } = mapScale(f);
+  // (A way through the center itself is endlessly far off.)
+  const at = (o: Orbit): Px => [Math.max(-1e6, x(o.rp)), Math.min(1e6, y(o.ra))];
+  const mark = (o: Orbit) => marks.find(({ p, out }) => out && sameOrbit(p.orbit, o));
+  const [a, b] = [mark(from), mark(to)];
+  if (!by.length) return [[from, a] as const, [to, b] as const].map(([o, q]): Px => (q ? [q.x, q.y] : at(points.some((p) => p.edge && sameOrbit(p.orbit, o)) ? nearestOn(o, f.look) : o)));
+  // What is between meets both ends: what little it is off there it is off less and less toward the other.
+  const mid = by.map(at), [p, q] = [at(from), at(to)], n = mid.length - 1;
+  const [dp, dq] = [[p[0] - mid[0][0], p[1] - mid[0][1]], [q[0] - mid[n][0], q[1] - mid[n][1]]];
+  let line: Px[] = n ? mid.map(([px, py], i) => [px + (dp[0] * (n - i) + dq[0] * i) / n, py + (dp[1] * (n - i) + dq[1] * i) / n]) : [p, mid[0], q];
+  if (b) line = leadTo(line, b, f);
+  if (a) line = leadTo(line.reverse(), a, f).reverse();
+  return line;
+}
+/** The ways flown with their lines; where one is near a place, px, the nearest. */
+export const flownWays = (l: Pick<MapLayers, 'ways' | 'points'>, f: MapFrame): { way: MapWay; line: Px[] }[] => {
+  const marks = laid(l.points, f);
+  return (l.ways ?? []).filter((w) => !w.planned).map((way) => ({ way, line: wayLine(way, l.points, marks, f) }));
+};
+const ON_WAY = 4;
+export function wayAt(all: readonly { way: MapWay; line: Px[] }[], px: number, py: number): MapWay | null {
+  let best: MapWay | null = null, least = ON_WAY;
+  for (const { way, line } of all) for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]], [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    const d = Math.hypot(a[0] + t * dx - px, a[1] + t * dy - py);
+    if (d < least) [best, least] = [way, d];
+  }
+  return best;
+}
+/** Where along a way its arrowhead may be, the best first; px it keeps from points and other arrowheads. */
+const HEADS = [0.5, 0.42, 0.58, 0.34, 0.66, 0.25, 0.75, 0.16, 0.84], HEAD_ROOM = 6;
+/** An arrowhead on a line, near its middle, where it is seen: its place and direction; null: no room. */
+function headOn(line: readonly Px[], f: MapFrame, marks: readonly Laid[], heads: readonly Px[]): { at: Px; to: Px } | null {
+  const far = [0];
+  for (let i = 1; i < line.length; i++) far.push(far[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+  const long = far[far.length - 1];
+  for (const q of HEADS) {
+    const i = Math.max(1, far.findIndex((d) => d >= q * long)), [a, b] = [line[i - 1], line[i]], piece = far[i] - far[i - 1];
+    if (!(piece > 0)) continue;
+    const t = (q * long - far[i - 1]) / piece, at: Px = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    if (at[0] < f.l + 4 || at[0] > f.r - 4 || at[1] < f.t + 4 || at[1] > f.b - 4) continue;
+    if (marks.some((m) => Math.hypot(m.x - at[0], m.y - at[1]) < m.p.size + HEAD_ROOM) || heads.some((h) => Math.hypot(h[0] - at[0], h[1] - at[1]) < 2 * HEAD_ROOM)) continue;
+    return { at, to: [(b[0] - a[0]) / piece, (b[1] - a[1]) / piece] };
+  }
+  return null;
+}
+/** What runs along ways, one after the other (pass-map.ts animates it): each as long as 1. */
+export const runSvg = (lines: readonly Px[][], f: MapFrame, id: string): string => `${open('pl-run', f, 'aria-hidden="true"')}<clipPath id="${id}-run">${clipFor(f)}</clipPath><g clip-path="url(#${id}-run)">${lines.map((line) => `<path d="M${line.map((q) => q.map(fx).join()).join('L')}" pathLength="1" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="${RUN} 3" stroke-dashoffset="${RUN}"/>`).join('')}</g></svg>`;
+/** How long what runs is, as part of a way. */
+export const RUN = 0.35;
+
 /** As they lie on the picture, the top one first: badges, diamonds, dots; of each those to be had, then the hollow ones. Drawn and pointed at in this order, so that what is seen is what is meant. */
 function fromTop(all: readonly Laid[]): Laid[] {
   const seen = all.filter(({ p }) => !p.under);
@@ -667,11 +741,21 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
     if (whole) out.push(line('', all, DARK, 4), line('pl-line', all, color, 1.5, ' stroke-dasharray="6 3"'));
     out.push(line('', reach, DARK, 8), line('pl-reach', reach, color, 5));
   }
-  for (const { from, to, color, planned, by = [] } of l.ways ?? []) {
-    // (A straight one goes to the points themselves, also where they are at the edge; a line of orbits leaves the map where it does.)
-    const ends = [from, to].map((orbit) => seenAt(marks, { orbit: l.points.some((p) => p.edge && p.orbit.rp === orbit.rp && p.orbit.ra === orbit.ra) ? nearestOn(orbit, f.look) : orbit }, f));
-    const way = by.length ? path([from, ...by, to]) : `M${ends.map((q) => q.map(fx).join()).join('L')}`;
-    out.push(...(planned ? [line('', way, color, 2, ' stroke-dasharray="3 3"')] : [line('pl-tour-way', way, DARK, 4), line('', way, color, 2)]));
+  // The passes: thin lines with an arrowhead each, over a dark edge that parts them from the bodies' lines in the same color.
+  const heads: Px[] = [];
+  for (const w of l.ways ?? []) {
+    const pts = wayLine(w, l.points, marks, f), d = `M${pts.map((q) => q.map(fx).join()).join('L')}`;
+    if (w.planned) {
+      out.push(line('', d, w.color, 2, ' stroke-dasharray="3 3"'));
+      continue;
+    }
+    out.push(line('pl-tour-way', d, DARK, 4), line('pl-way', d, w.color, 1.5));
+    const head = headOn(pts, f, marks, heads);
+    if (!head) continue;
+    const { at: [px, py], to: [ux, uy] } = head;
+    heads.push(head.at);
+    const at = (along: number, side: number) => `${fx(px + ux * along - uy * side)},${fx(py + uy * along + ux * side)}`;
+    out.push(`<path class="pl-way-head" d="M${at(5, 0)}L${at(-4, 4)}L${at(-4, -4)}z" fill="${w.color}" stroke="${DARK}"/>`);
   }
   const on = at?.key === undefined ? undefined : l.points.find((p) => p.key === at.key);
   // The body pointed at: the orbits that meet it that slowly, and the part of the line that comes to it at all.

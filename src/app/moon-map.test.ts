@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { bodyColor } from './flyby-view';
 import { nextPoints, tourLayers, tourPoints, type TourOnMap } from './moon-map';
 import type { MoonNext, MoonStop } from './moon-types';
-import { tourLook } from './moon-view';
+import { tourLook, tourPass } from './moon-view';
 import { graph, mapFrame, mapScale, overlaySvg, pointed } from './pass-map-view';
-import type { Orbit } from './planning-layer';
+import { vInfAt, type Orbit } from './planning-layer';
 import { systemView } from './system-view';
 import { bodyRadius } from './units';
 
@@ -53,6 +53,17 @@ describe('the map of a tour of moons', () => {
     expect(svg).toContain('>Capture</text>');
     expect(all(draw({ stops, selected: 0 }), 'pl-reach')).toEqual([]);
     expect(draw({ stops, selected: 0 })).toContain('>C</text>');
+  });
+
+  it('a pass that its v∞ explains is drawn on that curve, one that burns explain is straight', () => {
+    const before = { rp: 8e8, ra: 1.4e10 }, z = (w: number, after: MoonStop['after']) => stop('ganymede', after, { vInf: w });
+    const w = vInfAt(before, view.system.members.find((m) => m.id === 'ganymede')!.a, view.mu)!;
+    const to = tourPass(view, z(w, null), before)!.near.at(-1)!;
+    const [way] = tourLayers(view, { stops: [CAPTURE, z(w, alt(to.rp, to.ra))], selected: null, goal: { kind: 'capture' } }).ways!;
+    expect(way.by!.length).toBeGreaterThan(20);
+    expect(way.by![0].ra / before.ra).toBeCloseTo(1, 6);
+    expect(way.by!.at(-1)!.ra / to.ra).toBeCloseTo(1, 6);
+    expect(tourLayers(view, { stops: [CAPTURE, FIRST], selected: null, goal: { kind: 'capture' } }).ways![0].by).toEqual([]);
   });
 
   it('draws what can come next larger the less is still to spend, a dead end hollow, and the price of the best three', () => {

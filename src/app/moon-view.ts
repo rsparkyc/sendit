@@ -8,7 +8,7 @@ import type { MoonGoalAsked, MoonStop, MoonTour } from './moon-types';
 import { RTOL } from './moon-flight';
 import { removeNode } from './nodes';
 import { bodyIndex, BODIES, BODY_DATA } from './physics';
-import { circular, memberOf, minFlybyAltitude, orbitPeriod, rootOf, systemOf, systemsOf, type ChainResult, type Orbit, type System } from './planning-layer';
+import { circular, curve, memberOf, minFlybyAltitude, orbitPeriod, rootOf, systemOf, systemsOf, type ChainResult, type Orbit, type System } from './planning-layer';
 import { passFrom, type Pass } from './pass-map-view';
 import type { MissionPlan, ReplayResult } from './mission-layer';
 import { systemView, type MapLook, type SystemView } from './system-view';
@@ -210,5 +210,20 @@ export function tourPass(view: SystemView, z: MoonStop, before: Orbit | null): P
   const along = vP + w * Math.cos(pump);
   const side = Math.sqrt(Math.max(0, across * across - along * along)) / Math.max(1e-9, w * Math.sin(pump));
   return passFrom(at, { w, pump, crank: Math.asin(Math.min(1, side)) }, { launch: false, body, minRadius: m.minRadius, mu, ratios: [], bodies: [] });
+}
+
+/** How far the ends of a pass's curve may be from the orbits before and after it, as part of the speeds there: beyond that burns have made the change, and the curve says nothing of it. */
+const OFF_CURVE = 0.05;
+/** The orbits a pass goes through from `before` to `after`, on its curve of equal v∞; empty: none that leads there. */
+export function tourTurn(view: SystemView, z: MoonStop, before: Orbit, after: Orbit): Orbit[] {
+  const p = tourPass(view, z, before);
+  const m = memberOf(view.system, z.body);
+  if (!p || !m || !(after.rp <= m.a && after.ra >= m.a)) return [];
+  const { mu } = view, vP = Math.sqrt(mu / m.a);
+  const to = Math.acos(Math.max(-1, Math.min(1, (mu * (2 / m.a - 2 / (after.rp + after.ra)) - vP * vP - p.w * p.w) / (2 * p.w * vP))));
+  const all = curve(p.at, p.w, p.crank, mu, Math.min(p.pump, to), Math.max(p.pump, to), 64);
+  if (to < p.pump) all.reverse();
+  const near = (o: Orbit | undefined, q: Orbit) => !!o && Math.abs(Math.sqrt(q.rp / o.rp) - 1) + Math.abs(Math.sqrt(q.ra / o.ra) - 1) <= OFF_CURVE;
+  return near(all[0], before) && near(all.at(-1), after) ? all : [];
 }
 

@@ -226,7 +226,7 @@ export class Explorer implements MapGuest {
       ways: steps.slice(1).map((s, i) => {
         const p = this.place(s.from);
         const [a, b] = [steps[i].pump, s.left];
-        return { from: steps[i].orbit, to: s.orbit, color: bodyColor(s.from), by: curve(circular(p.a, mu), s.out, 0, mu, Math.min(a, b), Math.max(a, b), 16).sort((x, y) => (b > a ? x.pump - y.pump : y.pump - x.pump)) };
+        return { from: steps[i].orbit, to: s.orbit, color: bodyColor(s.from), by: curve(circular(p.a, mu), s.out, 0, mu, Math.min(a, b), Math.max(a, b), 64).sort((x, y) => (b > a ? x.pump - y.pump : y.pump - x.pump)) };
       }),
       aimed: steps.length ? legKey(steps.length) : null,
       crosses: !steps.length,

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { passLayers } from './pass-map';
-import { badgesOver, bodyLine, graph, graphSvg, inFrame, mapFrame, mapLimits, mapScale, meets, onMap, orbitSize, overlaySvg, passInfo, passLines, passScene, placeOf, pointed, reachOf, speedsText, spotOf, ticksFor, wholeView, zoomOf, type MapBody, type MapPoint, type PassMapData, type Spot } from './pass-map-view';
-import { arrivalLeast, vInfAt, type ChainResult, type Orbit } from './planning-layer';
+import { badgesOver, bodyLine, graph, graphSvg, flownWays, inFrame, laid, mapFrame, mapLimits, mapScale, meets, offText, onMap, orbitSize, overlaySvg, passInfo, passLines, passScene, placeOf, pointed, reachOf, speedsText, spotOf, ticksFor, wayAt, wholeView, zoomOf, type MapBody, type MapPoint, type PassMapData, type Spot } from './pass-map-view';
+import { arrivalLeast, legOrbits, legPaths, turning, vInfAt, type ChainResult, type Orbit } from './planning-layer';
+import { bodyColor } from './flyby-view';
 import { tourLook } from './moon-view';
 import { panSpan, zoomSpan, type PlotView } from './plot-zoom';
 import { systemView } from './system-view';
@@ -52,7 +53,7 @@ describe('Tisserand Graph', () => {
     const l = passLayers(s, d, WORDS, null, were);
     const faint = l.points.filter((p) => p.faint);
     expect(faint.map((p) => [p.key, p.label, p.orbit])).toEqual([['explored:1', '1', were[0]], ['explored:2', '2', were[1]]]);
-    expect(l.ways!.map(({ from, to }) => [from, to])).toEqual(were.map((o, i) => [o, s.legs[i]]));
+    expect(l.ways!.filter((w) => w.planned).map(({ from, to }) => [from, to])).toEqual(were.map((o, i) => [o, s.legs[i]]));
     expect(l.alt).toContain('as explored');
     const svg = overlaySvg(l, { ...WORDS, mu: MU, bodies: [...d.bodies] }, f, null);
     expect(svg.match(/class="pl-map-explored"[^>]* opacity="0.5"/g)).toHaveLength(2);
@@ -334,6 +335,139 @@ describe('Tisserand Graph', () => {
     (e.result.flybys[0] as { vInfInMag: number }).vInfInMag = NaN;
     expect(passScene(e).pass).toBeNull();
     expect(draw(e, f, null)).not.toContain('NaN');
+  });
+});
+
+describe('legs off the map, at its edge', () => {
+  const look = WORDS.look, { x: [x0, x1], y: [, y1] } = look.axes;
+  const f = mapFrame(290, 240), { x, y } = mapScale(f);
+  const sys = { ...WORDS, mu: MU, bodies: ALL };
+  const leg = (i: number, rp: number, ra: number): MapPoint => ({ key: `leg:${i}`, orbit: { rp, ra }, shape: 'badge', color: '#fff', size: 7.5, label: String(i), edge: true, cls: 'pl-map-leg' });
+  const only = (points: MapPoint[], g = f) => laid(points, g).map(({ x: px, y: py, out }) => ({ px, py, out }));
+  const LOW = { rp: x0 / 2, ra: 9 * AU }, OUT = { rp: 1.2 * AU, ra: Infinity };
+
+  it('lie left at their farthest, on top at their closest, and in the corner when off both ways', () => {
+    const [low] = only([leg(1, LOW.rp, LOW.ra)]), [out] = only([leg(2, OUT.rp, OUT.ra)]), [far] = only([leg(3, 1.2 * AU, 2 * y1)]), [both] = only([leg(4, LOW.rp, Infinity)]);
+    expect(low).toEqual({ px: f.l + 14, py: expect.closeTo(y(LOW.ra), 6), out: [-1, 0] });
+    expect(out).toEqual({ px: expect.closeTo(x(OUT.rp), 6), py: f.t + 14, out: [0, -1] });
+    expect(far).toEqual(out);
+    expect(both).toEqual({ px: f.l + 14, py: f.t + 14, out: [-1, -1] });
+    // Farther out than the map goes across, at its closest already.
+    expect(only([leg(5, 2 * x1, 3 * y1)])).toEqual([{ px: f.r - 14, py: f.t + 14, out: [1, -1] }]);
+  });
+
+  it('on the map all is where it was, and only what asks for it lies at the edge', () => {
+    const points = [leg(1, 0.7 * AU, AU), leg(2, LOW.rp, LOW.ra)];
+    expect(only(points)[0]).toEqual({ px: x(0.7 * AU), py: y(AU), out: null });
+    expect(only(points.map((p) => ({ ...p, edge: undefined })))).toHaveLength(1);
+  });
+
+  it('many at one place keep apart, off what is on the map, within it, and each can be pointed at', () => {
+    for (const [w, h] of [[290, 200], [700, 500]]) {
+      const q = mapFrame(w, h), s = mapScale(q);
+      const points = [
+        { ...leg(0, 1.2 * AU, 0.97 * y1), key: 'body:x', shape: 'diamond' as const, size: 7, edge: undefined },
+        ...[1, 2, 3, 4, 5].map((i) => leg(i, (1.2 + i / 1e3) * AU, Infinity)), ...[6, 7, 8].map((i) => leg(i, LOW.rp, LOW.ra)), ...[9, 10, 11].map((i) => leg(i, LOW.rp, Infinity)),
+      ];
+      const all = laid(points, q);
+      expect(all).toHaveLength(points.length);
+      expect([all[0].x, all[0].y]).toEqual([s.x(1.2 * AU), s.y(0.97 * y1)]);
+      for (const [i, a] of all.entries()) {
+        for (const b of all.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.p.size + b.p.size + 2);
+        if (i) expect(a.x >= q.l + 14 && a.x <= q.r - 14 && a.y >= q.t + 14 && a.y <= q.b - 14).toBe(true);
+        expect(pointed({ points, crosses: false }, graph(ALL, MU, q), q, a.x, a.y)?.key).toBe(a.p.key);
+      }
+    }
+  });
+
+  it('have an arrow that way, and the ring when pointed at, also on the arrow', () => {
+    const points = [leg(1, LOW.rp, LOW.ra), leg(2, OUT.rp, OUT.ra), leg(3, 0.7 * AU, AU)];
+    const l = { alt: '', strong: new Set<string>(), points, passes: [] };
+    const at = pointed(l, graph(ALL, MU, f), f, f.l + 2, y(LOW.ra))!;
+    expect(at).toEqual({ key: 'leg:1', orbit: LOW });
+    const svg = overlaySvg(l, sys, f, at);
+    expect(svg).not.toMatch(/NaN|Infinity/);
+    expect([...svg.matchAll(/data-off="([^"]+)"/g)].map((m) => m[1]).sort()).toEqual(['left', 'up']);
+    expect(svg.match(/class="pl-off"/g)).toHaveLength(2);
+    expect(svg).toMatch(new RegExp(`class="pl-here" cx="${(f.l + 14).toFixed(1)}" cy="${y(LOW.ra).toFixed(1)}"`));
+    expect(overlaySvg(l, sys, f, spotOf(points[1]))).not.toMatch(/NaN|Infinity/);
+  });
+
+  it('zoomed in they are at the edge of the whole map, in view only where that is', () => {
+    const limits = mapLimits(look), all = wholeView(look), points = [leg(1, LOW.rp, LOW.ra)];
+    const zoom = (px: number, py: number) => mapFrame(290, 240, look, { x: zoomSpan(all.x, px, 0.3, limits.x), y: zoomSpan(all.y, py, 0.3, limits.y) });
+    const p = placeOf({ rp: x0, ra: LOW.ra });
+    expect(only(points, zoom(p.x, p.y))).toEqual([{ px: f.l + 14, py: expect.any(Number), out: [-1, 0] }]);
+    expect(only(points, zoom(all.x[1], p.y))).toEqual([]);
+    expect(only(points, zoom(p.x, all.y[0]))).toEqual([]);
+  });
+
+  it('say why, in any system', () => {
+    const text = (rp: number, ra: number, l = look) => offText({ rp, ra }, l);
+    expect(text(AU, 2 * AU)).toBe('');
+    expect(text(LOW.rp, LOW.ra)).toBe('Off the map: closer to the Sun than it goes');
+    expect(text(AU, 2 * y1)).toBe('Off the map: farther from the Sun than it goes');
+    expect(text(LOW.rp, 2 * y1)).toBe('Off the map: closer in and farther out than it goes');
+    expect(text(AU, Infinity)).toBe('Off the map: it leaves the Sun’s pull');
+    expect(text(LOW.rp, Infinity)).toBe('Off the map: closer in, and it leaves the Sun’s pull');
+    const jupiter = systemView('jupiter').look;
+    expect(text(jupiter.axes.x[0], Infinity, jupiter)).toBe('Off the map: it leaves Jupiter’s pull');
+  });
+});
+
+describe('the passes between the legs', () => {
+  const f = mapFrame(460, 380), { x, y } = mapScale(f);
+  const at = { r: [0.7233 * AU, 0, 0], v: [0, vc(0.7233), 0] };
+  const d = chain(8e3, 1.4);
+  /** A pass that leaves with this v∞. */
+  const leaving = (out: number[]) => {
+    (d.result.flybys[0] as unknown as { vInfOut: number[] }).vInfOut = out;
+    (d.result.legs[1] as unknown as { v1: number[] }).v1 = [out[0], at.v[1] + out[1], out[2]];
+    return layers(d);
+  };
+  const IN = d.result.flybys[0].vInfIn as unknown as number[];
+
+  it('go along the curve of that v∞ from one leg to the next, a burn included, in few points', () => {
+    for (const w of [8e3, 8.4e3]) {
+      const l = leaving([w * Math.sin(2.5), w * Math.cos(2.5), 0]), [way] = l.ways!, legs = passScene(d).legs;
+      expect([way.from, way.to, way.color]).toEqual([legs[0], legs[1], bodyColor('venus')]);
+      expect(way.by!.length).toBeLessThan(100);
+      for (const o of way.by!) expect(Math.abs(vInfAt(o, 0.7233 * AU, MU)! - (8e3 + w) / 2)).toBeLessThan((w - 8e3) / 2 + 1);
+      const [{ line }] = flownWays(l, f);
+      expect(line[0]).toEqual([x(legs[0]!.rp), y(legs[0]!.ra)].map((v) => expect.closeTo(v, 3)));
+      expect(line.at(-1)).toEqual([x(legs[1]!.rp), y(legs[1]!.ra)].map((v) => expect.closeTo(v, 3)));
+      for (let i = 1; i < line.length; i++) expect(Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1])).toBeLessThan(20);
+      const svg = overlaySvg(l, WORDS, f, null);
+      expect(svg).toMatch(new RegExp(`class="pl-way" d="[^"]+" fill="none" stroke="${bodyColor('venus')}" stroke-width="1.5"`));
+      expect(svg.match(/class="pl-way-head"/g)).toHaveLength(1);
+      // It can be found, but takes the pointer from nothing.
+      const [px, py] = line[32];
+      expect(wayAt(flownWays(l, f), px, py + 1)).toBe(way);
+      expect(wayAt(flownWays(l, f), px, py + 30)).toBeNull();
+      const g = graph(ALL, MU, f), without = { ...l, ways: [] };
+      for (const q of l.points) expect(pointed(l, g, f, x(q.orbit.rp), y(q.orbit.ra))).toEqual(pointed(without, g, f, x(q.orbit.rp), y(q.orbit.ra)));
+    }
+  });
+
+  it('to a leg that escapes, or comes closer than the map goes, lead to its mark at the edge', () => {
+    for (const [out, side] of [[[0, 16e3, 0], 'up'], [[0, -26e3, 0], 'left']] as const) {
+      const l = leaving([...out]), [{ line }] = flownWays(l, f), mark = laid(l.points, f).find((q) => q.p.key === 'leg:2')!;
+      expect(mark.out, side).toEqual(side === 'up' ? [0, -1] : [-1, 0]);
+      expect(line.at(-1)).toEqual([mark.x, mark.y]);
+      for (const [px, py] of line) expect(side === 'up' ? py >= f.t + 13.9 : px >= f.l + 13.9, side).toBe(true);
+      expect(overlaySvg(l, WORDS, f, null)).not.toMatch(/NaN|Infinity/);
+      expect(legOrbits(d.result, MU)[1] === null).toBe(side === 'up');
+      expect(legPaths(d.result, MU)[1]!.ra === Infinity).toBe(side === 'up');
+    }
+  });
+
+  it('a path that escapes has the closest distance it really has; without speeds there is no curve, and the way is straight', () => {
+    // From 1 AU straight across at √3 times the speed of a circle: eccentricity 2, closest here.
+    expect(legPaths({ legs: [{ v1: [0, Math.sqrt(3) * vc(1), 0] }], states: [[AU, 0, 0]] } as unknown as ChainResult, MU)[0]).toEqual({ rp: expect.closeTo(AU, -1), ra: Infinity });
+    expect(turning(at, [NaN, 0, 0], IN, MU)).toEqual([]);
+    expect(turning(at, IN, IN.map((v) => -v), MU)).toEqual([]);
+    const l = leaving([8e3 * Math.sin(2.5), 8e3 * Math.cos(2.5), 0]);
+    expect(flownWays({ ...l, ways: l.ways!.map((w) => ({ ...w, by: [] })) }, f)[0].line).toHaveLength(2);
   });
 });
 
