@@ -65,8 +65,7 @@
       "dialog": { "n": 1, "why": "to clean up" }
     },
     "src/app/leaderboard-ui.ts": {
-      "dialog": { "n": 1, "why": "to clean up" },
-      "fold": { "n": 1, "why": "to clean up" }
+      "dialog": { "n": 1, "why": "to clean up" }
     },
     "src/app/legend.ts": {
       "fold": { "n": 1, "why": "to clean up" }
@@ -96,7 +95,7 @@
       "number": { "n": 1, "why": "to clean up" }
     },
     "src/app/style.css": {
-      "look": { "n": 42, "why": "to clean up" }
+      "look": { "n": 41, "why": "to clean up" }
     },
     "src/app/time-el.ts": {
       "role": { "n": 1, "why": "a time anywhere in a text: a click shows it on the next clock" }

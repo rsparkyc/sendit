@@ -1,11 +1,13 @@
 /**
  * The Settings window (src/app/settings-ui.ts): each preference takes effect in the app and is there after a reload,
  * ones saved while they were in the Map window (now View) are kept, and neither window undoes what the other saves.
- * Screenshots go to test-results/settings/.
+ * The leaderboard's identity key (identity-key.ts) is hidden and not even made until asked for, and is switched only after a
+ * question; the way there from the leaderboard is in leaderboard.e2e.ts. Screenshots go to test-results/settings/.
  */
+import { answer } from './ask';
 import { expect, test, type Page } from './test';
 import { settled } from './flight';
-import { openWindow, unfold, windowOf } from './windows';
+import { closeWindow, openWindow, unfold, windowOf } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/settings';
@@ -83,4 +85,41 @@ test('settings from before the window are honored, and View and Settings do not 
   await distances(page).selectOption('alt');
   await view.locator('#show-axis').uncheck();
   expect(await saved(page)).toMatchObject({ animateOrbits: 'off', distances: 'alt', timeMode: 'utc', showAxis: false, showEquator: true, spanDays: 3 });
+});
+
+test('the identity key: nothing is loaded or made until it is asked for; an import asks first', async ({ page }) => {
+  await visit(page);
+  const w = await openWindow(page, 'settings');
+  const shown = w.locator('.lb-secret'), kept = () => page.evaluate(() => localStorage.getItem('sendit.leaderboard.secret.v1'));
+  await expect(w).toContainText('Losing it means losing ownership of your entries');
+  await expect(shown).toHaveValue('');
+  expect(await kept()).toBeNull();
+  expect(await page.evaluate(() => performance.getEntriesByType('resource').some((r) => /\/client-[\w-]+\.js$/.test(r.name)))).toBe(false);
+
+  await w.getByRole('button', { name: 'Show key' }).click();
+  await expect(shown).toHaveValue(/^[A-Za-z0-9_-]{43,64}$/);
+  const mine = await shown.inputValue();
+  expect(await kept()).toBe(mine);
+  // Closed and opened again, it is hidden.
+  await closeWindow(page, 'settings');
+  await openWindow(page, 'settings');
+  await expect(shown).toHaveValue('');
+
+  const other = 'x'.repeat(43), use = w.getByRole('button', { name: 'Use this key' });
+  await w.locator('.lb-import').fill(other);
+  await use.click();
+  expect(await answer(page, false)).toBe('Switch to this key?');
+  expect(await kept()).toBe(mine);
+  await w.locator('.lb-import').fill('too short');
+  await use.click();
+  await answer(page, true);
+  await expect(w).toContainText('not a valid key');
+  expect(await kept()).toBe(mine);
+  await w.locator('.lb-import').fill(other);
+  await use.click();
+  await answer(page, true);
+  await expect(w).toContainText('Key imported');
+  expect(await kept()).toBe(other);
+  await w.getByRole('button', { name: 'Show key' }).click();
+  await expect(shown).toHaveValue(other);
 });

@@ -11,13 +11,15 @@
  *  2. Desktop: the API absent (no route): nothing fetched on load, a short
  *     note on demand; every API refusal the UI can meet (mission updated, rule
  *     violation with reasons, objectives not met, rate limited, unreachable);
- *     "View flight" only when the server publishes plans; identity export.
+ *     "View flight" only when the server publishes plans; the way to the identity key
+ *     in the Settings window, and whose entries the board shows after an import.
  * Screenshots go to test-results/leaderboard/.
  */
 import { answer, question } from './ask';
 import { flyReference } from './flight';
 import { buildHarness, serve, type Handler, type Harness } from './leaderboard-build';
 import { devices, expect, test, type Page } from './test';
+import { windowOf } from './windows';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -315,7 +317,7 @@ test.describe('desktop', () => {
     expect(errors).toEqual([]);
   });
 
-  test('boards: tabs, own row, "View flight" only when plans are public; identity export', async ({ page }) => {
+  test('boards: tabs, own row, "View flight" only when plans are public; the identity key is in Settings', async ({ page }) => {
     const errors = watch(page);
     const h = harness.makeLeaderboard(checkpoints, { config: { exposePlans: true } });
     await serve(page, h);
@@ -332,21 +334,36 @@ test.describe('desktop', () => {
       await expect(dlg.locator('tr.me')).toBeVisible();
     }
     await expect(dlg.getByRole('button', { name: 'View flight' })).toHaveCount(1);
-    await dlg.locator('summary', { hasText: 'identity key' }).click();
-    await expect(dlg).toContainText('Losing it means losing ownership of your entries');
-    await dlg.getByRole('button', { name: 'Show key' }).click();
-    expect(await dlg.locator('.lb-secret').inputValue()).toMatch(/^[A-Za-z0-9_-]{43,64}$/);
     await page.screenshot({ path: `${SHOTS}/desktop-5-board-public.png` });
+    // The identity key is in Settings: the link closes the board, which is modal, and the window can be used.
+    const settings = windowOf(page, 'settings');
+    const toKey = async () => {
+      await dlg.getByRole('button', { name: 'Show, copy or import it in Settings' }).click();
+      await expect(dlg).not.toBeVisible();
+      await expect(settings.getByRole('button', { name: 'Show key' })).toBeInViewport();
+    };
+    const use = async (key: string) => {
+      await settings.locator('.lb-import').fill(key);
+      await settings.getByRole('button', { name: 'Use this key' }).click();
+      expect(await answer(page, true)).toBe('Switch to this key?');
+      await expect(settings).toContainText('Key imported');
+      await page.getByRole('button', { name: 'Leaderboard', exact: true }).click();
+      await expect(dlg.locator('.lb-table tbody tr')).toHaveCount(1);
+    };
+    await toKey();
+    await settings.getByRole('button', { name: 'Show key' }).click();
+    await expect(settings.locator('.lb-secret')).toHaveValue(/^[A-Za-z0-9_-]{43,64}$/);
+    const secret = await settings.locator('.lb-secret').inputValue();
+    // As someone else the board has the entry still, but not as one's own; with the key back it is.
+    await use('x'.repeat(43));
+    await expect(dlg.locator('.lb-mine')).toContainText('no entry');
+    await expect(dlg.locator('tr.me')).toHaveCount(0);
+    await toKey();
+    await use(secret);
+    await expect(dlg.locator('tr.me')).toContainText('Grace');
     // Questions open on top of the board: Escape, the backdrop and Cancel close only them.
     const q = question(page);
     const burns = () => page.evaluate(() => (window as any).sendit.store.get().plan.burns.length as number);
-    const secret = await dlg.locator('.lb-secret').inputValue();
-    await dlg.locator('.lb-import').fill('x'.repeat(43));
-    await dlg.getByRole('button', { name: 'Use this key' }).click();
-    expect(await answer(page, false)).toBe('Switch to this key?');
-    await expect(dlg).toBeVisible();
-    await dlg.getByRole('button', { name: 'Show key' }).click();
-    expect(await dlg.locator('.lb-secret').inputValue()).toBe(secret);
     const view = dlg.getByRole('button', { name: 'View flight' });
     await view.click();
     await expect(q).toContainText('Replace your current plan with this flight?');
@@ -364,6 +381,30 @@ test.describe('desktop', () => {
     await view.click();
     await answer(page, true);
     await expect(dlg).not.toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('a browser that cannot store the key: the warning at submission leads to it in Settings', async ({ page }) => {
+    const errors = watch(page);
+    await page.addInitScript(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k: string, v: string) {
+        if (k.startsWith('sendit.leaderboard.secret')) throw new Error('blocked');
+        set.call(this, k, v);
+      };
+    });
+    await serve(page, harness.makeLeaderboard(checkpoints));
+    await solvedLunarFlyby(page);
+    await page.getByRole('button', { name: 'Submit to leaderboard' }).click();
+    const dlg = page.locator('dialog.lb');
+    await expect(dlg).toContainText('This browser cannot store your identity key');
+    await page.screenshot({ path: `${SHOTS}/desktop-8-key-not-stored.png` });
+    await expect(dlg).not.toContainText('kept in this browser');
+    await dlg.getByRole('button', { name: 'copy it in Settings' }).click();
+    await expect(dlg).not.toBeVisible();
+    const settings = windowOf(page, 'settings');
+    await settings.getByRole('button', { name: 'Show key' }).click();
+    await expect(settings.locator('.lb-secret')).toHaveValue(/^[A-Za-z0-9_-]{43,64}$/);
     expect(errors).toEqual([]);
   });
 

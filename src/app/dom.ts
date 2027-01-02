@@ -167,7 +167,7 @@ export function setSummary(panel: HTMLElement, text: string): void {
   setText(summaryOf(panel), text);
 }
 
-/** The one button (window.css `ui-btn`); `cls`: `primary`, `small` (and with it `tight`, in a narrow row), `icon`, and with it `grip` for what something is dragged by; `props`: its title, aria-label and so on. */
+/** The one button (window.css `ui-btn`); `cls`: `primary`, `small` (and with it `tight`, in a narrow row), `icon`, and with it `grip` for what something is dragged by, `link` in a line of text, to go to another place in the app; `props`: its title, aria-label and so on. */
 export function button(text: string, onClick: ((e: MouseEvent) => void) | null, cls = '', props: Partial<Omit<HTMLButtonElement, 'dataset'>> = {}): HTMLButtonElement {
   const b = el('button', { className: `ui-btn ${cls}`.trim(), textContent: text, type: 'button', ...props });
   b.onclick = onClick;
