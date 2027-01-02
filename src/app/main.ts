@@ -33,7 +33,7 @@ import { chooseApsides, type ApsisChoice, type ApsisWhy } from './apsides';
 import { followCrossing, type FlightCrossings } from './crossing-pick';
 import { crossingsJob, crossingsNear, type PlacedCrossings, type PlaneCrossing } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated, saveViewSettings } from './view-settings';
-import { bodyGlow, GLOW_QUICK, glowParts, keepParts, OrbitGlow, partsUntil, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
+import { bodyGlow, glowParts, keepParts, OrbitGlow, partsUntil, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
 import { ViewOptions } from './view-ui';
 import { Timeline } from './timeline';
 import { ClockBar, REWIND_HINT } from './clock-ui';
@@ -54,7 +54,7 @@ import { TOOLS } from './tools';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
-import { AWAKE_DRAW_MS, MapLoop, REST_DRAW_MS, wakeOnUse } from './map-loop';
+import { ANIMATION_MS, AWAKE_DRAW_MS, MapLoop, REST_DRAW_MS, wakeOnUse } from './map-loop';
 import { CoreEngine } from './core-engine';
 import { newNodeFrame, nodeGroundAxes, overGround, stopOverGround, type Axes, type GroundWorld, type NodeFrame } from './ground';
 import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
@@ -3997,22 +3997,22 @@ let glowShown = false;
 /** Tests: time (s) the glow is held at, or null for the animations' clock (map-loop.ts). */
 let glowHold: number | null = null;
 let heldDrawn: number | null = null;
-/** The glow as it is now, held or not: the quickest pace showing (orbit-glow.ts), 0 if nothing is lit. */
-function moveGlow(t: number): number {
+/** The glow as it is now, held or not: whether any shows. */
+function moveGlow(t: number): boolean {
   const level = glowHold === null ? loop.rest.level : 1;
   scene.glowLevel.value = level;
-  const fastest = orbitGlow.update(glowHold ?? loop.rest.seconds, t);
-  return level > 0 ? fastest : 0;
+  const lit = orbitGlow.update(glowHold ?? loop.rest.seconds, t);
+  return level > 0 && lit;
 }
-/** Between full frames: redraw only when a glow has moved, at about 60 fps for quick sweeps and 30 for slow ones. */
+/** Between full frames: redraw only when a glow has moved, at most every ANIMATION_MS. */
 function glowTick(now: number, t: number): void {
   if (glowHold !== null && glowHold === heldDrawn) return;
-  const fastest = moveGlow(t);
+  const lit = moveGlow(t);
   // Every line in its pause, or the map at rest: nothing changes (after one last frame without the glow).
-  if (!fastest && !glowShown) return;
-  if (glowHold === null && now - lastGlowDraw < (fastest && fastest < GLOW_QUICK ? 1000 / 60 : 1000 / 30) - 4) return;
+  if (!lit && !glowShown) return;
+  if (glowHold === null && now - Math.max(lastGlowDraw, lastRender) < ANIMATION_MS - 4) return;
   heldDrawn = glowHold;
-  glowShown = fastest > 0;
+  glowShown = lit;
   lastGlowDraw = now;
   glowFrames++;
   scene.redraw();
@@ -4180,7 +4180,7 @@ function tick(now: number, steady: boolean): boolean {
     camera.update(dtReal, focusPos, minDist);
     scene.visuals.setTime(t, fs.axes);
     if (glowOn) {
-      glowShown = moveGlow(t) > 0;
+      glowShown = moveGlow(t);
       heldDrawn = glowHold;
       lastGlowDraw = now;
     }

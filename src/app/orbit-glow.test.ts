@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deriveMeta } from './body-meta';
-import { bodyGlow, cycleSeconds, GLOW_EDGE, GLOW_HEAD, GLOW_ORBIT, GLOW_PAUSE, GLOW_QUICK, GLOW_REPEAT, GLOW_SPAN, GLOW_TAIL, glowAt, glowParts, glowSpan, glowUniform, keepParts, litSeconds, mayShine, OrbitGlow, orbitSeconds, partsUntil, pathCloses, sweepSeconds, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
+import { bodyGlow, cycleSeconds, GLOW_EDGE, GLOW_HEAD, GLOW_ORBIT, GLOW_PAUSE, GLOW_REPEAT, GLOW_SPAN, GLOW_TAIL, glowAt, glowParts, glowSpan, glowUniform, keepParts, litSeconds, mayShine, OrbitGlow, orbitSeconds, partsUntil, pathCloses, sweepSeconds, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
 import { anchorSegments, keplerPosition, type FramePath } from './paths';
 import { BODIES } from './physics';
 
@@ -340,17 +340,17 @@ describe('the clock', () => {
   });
 
   it('latches the next start point only when the next sweep begins, and reports when anything shows', () => {
-    const u = glowUniform(), run = new OrbitGlow([u]), g = glow(0), s = g.pace;
+    const u = glowUniform(), run = new OrbitGlow([u]), g = glow(0);
     run.set(0, g);
-    expect(run.update(0, 10)).toBe(s);
-    expect(run.update(g.repeat + 0.1, 10), 'only a tail left: slow frames do').toBe(GLOW_QUICK);
-    expect(run.update(litSeconds(g) + 0.01, 60)).toBe(0);
+    expect(run.update(0, 10)).toBe(true);
+    expect(run.update(g.repeat + 0.1, 10), 'only a tail left').toBe(true);
+    expect(run.update(litSeconds(g) + 0.01, 60)).toBe(false);
     expect(u.value.y / lap).toBeCloseTo(0.1, 9);
-    expect(run.update(cycleSeconds(g) + 0.01, 60)).toBe(s);
+    expect(run.update(cycleSeconds(g) + 0.01, 60)).toBe(true);
     expect(u.value.x).toBeCloseTo(0.01, 9);
     expect(u.value.y / lap).toBeCloseTo(0.6, 9);
     run.set(0, null);
-    expect(run.update(cycleSeconds(g) + 0.02, 60)).toBe(0);
+    expect(run.update(cycleSeconds(g) + 0.02, 60)).toBe(false);
   });
 });
 

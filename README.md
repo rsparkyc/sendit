@@ -1326,8 +1326,8 @@ what it has passed fades slowly; then 3 s without it. Within an orbit it moves e
 
 The constants are at the top of the file. Every vertex carries the time the head gets there, its pace and how long it
 fades, built with the path from its own part of the flight and those before, so a drag keeps the numbers of what it does not change;
-between full frames only a uniform changes and the scene is redrawn (about 60 fps while a head takes under 2.5 s per orbit,
-else 30; nothing while every line pauses or the map is at rest, which looks like the pause). `glowAt` and the shader are the same formula. Browser specs run with it off (`e2e/test.ts`).
+between full frames only a uniform changes and the scene is redrawn, at most 30 times a second however quick the sweep (each
+frame shown has a cost of its own, whatever is in it; `ANIMATION_MS`; nothing while every line pauses or the map is at rest, which looks like the pause). `glowAt` and the shader are the same formula. Browser specs run with it off (`e2e/test.ts`).
 
 **Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
 from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm

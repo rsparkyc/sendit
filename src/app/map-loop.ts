@@ -15,6 +15,8 @@ export const REST_AFTER_MS = 8000;
 /** How long the animations take to stop, and to start again. */
 export const REST_EASE_MS = 1500;
 export const WAKE_EASE_MS = 400;
+/** The animations draw a frame at most this often: 30 a second. */
+export const ANIMATION_MS = 1000 / 30;
 /** At rest: how often the loop looks whether there is something to draw. */
 export const REST_POLL_MS = 250;
 /** A full frame is drawn at least this often, whatever the loop knows of: awake, and at rest (a safety net only). */
