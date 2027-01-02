@@ -21,8 +21,11 @@ const settled = (page: Page) => page.waitForFunction(() => {
   return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null;
 }, null, { timeout: 120_000 });
 
-/** The chain with its dates typed in order, and the positions there from the start, or only after `late` of the dates. */
-async function typed(page: Page, late: number | null): Promise<{ shown: string[]; times: number[] }> {
+/**
+ * The chain with its dates typed in order, and the positions there from the start, or only after `late` of the dates. Then its plots are
+ * waited for, or with `plots` false only its return on its exact date: the plots take WebKit on CI 20 s and more (#463).
+ */
+async function typed(page: Page, late: number | null, plots = true): Promise<{ shown: string[]; times: number[] }> {
   await page.goto(`${BASE}/`);
   await settled(page);
   await holdPositions(page);
@@ -34,7 +37,8 @@ async function typed(page: Page, late: number | null): Promise<{ shown: string[]
   for (const [i, [body]] of STOPS.entries()) await pl.locator(`select[title="Stop ${i + 1} body"]`).selectOption(body);
   await pl.locator('select[title="Leg 3 way round"]').selectOption('resonant');
   await pl.locator('select[title="Leg 3 resonance"]').selectOption('2:1');
-  const ready = () => expect(pl.locator('.pl-legplots')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+  const ready = () => plots ? expect(pl.locator('.pl-legplots')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 })
+    : page.waitForFunction(() => !(window as any).sendit.planner.chainUi.stops[3].guessed, null, { timeout: 60_000 });
   if (late === null) {
     await releasePositions(page);
     await ready();
@@ -75,11 +79,11 @@ for (const late of [null, 6, 5]) test(`flyby chain: dates typed while planet pos
  * What else is done while positions load, and where the dates are once they are there: each on a page of its own, on which the chain goes on to
  * years whose positions are not there yet. (The chains need not be flyable, only their dates count.)
  */
-async function loading(page: Page) {
+async function loading(page: Page, plots = true) {
   test.setTimeout(180_000);
   await hide3d(page);
   await installPositionsHold(page);
-  await typed(page, 6);
+  await typed(page, 6, plots);
   const pl = page.locator('.planner');
   const field = (stop: number) => pl.locator(`input[aria-label="Stop ${stop} date"]`);
   const type = async (stop: number, day: string) => { await field(stop).fill(day); await field(stop).press('Enter'); await expect(field(stop)).toHaveValue(day); };
@@ -177,7 +181,7 @@ test('flyby chain, while planet positions load: a drag under way when they come,
 });
 
 test('flyby chain, while planet positions load: a search under way when they come', async ({ page }) => {
-  const { pl, later, ready } = await loading(page);
+  const { pl, later, ready } = await loading(page, false); // (the search is of other dates: it needs no plots of the first)
   await later(48);
   await pl.getByRole('button', { name: /^Search dates/ }).click();
   const status = pl.locator('.pl-chain-status');
