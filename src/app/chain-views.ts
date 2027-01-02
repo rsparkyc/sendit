@@ -110,7 +110,7 @@ export class ChainMap {
     this.big.sign(w < 320);
     const { head, big: { btn }, had, whole } = this;
     const over = !this.big.on;
-    this.covers = { usual: over ? btn.offsetWidth + 8 : 0, zoomed: over ? head.offsetWidth : 0, h: over ? head.offsetHeight : 0 };
+    this.covers = { usual: over ? btn.offsetWidth + 8 : 0, zoomed: over ? head.offsetWidth - this.axes.buttons.offsetLeft + 4 : 0, h: over ? head.offsetHeight : 0 };
     this.had = this.size;
     if (had && this.scale && (had.w !== w || had.h !== h)) {
       this.whole = this.wholeAt(this.scale.ext);

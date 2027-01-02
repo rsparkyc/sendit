@@ -279,8 +279,8 @@
 .pl-where-head > .pl-plot-zoom { position: static; flex: 0 0 46px; height: 22px; align-items: center; justify-content: flex-end; gap: 2px; margin-left: auto; }
 .pl-where-head > .pl-plot-zoom > .ui-btn { min-width: 22px; }
 .pl-where-head > .pl-plot-zoom ~ .ui-btn { margin-left: 0; }
-/* The top-down map's are over the corner of its picture, which its orbits leave free, at the place the Tisserand Graph's have: the map is small enough there. */
-.pl-strip:not(.big) .pl-map-head { position: absolute; z-index: 1; inset: 0 0 auto auto; box-sizing: border-box; min-height: calc(var(--ctl-h) + 8px); pointer-events: none; }
+/* (As wide as the picture: a row as wide as what is in it gets no room for the zoom buttons in Safari while those are hidden, and "Enlarge" is then outside the map.) The top-down map's are over the corner of its picture, which its orbits leave free, at the place the Tisserand Graph's have: the map is small enough there. */
+.pl-strip:not(.big) .pl-map-head { position: absolute; z-index: 1; inset: 0 0 auto; box-sizing: border-box; min-height: calc(var(--ctl-h) + 8px); pointer-events: none; }
 .pl-map-head .ui-btn { pointer-events: auto; }
 .pl-map-head > .pl-plot-zoom:last-child { flex: none; margin-left: 0; }
 .pl-where-plot { position: relative; flex: 1 1 0; min-height: 130px; display: flex; }
