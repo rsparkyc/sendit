@@ -412,7 +412,7 @@ test('a long chain scrolls from the first plot to the last with the pointer on t
   await turn(page, 5, null);
   await rest(page);
   await turn(page, 3, null);
-  await frames(page, 5);
+  await frames(page);
   const s1 = await state();
   expect(s1.views).toEqual(s0.views);
   expect([s1.page, s1.map]).toEqual([s0.page, s0.map]);
@@ -424,7 +424,7 @@ test('a long chain scrolls from the first plot to the last with the pointer on t
   let was = await state();
   const zoom = async (what: string, go: () => Promise<void>) => {
     await go();
-    await frames(page, 5);
+    await frames(page);
     const now = await state();
     const width = (s: typeof now) => s.views[3][1] - s.views[3][0];
     expect(width(now), `${what} zooms the plot`).toBeLessThan(0.97 * width(was));

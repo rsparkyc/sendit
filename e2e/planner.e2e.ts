@@ -66,6 +66,16 @@ async function fresh(page: Page, exact = true): Promise<void> {
   await settled(page);
 }
 
+/**
+ * Pick a mission for the planner, and don't wait for the flight of its own plan: a year or more in the parking orbit, the slowest
+ * replays in the game (up to the 200,000-event cap), which no test looks at. The departure put in cancels it. Waiting for it took 20 to
+ * 70 s locally and went past 120 s on CI's WebKit (#72, #463).
+ */
+async function pick(page: Page, mission: string): Promise<void> {
+  await (await reveal(page, 'select.mission-select')).selectOption(mission);
+  await page.waitForFunction((id) => (window as any).sendit.store.get().missionId === id, mission);
+}
+
 /** Miss (m) the last correction promised in 95 % of flights. */
 let promised = Infinity;
 
@@ -282,8 +292,7 @@ test('aim for a flyby from the nodes panel, the planner closed: a lunar transfer
 test('campaign: Mars flyby solved through the planner UI as flown, with corrections', async ({ page }) => {
   test.setTimeout(300_000);
   await fresh(page, false);
-  await (await reveal(page, 'select.mission-select')).selectOption('mars-flyby');
-  await settled(page);
+  await pick(page, 'mars-flyby');
   const r = await transferFlow(page, 'mars', ['2028-09-01', '2029-03-01', '2029-05-01', '2030-03-01'], 2000, '6-campaign-mars', true);
   const ev = await page.evaluate(() => {
     const s = (window as any).sendit.store.get();
@@ -2439,8 +2448,7 @@ test('flyby chain: the Tisserand Graph follows a drag and nothing in it moves, w
 test('campaign: Venus to Mercury with the chain pass side, no hand-edited burns', async ({ page }) => {
   test.setTimeout(600_000);
   await fresh(page);
-  await (await reveal(page, 'select.mission-select')).selectOption('venus-to-mercury');
-  await settled(page);
+  await pick(page, 'venus-to-mercury');
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   // 1. Flyby chain: dates and the Venus pass side toward Mercury.
@@ -3117,8 +3125,7 @@ test('flyby chain: what is said of a chain that falls short is all in view with 
 test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, on target as planned', async ({ page }) => {
   test.setTimeout(600_000);
   await fresh(page, false);
-  await (await reveal(page, 'select.mission-select')).selectOption('venus-to-mercury');
-  await settled(page);
+  await pick(page, 'venus-to-mercury');
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
@@ -3173,8 +3180,7 @@ test('flyby chain: Use this chain flies Earth → Venus → Mercury into nodes, 
 
 test('porkchop dates follow the mission and its liftoff', async ({ page }) => {
   await fresh(page);
-  await (await reveal(page, 'select.mission-select')).selectOption('mars-flyby');
-  await settled(page);
+  await pick(page, 'mars-flyby');
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await expect(pl.locator('select[title="Departure body"]')).toHaveValue('earth');
@@ -3198,11 +3204,7 @@ test('check.html still reports PASS', async ({ page }) => {
 test('split across a separation: a departure the upper stage cannot complete, split so the kick stage finishes it', async ({ page }) => {
   test.setTimeout(300_000);
   await fresh(page);
-  await (await reveal(page, 'select.mission-select')).selectOption('jupiter-saturn');
-  // Not settled(page) here: the mission's own plan (years in the parking orbit, the 200,000-event cap) is the
-  // slowest replay in the game, and this test replaces it with the departure below before using any replay.
-  // Waiting for it took 20-70 s locally and past 120 s on CI WebKit (#72); the next edit cancels it instead.
-  await page.waitForFunction(() => (window as any).sendit.store.get().missionId === 'jupiter-saturn');
+  await pick(page, 'jupiter-saturn');
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
   await pl.locator('select[title="Arrival body"]').selectOption('jupiter');

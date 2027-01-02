@@ -3,6 +3,7 @@
  * each planned burn, also while a node is dragged from a low orbit to a high one.
  */
 import { expect, test, type Page } from './test';
+import { hide3d } from './view';
 
 const BASE = 'http://localhost:4173';
 
@@ -64,6 +65,7 @@ const recorded = (page: Page): Promise<any[]> => page.evaluate(() => { cancelAni
 
 test('a transfer orbit with many revolutions: Ap and Pe are named, clear of the gizmo', async ({ page }) => {
   test.setTimeout(180_000);
+  await hide3d(page); // (the names and the gizmo lie over the map; its drawing took most of 70 s on a CI runner)
   await open(page, 2172);
   expect(await page.evaluate(() => (window as any).sendit.listedEvents().length)).toBeGreaterThan(40);
   const shown = await page.evaluate(() => {
