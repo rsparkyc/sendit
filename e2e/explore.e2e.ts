@@ -1,5 +1,6 @@
 /** Exploring on the Tisserand Graph of the Flyby chain tab: a tour made up by clicking, with no destination, then dates for it. */
 import { expect, test, type Locator, type Page } from './test';
+import { TOUR_LINK } from '../src/app/tour-fixture';
 import { atRest, mapView, measure, zoomAt } from './orbit-map';
 import { toolButton } from './windows';
 
@@ -10,12 +11,12 @@ test.describe.configure({ lock: 'planner' });
 const stops = (pl: Locator) => pl.locator('.pl-stop').evaluateAll((rows) => rows.map((r) => [r.querySelector('select')!.value, r.querySelector<HTMLInputElement>('.ui-time input')!.value].join(' ')));
 
 /** The Flyby chain tab on its Tisserand Graph, with room; the errors the page had. */
-async function graph(page: Page): Promise<{ pl: Locator; errors: string[] }> {
+async function graph(page: Page, link = ''): Promise<{ pl: Locator; errors: string[] }> {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.setViewportSize({ width: 1440, height: 950 });
-  await page.goto('http://localhost:4173/');
+  await page.goto(`http://localhost:4173/${link}`);
   await page.waitForFunction(() => (window as any).sendit?.store.get().replayStatus === 'idle', null, { timeout: 120_000 });
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
@@ -264,6 +265,60 @@ test('dates for a tour explored low to the Sun keep near its orbits; the map sho
   await page.mouse.move(...at);
   await expect(text).toContainText('Leg 4, as explored');
   await page.screenshot({ path: `${SHOTS}/5k-explore-low-cheapest.png` });
+  expect(errors).toEqual([]);
+});
+
+test('from the chain of the flight that is open: dates found for a tour explored are another chain, and the flight comes back without its orbits', async ({ page }) => {
+  const { pl, errors } = await graph(page, TOUR_LINK);
+  const were = pl.locator('.pl-map-explored'), legs = pl.locator('.pl-map-leg'), status = pl.locator('.pl-chain-status'), sum = pl.locator('.pl-chain-sum');
+  const use = pl.getByRole('button', { name: /^Use this chain/ }), undo = pl.getByRole('button', { name: /^Undo/ }), explore = pl.getByRole('button', { name: 'Explore', exact: true });
+  const offer = pl.locator('.pl-tour-offer').getByRole('button', { name: /^Show your flight/ });
+  const plan = () => page.evaluate(() => JSON.stringify((window as any).sendit.store.get().plan));
+  const planned = await plan();
+  const isFlight = async () => {
+    await expect(sum).toContainText('Your flight', { timeout: 60_000 });
+    await expect(use).toBeDisabled();
+    await expect(offer).toBeHidden();
+    await expect(legs).toHaveCount(4);
+    await expect(were).toHaveCount(0);
+  };
+  await isFlight();
+  const flight = await stops(pl);
+
+  await explore.click();
+  const [{ at }] = await measure(pl.locator('.pl-where'), ['.pl-target[data-body="venus"]']);
+  await page.mouse.click(...at);
+  await page.mouse.move(2, 2);
+  await expect(pl.getByRole('group', { name: 'Steps so far' }).locator('button, b')).toHaveText(['Earth', 'Venus']);
+  // Looked at again, the flight is as it was.
+  await explore.click();
+  await isFlight();
+  await explore.click();
+  const isExplored = async () => {
+    await expect(legs).toHaveCount(1, { timeout: 60_000 });
+    await expect(were).toHaveCount(1);
+    await expect(sum).toContainText('Whole chain');
+    await expect(use).toBeEnabled();
+    await expect(offer).toBeVisible();
+  };
+  await pl.getByRole('button', { name: 'Find dates' }).click();
+  await expect(status).toHaveAttribute('data-search', 'done', { timeout: 120_000 });
+  await isExplored();
+  const found = await stops(pl);
+  expect(found.map((s) => s.split(' ')[0])).toEqual(['earth', 'venus']);
+
+  // The flight again, and back, one Undo step each.
+  await offer.click();
+  await isFlight();
+  expect(await stops(pl)).toEqual(flight);
+  await undo.click();
+  await isExplored();
+  expect(await stops(pl)).toEqual(found);
+  await undo.click();
+  await isFlight();
+  expect(await stops(pl)).toEqual(flight);
+  await expect(undo).toBeDisabled();
+  expect(await plan()).toBe(planned);
   expect(errors).toEqual([]);
 });
 

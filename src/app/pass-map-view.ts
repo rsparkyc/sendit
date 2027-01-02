@@ -10,7 +10,7 @@ import { esc } from './dom';
 import { systemView, type MapAxes, type MapBody, type MapLook, type SystemView } from './system-view';
 import type { PlotLimits, PlotPoint, PlotView } from './plot-zoom';
 import { bodyColor, CHAR, labeler, LINE, type Box } from './flyby-view';
-import { arrivalLeast, ballisticPeriapsis, circular, curve, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, orbitThrough, passesNeeded, progradePumps, pumpAt, resonancePumps, vInfAt, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
+import { arrivalLeast, ballisticPeriapsis, circular, curve, legOrbits, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, passesNeeded, progradePumps, pumpAt, resonancePumps, vInfAt, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
 
 const DEG = 180 / Math.PI;
 
@@ -69,7 +69,7 @@ const size = (v: readonly number[]) => Math.hypot(v[0], v[1], v[2]);
 
 export function passScene(d: PassMapData): PassScene {
   const { result: r, muSun: mu, stops, stop } = d;
-  const legs = r.legs.map((l, i) => (Number.isFinite(l.v1[0]) ? orbitThrough(r.states[i].slice(0, 3), l.v1, mu) : null));
+  const legs = legOrbits(r, mu);
   const launch = stop === 0;
   const f = r.flybys[stop - 1];
   const [vInf, speed] = launch ? [r.departureVInf, size(r.departureVInf)] : [f?.vInfIn, f?.vInfInMag];

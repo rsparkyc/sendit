@@ -11,6 +11,9 @@
  * The last stop is flown by, or captured into an orbit (capture-orbit.ts): the choice is the chain's, so it goes with
  * whichever stop is last.
  *
+ * While the player has not changed the chain it is the flight that is open, where that passes other bodies (flight-chain.ts): its stops on
+ * their dates, and the legs it flew. A chain of the player's own stays, and the flight's is offered beside it.
+ *
  * Two evaluations run on every change:
  *  - the plots, the drawings (chain-views.ts: the top-down map pinned over
  *    the tab, and in each leg's row the pass at both its ends) and the tables
@@ -19,7 +22,8 @@
  *    once solved is remembered, so a drag mostly reuses them);
  *  - the chain itself in the planner worker, coalesced so only one job runs at
  *    a time and the latest settings win: "Use this chain" and the pass sides
- *    offered elsewhere come from it.
+ *    offered elsewhere come from it. (Not for a chain that began as the flight's: it can be a century long, and the worker would
+ *    need planet positions for all of it. The page's own answer, which is the same, does.)
  *
  * Everything goes around one body: the Sun, unless another system is given (system-view.ts, planning/system.ts). The plots' axes
  * and all steps count in that system's ticks, which are days about the Sun.
@@ -56,6 +60,7 @@ import { fmtDv } from './numfmt';
 import { MapRoom } from './map-room';
 import { stopDrag } from './stop-drag';
 import { NumberField } from './number-field';
+import { flightChain, flightStops, headStarts, type FlightChain, type FlightStops } from './flight-chain';
 import { openingChain } from './opening-chain';
 import { loadingOf, setByFlight, setDated, settledStops, type DatedStop, type KnownReturns } from './return-dates';
 import type { ChainThere } from './moon-editor';
@@ -65,13 +70,13 @@ import { TimeField } from './time-field';
 import { DAY_SLACK, dayAt, dayStart, fmtDay } from './timefmt';
 import { fromSurface, onDistanceMode } from './units';
 import { busyLine, FlybyDistance, fold, foldNote, pane, Stale, type ChainSide } from './planner-widgets';
-import { LIMITS, type MissionPlan } from './mission-layer';
+import { LIMITS, type MissionPlan, type ReplayResult } from './mission-layer';
 
 const DEG = 180 / Math.PI;
 type ChainMsg = Extract<FromPlanner, { type: 'chain' }>;
 
 /** What the worker is asked: the chain at its dates, or (search) the best dates for it. */
-export interface ChainJob { central: string; seq: string[]; times: number[]; windowDays: null; legs: LegSpec[]; arrivalOrbit: ArrivalOrbit; search?: DateSearch }
+export interface ChainJob { central: string; seq: string[]; times: number[]; windowDays: null; legs: LegSpec[]; arrivalOrbit: ArrivalOrbit; headStart?: number[]; search?: DateSearch }
 
 /** What would fly a chain that fell short, and how to put its ship in place (null: nothing was flown). */
 type Offers = { remedies: readonly Remedy[]; ready(r: Remedy): void } | null;
@@ -93,6 +98,8 @@ interface Host {
   useChain(chain: { central: string; seq: string[]; times: number[]; result: ChainResult; sides: number[]; capture: CaptureOrbit | null; finely: boolean; offer: boolean }, out: HTMLElement): Promise<{ ok: boolean; offers: Offers }>;
   /** Where the plan's flight comes to a body with moons worth a flyby. */
   arrival(): FoundArrival | null;
+  /** The plan's flight, as far as it is known now; null while it is being worked out. */
+  flight(): { plan: MissionPlan; result: ReplayResult } | null;
   begun(): boolean;
   /** The tour of moons in the plan. */
   tour(): KeptTour | null;
@@ -137,6 +144,7 @@ const BESIDE_W = 980;
 const BESIDE_H = 380;
 /** Steps of a stop's date closer together than this, ms, are one change to undo (as history.ts has it for the plan). */
 const BURST_MS = 1500;
+const USE = 'Use this chain: insert the departure burn and a corrected burn per leg';
 const kms = (v: number) => (Number.isFinite(v) ? `${(v / 1e3).toFixed(2)} km/s` : '—');
 
 /** A stop: body and absolute encounter time (s TDB), and how that was come by while planet positions load (return-dates.ts). */
@@ -147,7 +155,21 @@ interface Stop extends DatedStop {
    * not whole days because of that. They go again when a dot of this flyby leaves the line.
    */
   free?: { at: number; by: number };
+  /** What the body's pull saves the ship there, s, from the flight the chain was made of (planning/flyby.ts ChainOptions.headStart). */
+  early?: number;
 }
+
+/** The flight that is open, as a chain. */
+interface Flown {
+  of: { plan: MissionPlan; result: ReplayResult };
+  stops: FlightStops;
+  /** Once the positions of its planets are there. */
+  chain: FlightChain | null;
+  /** Its stops' times as the chain has them: returns to a planet are on its own dates, within hours. */
+  at: number[];
+}
+/** The same flight still when its passes moved by less than this, s (a better estimate of it, a correction). */
+const SAME_PASS = 600;
 
 /** t is a midnight (of either clock: dates may have been set with the other one shown). */
 const isMidnight = (t: number) => (['utc', 'tdb'] as const).some((m) => Math.abs(dayStart(t, m) - t) < 1e-3);
@@ -230,8 +252,15 @@ export class ChainEditor {
   private asked: Asked | null = null;
   /** The dates the last search gave. */
   private foundTimes: readonly number[] = [];
-  /** The chain is still the one the tab opened with. */
+  /** The chain is still the one the tab opened with, or the flight's shown by itself. */
   private untouched = true;
+  /** The flight that is open, if it passes other bodies. */
+  private flown: Flown | null = null;
+  /** The chain is the flight's, and waits for the planets' positions around its stops (`near`) to have its legs. */
+  private fitting = false;
+  private near: { of: Flown; ready: boolean; release: () => void } | null = null;
+  /** The page is to work out the chain itself, without the worker. */
+  private answering = false;
   private readonly key = el('div', { className: 'pl-plot-key' });
   private readonly legsBox = el('div', { className: 'pl-legplots' });
   private readonly undoBtn = btn('Undo', () => this.undo(), '', 'Undo the last change to the chain');
@@ -298,7 +327,7 @@ export class ChainEditor {
   private readonly minTof: number;
   /** "Use this chain" (#161): shown once a check succeeds; its per-leg report below. */
   private readonly useOut = el('div', { className: 'pl-apply-out', role: 'status' });
-  private readonly useBtn = btn('Use this chain', () => void this.useChain(), 'primary', 'Use this chain: insert the departure burn and a corrected burn per leg');
+  private readonly useBtn = btn('Use this chain', () => void this.useChain(), 'primary', USE);
   private readonly useStale = new Stale(this.useOut);
   /** For the buttons of the last report. */
   private offers: Offers = null;
@@ -424,7 +453,7 @@ export class ChainEditor {
       this.offer,
       this.settings,
       this.key,
-      el('div', { className: 'hint', textContent: `Click a plot or drag its dot to set the dates; it snaps to the pink line, where the flyby needs no burn. Drag a box, or ${PLOT_KEY} + scroll, to zoom.` }),
+      el('div', { className: 'hint', textContent: `Click a plot or drag its dot to set the dates; it snaps to the pink line, where the flyby needs no burn. Drag a box, or ${PLOT_KEY} + scroll, to zoom: the plots, and the map.` }),
       this.legsBox,
       this.results.root,
       fold('How this works',
@@ -458,7 +487,13 @@ export class ChainEditor {
   }
 
   private get spec(): ChainSpec {
-    return { seq: this.stops.map((s) => s.id), legs: this.legs, arrivalOrbit: arrivalOrbit(this.lastId, this.capture) };
+    const headStart = this.ofFlight ? { headStart: this.stops.map((s) => s.early ?? 0) } : {};
+    return { seq: this.stops.map((s) => s.id), legs: this.legs, arrivalOrbit: arrivalOrbit(this.lastId, this.capture), ...headStart };
+  }
+
+  /** It was made of a flight, whatever was changed since (until a search finds other dates). */
+  private get ofFlight(): boolean {
+    return this.stops.some((s) => s.early !== undefined);
   }
 
   private get lastId(): string {
@@ -543,10 +578,12 @@ export class ChainEditor {
   private settleReturns(): boolean {
     const now = settledStops(this.stops, this.legs, this.returns(true), this.minTof);
     const moved = now.some((x, i) => Math.abs(x.t - this.stops[i].t) > 1);
+    const flight = this.isFlight();
     // (That is no change of the player's: a search under way goes on.)
     const searched = moved && this.searching && this.asSearched();
     if (moved) this.setTimes(now.map((x) => x.t));
     this.setLoading(now);
+    if (flight) this.flown!.at = this.times;
     if (searched) this.searchedSet = this.playerSet();
     if (moved && this.active >= 0) this.rest = this.whole(this.active);
     return moved;
@@ -595,10 +632,17 @@ export class ChainEditor {
   /** Keep the chain as it is now for Undo; call before changing it. */
   private remember(): void {
     this.untouched = false;
+    if (this.fitting) this.stopFitting();
     this.history.push({ stops: this.stops.map((s) => ({ ...s })), legs: this.legs.map((l) => ({ ...l })), capture: this.capture, asked: this.asked });
-    if (this.history.length > MAX_UNDO) this.history.shift();
+    if (this.history.length > MAX_UNDO) {
+      this.history.shift();
+      this.forgot = true;
+    }
     this.undoBtn.disabled = false;
   }
+
+  /** Undo does not go back to the chain the tab opened with any more. */
+  private forgot = false;
 
   /** Before a change of `what`: the steps of one burst, or of one hold, are one change to undo. */
   private rememberRun(what: number | string, step: boolean): void {
@@ -618,6 +662,9 @@ export class ChainEditor {
     this.stops = h.stops;
     this.legs = h.legs;
     this.capture = h.capture;
+    this.fitting = false;
+    if (this.history.length === 0 && !this.forgot) this.untouched = true;
+    if (this.untouched && this.flown && !this.isFlight()) return this.showFlight();
     this.changed(h.asked);
   }
 
@@ -630,7 +677,7 @@ export class ChainEditor {
       const old = this.stops;
       const now = old.slice();
       now.splice(to, 0, ...now.splice(i, 1));
-      this.stops = c.seq.map((id, k) => ({ id, t: c.times[k], ...loadingOf(now[k]) }));
+      this.stops = c.seq.map((id, k) => ({ id, t: c.times[k], ...loadingOf(now[k]), ...(now[k].early === undefined ? {} : { early: now[k].early }) }));
       // (A leg between other stops than before has a flight time of its own.)
       now.forEach((s, k) => {
         if (k > 0 && old.indexOf(s) !== old.indexOf(now[k - 1]) + 1) setByFlight(this.stops, k);
@@ -990,17 +1037,144 @@ export class ChainEditor {
     this.host.openMoons(this.lastId, { ...at, fly: async (out) => (await this.fly(out)) === true });
   }
 
-  /** The plan or its flight changed: whether it arrives where there are moons to go on with. */
+  /** The plan or its flight changed: what it passes, and whether it arrives where there are moons to go on with. */
   arrivalChanged(): void {
-    const a = this.view.system.root ? this.host.arrival() : null;
-    const kept = this.view.system.root ? this.host.tour() : null;
-    const key = `${a ? `${a.body} ${this.view.date(a.t)}` : ''}|${kept?.body ?? ''}`;
-    if ((this.offer.dataset.at ?? '') === key) return;
-    this.offer.dataset.at = key;
-    this.offer.hidden = !a && !kept;
-    if (kept) return this.offer.replaceChildren(el('span', { textContent: `Your plan goes on at ${nameOf(kept.body)} by its moons.` }), btn('Open the tour…', () => this.host.openMoons(kept.body, null), 'small'));
-    this.offer.replaceChildren(...(a ? [el('span', { textContent: `Your plan reaches ${nameOf(a.body)} on ${this.view.date(a.t)}.` }), btn('Capture with its moons…', () => this.host.openMoons(a.body, null), 'small')] : []));
+    if (this.visible) this.reopen();
+    this.arrives = this.view.system.root ? { a: this.host.arrival(), kept: this.host.tour() } : { a: null, kept: null };
+    this.syncOffer();
   }
+  private arrives: { a: FoundArrival | null; kept: KeptTour | null } = { a: null, kept: null };
+
+  /** What the flight has for the chain: itself, when the chain is another, and the moons where it arrives. */
+  private syncOffer(): void {
+    const { a, kept } = this.arrives;
+    const f = this.flown && !this.untouched && !this.likeFlight() ? this.flown.stops.stops : null;
+    const passes = f && f.length - (f[0].altitude === null ? 1 : 0);
+    const key = [a && !kept ? `${a.body} ${this.view.date(a.t)}` : '', kept?.body ?? '', passes ?? ''].join('|');
+    if ((this.offer.dataset.at ?? '||') === key) return;
+    this.offer.dataset.at = key;
+    this.offer.hidden = !a && !kept && !f;
+    this.offer.replaceChildren(
+      ...(f ? [el('span', { textContent: `Your flight passes ${passes === 1 ? `one ${this.view.noun}` : `${this.view.noun}s ${passes} times`}.` }), btn('Show your flight', () => this.takeFlight(), 'small', 'Show your flight as the chain, in place of this one (Undo brings it back)')] : []),
+      ...(kept ? [el('span', { textContent: `Your plan goes on at ${nameOf(kept.body)} by its moons.` }), btn('Open the tour…', () => this.host.openMoons(kept.body, null), 'small')]
+        : a ? [el('span', { textContent: `Your plan reaches ${nameOf(a.body)} on ${this.view.date(a.t)}.` }), btn('Capture with its moons…', () => this.host.openMoons(a.body, null), 'small')] : []));
+  }
+
+  // -- The flight that is open -------------------------------------------------------
+
+  /** Look at the flight as it is known now. True when it passes others than before, or at other times. */
+  private lookAtFlight(): boolean {
+    const now = this.view.system.root ? this.host.flight() : null;
+    if (!now || now.result === this.seenFlight) return false;
+    this.seenFlight = now.result;
+    const stops = flightStops(now.result, now.plan, this.view.system);
+    const was = this.flown?.stops;
+    if (!stops && !was) return false;
+    const same = (x: FlightStops, y: FlightStops) => x.stops.length === y.stops.length && JSON.stringify(x.capture) === JSON.stringify(y.capture) && x.stops.every((s, i) => s.id === y.stops[i].id && Math.abs(s.t - y.stops[i].t) < SAME_PASS);
+    if (stops && was && same(stops, was)) return false;
+    this.flown = stops && { of: now, stops, chain: null, at: stops.stops.map((s) => s.t) };
+    return true;
+  }
+  private seenFlight: ReplayResult | null = null;
+
+  /** The chain is the flight's, as it was shown. */
+  private isFlight(): boolean {
+    const f = this.flown;
+    return !!f?.chain && !this.fitting && this.stops.length === f.at.length && this.stops.every((s, i) => s.id === f.chain!.seq[i] && s.early !== undefined && Math.abs(s.t - f.at[i]) < 1)
+      && JSON.stringify(this.legs) === JSON.stringify(f.chain.legs) && JSON.stringify(this.capture) === JSON.stringify(f.chain.capture);
+  }
+
+  /** It goes by the same bodies within a day or two of the flight (it may be what the flight was made with). */
+  private likeFlight(): boolean {
+    const f = this.flown!.stops.stops;
+    return f.length === this.stops.length && f.every((s, i) => s.id === this.stops[i].id && Math.abs(s.t - this.stops[i].t) < 2 * this.view.tick);
+  }
+
+  /** The flight in place of the player's chain, as one Undo step. */
+  private takeFlight(): void {
+    this.remember();
+    this.showFlight();
+  }
+
+  /** The flight becomes the chain: its stops at once, its legs as soon as the positions of their planets are there. */
+  private showFlight(): void {
+    const f = this.flown!;
+    this.fitting = true;
+    const early = headStarts(f.stops, this.view.system);
+    this.stops = f.stops.stops.map(({ id, t }, i) => ({ id, t, early: early[i] }));
+    this.legs = this.stops.slice(1).map(() => ({ type: 'auto' }));
+    this.capture = f.stops.capture;
+    // (A search under way was for the chain before.)
+    this.finding = {};
+    this.searching = false;
+    this.pending = null;
+    this.changed();
+  }
+
+  /** The chain was changed before its legs were there: it is the player's now, with plain legs. */
+  private stopFitting(): void {
+    this.fitting = false;
+    this.near?.release();
+    this.near = null;
+  }
+
+  /** The flight's legs, now if the positions are there; else they are asked for first, before those for the plots. True when it has them. */
+  private fit(): boolean {
+    const f = this.flown!;
+    if (this.near?.of !== f) {
+      this.near?.release();
+      const near: NonNullable<typeof this.near> = { of: f, ready: false, release: () => {} };
+      this.near = near;
+      const pins = this.nearStops(f.stops).map(([ta, tb]) => this.host.requireEphemeris(ta, tb, () => {}));
+      near.release = () => pins.forEach((p) => p.release());
+      near.ready = this.nearStops(f.stops).every(([ta, tb]) => this.eph.coversRange(ta, tb));
+      if (!near.ready) void Promise.all(pins.map((p) => p.ready)).then(() => {
+        near.ready = true;
+        if (this.near === near) this.draw();
+      });
+    }
+    if (!this.near!.ready) return false;
+    f.chain ??= flightChain(this.eph.physics, f.stops, f.of.result, f.of.plan, this.view.system);
+    this.fitting = false;
+    this.legs = f.chain.legs.map((l) => ({ ...l }));
+    f.at = f.stops.stops.map((s) => s.t);
+    // A return to a planet is on the date that planet is back, hours from the flown one; what follows stays on its own.
+    const { length } = this.returns();
+    const first = this.legs.findIndex((l) => l.resonance);
+    this.stops.forEach((s, i) => {
+      if (this.legs[i - 1]?.resonance) s.guessed = length(i - 1);
+      if (first >= 0 && i > first + 1) s.dated = true;
+    });
+    this.changed();
+    return true;
+  }
+
+  /** The times positions are needed for around a flight's stops: all of a return to the same body, whose date is looked for. */
+  private nearStops(f: FlightStops): [number, number][] {
+    const early = headStarts(f, this.view.system);
+    const within = (t: number) => Math.max(this.range.from, Math.min(this.range.to, t));
+    return f.stops.map((s, i): [number, number] => {
+      const next = f.stops[i + 1];
+      const room = early[i] + 2 * this.view.tick;
+      return [within(s.t - room), within(next?.id === s.id ? s.t + 1.4 * (next.t - s.t) : s.t + room)];
+    });
+  }
+
+  /** The chain as the flight flew it: without the legs that are no single arc, and what follows from them. */
+  private asFlown(r: ChainResult): ChainResult {
+    const gaps = this.isFlight() ? this.flown!.chain!.gaps : [];
+    if (!gaps.some((g) => g)) return r;
+    const none = [NaN, NaN, NaN] as [number, number, number];
+    const n = r.legs.length;
+    return {
+      ...r, ok: false, totalDv: NaN, cost: Infinity,
+      legs: r.legs.map((l, i) => (gaps[i] ? { ...l, v1: none, v2: none, note: gaps[i] } : l)),
+      flybys: r.flybys.map((f, i) => (gaps[i] || gaps[i + 1] ? { ...f, vInfIn: none, vInfOut: none, vInfInMag: NaN, vInfOutMag: NaN, rpPowered: NaN, periapsisDv: NaN, mismatch: NaN, poweredBelowMin: false, poweredBelowSurface: false } : f)),
+      ...(gaps[0] ? { departureVInf: none, c3: NaN, departureDv: NaN } : {}),
+      ...(gaps[n - 1] ? { arrivalVInf: NaN, arrivalDv: NaN } : {}),
+    };
+  }
+
   /** Beside the altitudes, which change it: the capture's burn, and what the ship has left by then. (While planet positions load it stays as it was, as the tables do.) */
   private showCost(r: ChainResult | null): void {
     this.captureCost.hidden = !this.capture;
@@ -1047,6 +1221,10 @@ export class ChainEditor {
     }
     this.request();
     this.draw();
+    if (this.isFlight()) {
+      const { leaves } = this.flown!.stops;
+      this.status.textContent = this.status.title = `This is your flight${leaves === null ? '' : `, up to ${nameOf(this.lastId)}, which it leaves again on ${this.view.date(leaves)}`}. Changing it here does not change the flight.`;
+    }
   }
 
   /** Dates moved (a drag, a step, a date set): update in place. */
@@ -1074,6 +1252,7 @@ export class ChainEditor {
       sel.onchange = () => {
         this.remember();
         s.id = sel.value;
+        delete s.early;
         this.dropBadResonances();
         // A new body changes the legs on both sides: both go back to their Hohmann times (later legs keep theirs).
         this.resetLeg(i);
@@ -1351,7 +1530,8 @@ export class ChainEditor {
     const controls: HTMLElement[] = [way];
     if (leg.resonance) {
       const ratio = el('select', { className: 'ui-input', title: `Leg ${i} resonance` });
-      for (const r of RATIOS) ratio.append(el('option', { value: r, textContent: r === 'half' ? 'Half a period (far side)' : `${r} (${r.split(':')[0]} body periods, ${r.split(':')[1]} spacecraft rev${r.split(':')[1] === '1' ? '' : 's'})` }));
+      const own = ratioOf(leg.resonance);
+      for (const r of RATIOS.some((x) => x === own) ? RATIOS : [...RATIOS, own]) ratio.append(el('option', { value: r, textContent: r === 'half' ? 'Half a period (far side)' : `${r} (${r.split(':')[0]} body periods, ${r.split(':')[1]} spacecraft rev${r.split(':')[1] === '1' ? '' : 's'})` }));
       ratio.value = ratioOf(leg.resonance);
       ratio.onchange = () => {
         this.remember();
@@ -1387,7 +1567,7 @@ export class ChainEditor {
       }
     } else {
       const revs = el('select', { className: 'ui-input', title: `Leg ${i} revolutions` });
-      for (let k = 0; k <= MAX_REVS; k++) revs.append(el('option', { value: String(k), textContent: k === 0 ? '0 revolutions' : `${k} full revolution${k > 1 ? 's' : ''}` }));
+      for (let k = 0; k <= Math.max(MAX_REVS, leg.revs ?? 0); k++) revs.append(el('option', { value: String(k), textContent: k === 0 ? '0 revolutions' : `${k} full revolution${k > 1 ? 's' : ''}` }));
       revs.value = String(leg.revs ?? 0);
       revs.onchange = () => {
         this.remember();
@@ -1467,12 +1647,20 @@ export class ChainEditor {
     return seq.map((id, i) => ({ id, t: times[i] }));
   }
 
-  /** Another mission may have begun since the tab opened with its chain: while nobody has changed it, it goes along. */
+  /** Another mission may have begun since the tab opened with its chain, or the flight is another: while nobody has changed the chain, it goes along. */
   private reopen(): void {
+    const other = this.lookAtFlight();
     if (!this.untouched) return;
+    if (this.flown) {
+      if (other || !(this.fitting || this.isFlight())) this.showFlight();
+      return;
+    }
     const now = this.opening();
-    if (now[0].t === this.time(0)) return;
+    if (now[0].t === this.time(0) && !this.ofFlight) return;
+    this.stopFitting();
     this.stops = now;
+    this.legs = [{ type: 'auto' }, { type: 'auto' }];
+    this.capture = null;
     this.changed();
   }
 
@@ -1492,6 +1680,8 @@ export class ChainEditor {
     this.cover?.release();
     this.coming?.release();
     this.cover = this.coming = null;
+    this.near?.release();
+    this.near = null;
     this.dropJobs();
     this.dropExplored();
     this.routes.pause();
@@ -1508,9 +1698,9 @@ export class ChainEditor {
     return this.panels.flatMap((p) => (p.plot ? [p.plot.view] : []));
   }
 
-  /** What the wheel zooms, and Escape gives up a drag of: the plots and the Tisserand Graph. */
+  /** What the wheel zooms, and Escape gives up a drag of: the plots, the Tisserand Graph and the map. */
   get zoomable(): (PorkchopPlot | PlotAxes)[] {
-    return [...this.plots, this.where.axes];
+    return [...this.plots, this.where.axes, this.map.axes];
   }
 
   /** Redraw on the next frame. */
@@ -1529,8 +1719,20 @@ export class ChainEditor {
   private local(t: readonly number[] = this.times, remember = true): ChainResult | null {
     const end = t[t.length - 1];
     const slack = this.returnSlack();
-    const held = !!this.cover && this.cover.ta <= Math.max(this.range.from, t[0] - slack) && this.cover.tb >= Math.min(this.range.to, end + slack);
-    return held && t[0] >= this.range.from && end <= this.range.to ? this.solver.chain(this.spec, t, remember) : null;
+    const { from, to } = this.range;
+    if (this.fitting || !(t[0] >= from && end <= to)) return null;
+    const held = (!!this.cover && this.cover.ta <= Math.max(from, t[0] - slack) && this.cover.tb >= Math.min(to, end + slack)) || (this.ofFlight && this.atStops(t));
+    return held ? this.asFlown(this.solver.chain(this.spec, t, remember)) : null;
+  }
+
+  /** The page has the positions a chain needs by itself, around its stops: for one of decades they are there long before those for the plots. */
+  private atStops(t: readonly number[]): boolean {
+    const { from, to } = this.range;
+    return t.every((x, i) => {
+      const e = this.stops[i].early ?? 0;
+      const long = this.legs[i]?.resonance ? 1.3 * (t[i + 1] - x) : 0;
+      return x - e >= from && x + e <= to && this.eph.coversRange(x - e, Math.min(to, x + Math.max(e, long)));
+    });
   }
 
   private costOf(r: ChainResult): { total: number; flyable: boolean } {
@@ -1545,9 +1747,11 @@ export class ChainEditor {
   private summary(r: ChainResult | null, dot: { total: number; flyable: boolean }): void {
     const cap = Number(this.budget.value);
     const low = r && Number.isFinite(dot.total) && !dot.flyable;
-    const html = !r ? '<span>Loading planet positions…</span>' : !Number.isFinite(dot.total) ? '<b class="bad">No transfer for these dates</b>'
+    const flight = this.isFlight();
+    const gap = flight && r ? r.legs.flatMap((l, i) => (l.note && this.flown!.chain!.gaps[i] ? [i + 1] : [])) : [];
+    const html = !r ? '<span>Loading planet positions…</span>' : gap.length ? `<span>Your flight: leg${gap.length > 1 ? 's' : ''} ${gap.join(', ')} ${gap.length > 1 ? 'are' : 'is'} not one arc, so there is no total</span>` : !Number.isFinite(dot.total) ? '<b class="bad">No transfer for these dates</b>'
       : low ? `<b class="bad">Too low to fly:</b> <span>${esc(this.lowText(r, true))}</span> (<span class="cost">${kms(dot.total)}</span>)`
-        : `<span>Whole chain</span> <b class="cost">${kms(dot.total)}</b> <span>${dot.total <= cap * 1e3 ? 'within' : 'over'} the ${this.cap()} km/s budget</span>`;
+        : `<span>${flight ? 'Your flight' : 'Whole chain'}</span> <b class="cost">${kms(dot.total)}</b> <span>${dot.total <= cap * 1e3 ? 'within' : 'over'} the ${this.cap()} km/s budget</span>`;
     if (this.sum.dataset.html === html) return;
     this.sum.innerHTML = this.sum.dataset.html = html;
     // (It stays one line while a dot is dragged, whatever it says: all of it is here.)
@@ -1601,6 +1805,8 @@ export class ChainEditor {
       this.cover?.release();
       this.cover = next;
       this.coming = null;
+      this.near?.release();
+      this.near = null;
       this.dropJobs();
       // Returns placed by their period alone get their exact dates now.
       if (this.settleReturns()) this.moved();
@@ -1687,10 +1893,12 @@ export class ChainEditor {
 
   private frame(): void {
     const t0 = performance.now();
+    // (Its legs change all there is: what follows waits for them. A chain that had to be made anew draws again by itself.)
+    if (this.fitting && this.fit()) return;
     const at = this.heldAt();
     const zooming = this.follow(t0);
     const { ta, tb } = this.span();
-    const ready = this.covered(ta, tb);
+    const ready = !this.fitting && this.covered(ta, tb);
     let left = false;
     if (ready) {
       this.solver.trim();
@@ -1717,6 +1925,8 @@ export class ChainEditor {
     });
     // (After the plots: they measure themselves, which would have all of this laid out once more.)
     const known = this.known(res);
+    if (res && this.answering) this.fromPage(res);
+    this.syncOffer();
     this.summary(res, dot);
     this.drawings(known);
     this.showCost(known);
@@ -1811,7 +2021,7 @@ export class ChainEditor {
     const seq = this.stops.map((s) => s.id);
     if (!this.routes.root.hidden) this.routes.update(seq);
     else if (!this.where.root.hidden) this.where.update(seq, known, why, this.answer());
-    else this.map.update(known && { seq, names: seq.map(nameOf), times: known.times, states: known.states, result: known, muSun: this.view.mu, ...this.look }, this.active, why);
+    else this.map.update(known && { seq, names: seq.map(nameOf), times: known.times, states: known.states, result: known, muSun: this.view.mu, ...(this.isFlight() ? { gaps: this.flown!.chain!.gaps } : {}), ...this.look }, this.active, why);
     for (const [i, p] of this.passes) p.update(known, t[i], why);
     const html = `<b>Leave ${esc(nameOf(seq[0]))}, ${this.view.date(t[0])}</b><div>${!known ? esc(why) : Number.isFinite(known.c3) ? `C3 ${(known.c3 / 1e6).toFixed(1)} km²/s², ${fmtDv(known.departureDv)} from the parking orbit` : `<span class="bad">${esc(known.legs[0]?.note ?? 'No transfer for these dates')}</span>`}</div>`;
     if (this.launch.dataset.html !== html) this.launch.innerHTML = this.launch.dataset.html = html;
@@ -1842,7 +2052,8 @@ export class ChainEditor {
 
   /** A worker job for the current settings: the chain at its dates. */
   private job(): ChainJob {
-    return { central: this.view.central, seq: this.stops.map((s) => s.id), times: this.times, windowDays: null, legs: this.legs.map((l) => ({ ...l })), arrivalOrbit: this.spec.arrivalOrbit! };
+    const { headStart, arrivalOrbit } = this.spec;
+    return { central: this.view.central, seq: this.stops.map((s) => s.id), times: this.times, windowDays: null, legs: this.legs.map((l) => ({ ...l })), arrivalOrbit: arrivalOrbit!, ...(headStart ? { headStart: [...headStart] } : {}) };
   }
 
   /** Flight times Search dates tries for leg i of a chain, s. */
@@ -1875,6 +2086,8 @@ export class ChainEditor {
 
   /** A job with a search for dates, `years` either way of `around`, and the dates it needs planet positions for. */
   private searchJob(years: number, around: number, job = this.job(), aim: LegAim | TourAim | null = askedLeg(this.asked)?.aim ?? null): { job: ChainJob; over: [number, number] } {
+    // (Passes on other dates are others: what the pull saved on those of a flight says nothing about them.)
+    delete job.headStart;
     const { from, to, until } = this.departures(years, around);
     const within = (t: number) => Math.max(this.range.from, Math.min(this.range.to, t));
     const laps = aim && 'laps' in aim ? aim.laps : null;
@@ -1906,10 +2119,16 @@ export class ChainEditor {
 
   /** The chain still has the stops, legs and arrival a job was made with. */
   private stillFor(job: { seq: string[]; legs: LegSpec[]; arrivalOrbit: ChainSpec['arrivalOrbit'] }): boolean {
-    return JSON.stringify(this.spec) === JSON.stringify({ seq: job.seq, legs: job.legs, arrivalOrbit: job.arrivalOrbit });
+    const { seq, legs, arrivalOrbit } = this.spec;
+    return JSON.stringify({ seq, legs, arrivalOrbit }) === JSON.stringify({ seq: job.seq, legs: job.legs, arrivalOrbit: job.arrivalOrbit });
   }
 
   private async runNow(loud: boolean): Promise<void> {
+    if (this.ofFlight) {
+      this.answering = true;
+      this.draw();
+      return;
+    }
     this.busy = true;
     const job = this.job();
     try {
@@ -1926,6 +2145,14 @@ export class ChainEditor {
     } finally {
       this.release();
     }
+  }
+
+  /** What the worker would answer, from the page's own. */
+  private fromPage(result: ChainResult): void {
+    this.answering = false;
+    if (this.searching) return;
+    this.last = { type: 'chain', id: 0, times: result.times, result, legs: this.legs.map((l) => ({ ...l })), flyable: flyable(result), sides: result.flybys.map((f) => turnSide(f.vInfIn, f.vInfOut)), evaluations: 1, ms: 0 };
+    this.render(this.last);
   }
 
   /** The planner is free: the latest settings that came meanwhile are next. */
@@ -1984,6 +2211,7 @@ export class ChainEditor {
       if (!r!.flyable) return say('none', this.noneText(r!, job));
       if (!after) this.remember();
       this.setTimes(r!.times);
+      for (const s of this.stops) delete s.early;
       // (Returns too are on their exact dates there.)
       this.setLoading(this.stops.map(({ t }) => ({ t })));
       this.foundTimes = r!.times;
@@ -2055,6 +2283,8 @@ export class ChainEditor {
   private async fly(out: HTMLElement): Promise<boolean | null> {
     const r = this.last;
     if (!r || this.using) return null;
+    // (Once it is flown it stays as the player had it, whatever its flight then does.)
+    this.untouched = false;
     this.using = true;
     this.useBtn.disabled = true;
     if (out === this.useOut) this.offers = null;
@@ -2068,7 +2298,7 @@ export class ChainEditor {
       return null;
     } finally {
       this.using = false;
-      this.useBtn.disabled = !this.last || !flyable(this.last.result);
+      this.syncUse();
       const p = this.pending;
       this.pending = null;
       if (p && !this.busy && !this.searching) void this.runNow(p.loud);
@@ -2097,7 +2327,14 @@ export class ChainEditor {
     if (res.legs.length !== seq.length - 1) return;
     this.results.fail('');
     this.host.setChainSides(res.flybys.map((f, i) => ({ body: f.body, next: res.flybys[i + 1]?.body ?? seq[seq.length - 1], theta: r.sides[i] })));
-    this.useBtn.disabled = this.using || !flyable(res);
+    this.syncUse();
+  }
+
+  /** "Use this chain" is for a chain that can be flown and is not the flight already. */
+  private syncUse(): void {
+    const flight = this.isFlight();
+    this.useBtn.disabled = this.using || !this.last || !flyable(this.last.result) || flight;
+    this.useBtn.title = flight ? 'This is the flight you have: change the chain to fly another' : USE;
   }
 }
 

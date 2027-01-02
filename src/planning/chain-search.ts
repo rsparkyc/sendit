@@ -103,7 +103,7 @@ export const NEAR_ORBIT = 0.1;
 const FAR_OFF = 2;
 /** The orbits the legs are really on; null: it escapes, or the leg has no solution. */
 export const legOrbits = (r: ChainResult, mu: number): (Orbit | null)[] =>
-  r.legs.map((l, i) => (Number.isFinite(l.v1[0]) ? orbitThrough(r.states[i].slice(0, 3), l.v1, mu) : null));
+  r.legs.map((l, i) => (Number.isFinite(l.v1[0]) ? orbitThrough(l.arc?.r ?? r.states[i].slice(0, 3), l.v1, mu) : null));
 /** Every leg is near the orbit asked for. */
 export const nearOrbits = (r: ChainResult, { orbits }: TourAim, mu: number): boolean =>
   legOrbits(r, mu).every((o, i) => orbitMiss(o, orbits[i]) <= NEAR_ORBIT);

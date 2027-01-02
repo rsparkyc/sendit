@@ -348,7 +348,7 @@ export function mayShine(s: GlowSpan, { x: elapsed, y: start, z: repeat, w: wrap
 
 const f = (x: number) => x.toFixed(6);
 const VERTEX_DECL = 'attribute vec3 glow;\nvarying vec3 vGlow;\n';
-const FRAGMENT_DECL = 'uniform vec4 uGlow;\nvarying vec3 vGlow;\n';
+const FRAGMENT_DECL = 'uniform vec4 uGlow;\nuniform float uLevel;\nvarying vec3 vGlow;\n';
 // glowAt, per pixel: arrivals are continuous along the line, so where they wrap never falls between two vertices.
 const BRIGHTNESS = `
   float a = vGlow.x - uGlow.y;
@@ -358,7 +358,7 @@ const BRIGHTNESS = `
   float x = uGlow.x - a;
   float tail = max(0.0, 1.0 - (x - front) / max(vGlow.z, 1e-3));
   float g = x < front ? smoothstep(0.0, 1.0, x / front) : tail * tail;
-  g *= smoothstep(0.0, 1.0, a / edge) * smoothstep(0.0, 1.0, (uGlow.z - a) / edge);
+  g *= smoothstep(0.0, 1.0, a / edge) * smoothstep(0.0, 1.0, (uGlow.z - a) / edge) * uLevel;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), ${f(GLOW_WHITEN)} * g);`;
 /** The line itself with the glow on it, or only the glow, to be drawn over a faint line. */
 const FRAGMENT = {
@@ -366,12 +366,13 @@ const FRAGMENT = {
   over: `\n{${BRIGHTNESS}\n  if (g < 0.004) discard;\n  diffuseColor.a *= g;\n}\n`,
 };
 
-/** Add the glow to a line material's shader (`over`: draw nothing but the glow), or give it back three.js's own shader. */
-export function patchGlow(m: LineBasicMaterial, u: GlowUniform | null, kind: keyof typeof FRAGMENT = 'line'): void {
+/** Add the glow to a line material's shader (`over`: draw nothing but the glow), its strength times `level`, or give it back three.js's own shader. */
+export function patchGlow(m: LineBasicMaterial, u: GlowUniform | null, kind: keyof typeof FRAGMENT = 'line', level: { value: number } = { value: 1 }): void {
   m.customProgramCacheKey = () => (u ? `orbit-glow-${kind}` : '');
   m.onBeforeCompile = u
     ? (s) => {
         s.uniforms.uGlow = u;
+        s.uniforms.uLevel = level;
         s.vertexShader = VERTEX_DECL + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGlow = glow;');
         s.fragmentShader = FRAGMENT_DECL + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>${FRAGMENT[kind]}`);
       }

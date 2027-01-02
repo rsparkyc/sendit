@@ -5,11 +5,14 @@
  * only touched where something changed.
  */
 import { button, el, esc, note, valueRowHtml } from './dom';
+import { NOT_ONE_ARC } from './flight-chain';
 import { chainExtent, chainScene, chainSvg, flybySvg, maxTurn, motionOf, passExtent, passFrame, solved, verdict, VERDICT_COLOR, VERDICT_TEXT, type ChainPicture, type SceneMemo } from './flyby-view';
 import { keptFold } from './folds';
 import { fmtFlybyChange, fmtFlybyDv } from './numfmt';
 import { foldNote } from './planner-widgets';
 import type { ChainResult, FlybyReport } from './planning-layer';
+import { sameView, type PlotView } from './plot-zoom';
+import { PlotAxes } from './porkchop-plot';
 import { fmtDay } from './timefmt';
 import { fromSurface } from './units';
 
@@ -46,6 +49,9 @@ export function drawer(e: HTMLElement): (svg: string) => void {
   };
 }
 
+/** How many times closer than the whole map it can be zoomed: from Pluto's orbit to the Earth's. */
+const CLOSEST = 60;
+
 /** The top-down map of the whole chain, as big as the page lets it be. */
 export class ChainMap {
   private readonly pic = el('div', { className: 'pl-map-pic' });
@@ -57,9 +63,32 @@ export class ChainMap {
   /** Bodies the scale is for, and the scale: it moves in steps, so a drag does not make the map breathe. */
   private scale: { of: string; ext: number } | null = null;
   private size = { w: 0, h: 0 };
+  /** The box being drawn. */
+  private readonly box = el('div', { className: 'pl-zoom-box', hidden: true });
+  /** Zoomed and moved as the plots are, m in the plane looked down on. */
+  readonly axes: PlotAxes;
+  /** The bodies and the whole map the axes are for. */
+  private home = '';
+  private whole: PlotView = { x: [-1, 1], y: [-1, 1] };
 
   constructor() {
-    this.root = el('div', { className: 'pl-map' }, this.pic, this.note);
+    this.root = el('div', { className: 'pl-map' });
+    this.axes = new PlotAxes(this.root, this.pic, {
+      area: () => ({ x: 0, y: 0, ...this.size }),
+      limits: () => {
+        const axis = ([lo, hi]: PlotView['x']) => ({ lo, hi, min: (hi - lo) / CLOSEST, max: hi - lo });
+        return { x: axis(this.whole.x), y: axis(this.whole.y) };
+      },
+      shape: ({ x, y }) => {
+        const { w, h } = this.size;
+        const k = Math.max((x[1] - x[0]) / w, (y[1] - y[0]) / h) / 2;
+        const [cx, cy] = [(x[0] + x[1]) / 2, (y[0] + y[1]) / 2];
+        return { x: [cx - k * w, cx + k * w], y: [cy - k * h, cy + k * h] };
+      },
+      draw: () => this.draw(),
+    });
+    const { box } = this;
+    this.root.append(this.pic, box, this.note, this.axes.hintBox, this.axes.buttons);
     new ResizeObserver(([e]) => {
       this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
       this.draw();
@@ -83,7 +112,19 @@ export class ChainMap {
     const of = p.seq.join();
     const ext = chainExtent(scene, this.scale?.of === of && active >= 0 ? this.scale.ext : null);
     this.scale = { of, ext };
-    this.write(chainSvg(p, { w, h, ext, active }, scene));
+    const k = ext / Math.min(w, h);
+    this.whole = { x: [-k * w, k * w], y: [-k * h, k * h] };
+    // (Zoomed it stays where it is while dates change.)
+    const home = `${of} ${w} ${h}`;
+    if (!this.axes.zoomed || home !== this.home) {
+      this.home = home;
+      const { goal } = this.axes;
+      if (!goal || !sameView(goal, this.whole) || this.axes.zoomed) this.axes.setHome(this.whole);
+    }
+    const { view, box } = this.axes;
+    this.write(chainSvg(p, { w, h, ext, active, ...(view && !sameView(view, this.whole) ? { view } : {}) }, scene));
+    this.box.hidden = !box;
+    if (box) Object.assign(this.box.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
   }
 }
 
@@ -180,7 +221,7 @@ export class PassView {
     const svg = flybySvg(f, this.mu, f.body, this.name, motion, this.ext);
     if (!solved(f)) {
       const note = r!.legs[i].note ?? leg?.note;
-      this.show('none', day, svg, roomy(PASS_ROOM, `<div class="bad">No pass: a leg next to it has no solution${note ? ` (${esc(note)})` : ''}</div>`), '', '');
+      this.show('none', day, svg, roomy(PASS_ROOM, `<div class="bad">${note?.startsWith(NOT_ONE_ARC) ? `A leg next to it is ${esc(note)}` : `No pass: a leg next to it has no solution${note ? ` (${esc(note)})` : ''}`}</div>`), '', '');
       return;
     }
     this.ext = passExtent(f, this.ext).ext;

@@ -242,8 +242,10 @@
 .pl-strip { flex: 0 0 clamp(120px, min(35cqh + 27px, 100% - 252px), 367px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
 /* Three views in one place, as wide in each, and over them their tabs. (27 px in the strip's height is for those; longer words go on two lines.) */
 .pl-views { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; background: #0b0f18; }
-.pl-map { position: relative; flex: 1 1 0; min-height: 0; }
-.pl-map-pic { position: absolute; inset: 0; }
+.pl-map { --pad-l: 0px; --pad-r: 0px; --pad-t: 0px; --pad-b: 0px; position: relative; flex: 1 1 0; min-height: 0; }
+.pl-map-pic { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+.plot-pan .pl-map-pic { cursor: grab; }
+.pl-map.grabbing .pl-map-pic { cursor: grabbing; }
 .pl-map-pic > svg { display: block; }
 .pl-map-note { position: absolute; inset: auto 0 var(--sp-2); text-align: center; color: var(--text); }
 /* A map of orbits (pass-map.ts), where the next pass can go or a tour of moons: a picture, and under it room for its longest texts. The Tisserand Graph is in the map's place, taller and just as wide, so that the results beside it stay as they are. */
