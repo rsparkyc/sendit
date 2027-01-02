@@ -351,9 +351,8 @@ kbd { font: 12px var(--mono); padding: 1px 5px; border: 1px solid var(--line); b
 .you { color: var(--accent); }
 .lb-you { margin: 0; padding: 6px 8px; border-radius: 4px; background: rgba(125, 255, 176, 0.14); border: 1px solid rgba(125, 255, 176, 0.5); }
 .lb-list { overflow-x: auto; }
-.lb-id summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
-.lb-id .row { margin-top: 6px; flex-wrap: wrap; }
-.lb-id input { flex: 1 1 12em; }
+.identity { flex-wrap: wrap; }
+.identity > input { flex: 1 1 12em; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }

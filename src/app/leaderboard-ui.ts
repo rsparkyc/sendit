@@ -1,6 +1,7 @@
 /**
  * Leaderboard UI: a small panel under the flight results (submit, open the
- * boards) and one dialog with three views: submit, boards, identity.
+ * boards) and one dialog with two views: submit and boards. The player's
+ * identity key is in the Settings window (identity-key.ts).
  *
  * Nothing touches the network until the player asks (Submit or Leaderboard);
  * the client module is fetched then (leaderboard-layer.ts). If the API is not
@@ -12,7 +13,7 @@ import { button, el, note, section, tabStrip } from './dom';
 import type { Editor } from './editor';
 import { explainError, loadClient, type BoardEntry, type BoardId, type ErrorLike, type MeResponse, type MissionsResponse, type RankInfo, type SubmitResponse } from './leaderboard-layer';
 import { LAUNCH_SITES, allowedSites, decodePlan, encodePlan, validatePlan } from './mission-layer';
-import { missionById } from './missions';
+import { missionById, MISSIONS } from './missions';
 import { bestEstimate } from './ahead';
 import { flightRecord, progressKey, verdict } from './flight';
 import type { AppState, Store } from './store';
@@ -29,6 +30,9 @@ function missionVersion(id: string): string | null {
   const v = (missionById(id)?.def as { version?: unknown } | null | undefined)?.version;
   return typeof v === 'number' || typeof v === 'string' ? String(v) : null;
 }
+
+/** Whether any mission of this build has boards. */
+export const hasBoards = (): boolean => MISSIONS.some((m) => missionVersion(m.id) !== null);
 
 const fmtValue = (b: BoardId, v: { score: number; deltaV: number; missionTime: number }) =>
   b === 'combined' ? v.score.toLocaleString('en-US') : b === 'deltaV' ? `${v.deltaV.toLocaleString('en-US', { maximumFractionDigits: 1 })} m/s` : `${(v.missionTime / 86400).toFixed(2)} d`;
@@ -60,7 +64,8 @@ export class LeaderboardPanel {
   private missions: MissionsResponse | null = null;
   private board: BoardId = 'combined';
 
-  constructor(private readonly store: Store<AppState>, private readonly editor: Editor) {
+  /** `openKey`: show the player's identity key. */
+  constructor(private readonly store: Store<AppState>, private readonly editor: Editor, private readonly openKey: () => void) {
     this.root = section('Leaderboard', 'leaderboard', el('div', { className: 'row wrap' }, this.submitBtn, this.viewBtn), this.note);
     const close = button('✕', () => this.dialog.close(), 'icon lb-close', { title: 'Close', ariaLabel: 'Close leaderboard' });
     this.dialog.append(el('div', { className: 'lb-head' }, this.titleEl, close), this.body);
@@ -182,7 +187,7 @@ export class LeaderboardPanel {
       note('hint', VERIFY_LINE),
       el('label', { htmlFor: 'lb-name', textContent: 'Display name (shown with a 5-character tag from your identity key)' }),
       el('div', { className: 'row' }, nameIn, go),
-      c.secretIsPersistent() ? null : note('warn', 'This browser cannot store your identity key: export it below or you will lose ownership of this entry.'));
+      c.secretIsPersistent() ? null : note('warn', ['This browser cannot store your identity key: ', this.keyLink('copy it in Settings'), ' or you will lose ownership of this entry.']));
     form.onsubmit = async (e) => {
       e.preventDefault();
       const n = nameIn.value.trim();
@@ -216,7 +221,7 @@ export class LeaderboardPanel {
         go.disabled = false;
       }
     };
-    this.show(form, out, this.identityView());
+    this.show(form, out, ...(c.secretIsPersistent() ? [this.keyLine()] : [])); // (else the warning leads there)
   }
 
   private resultView(r: SubmitResponse, localDigest: string): HTMLElement {
@@ -323,7 +328,7 @@ export class LeaderboardPanel {
       await loadMe();
       await load(true);
     };
-    this.show(note('hint', VERIFY_LINE), el('label', { className: 'frow lb-site-row' }, el('span', { textContent: 'Launch site' }), siteSel), tabs.root, panel, this.identityView());
+    this.show(note('hint', VERIFY_LINE), el('label', { className: 'frow lb-site-row' }, el('span', { textContent: 'Launch site' }), siteSel), tabs.root, panel, this.keyLine());
     await loadMe();
     await load(true);
   }
@@ -344,42 +349,15 @@ export class LeaderboardPanel {
 
   // ------------------------------------------------------------ identity
 
-  private identityView(): HTMLElement {
-    const d = el('details', { className: 'lb-id' }, el('summary', { textContent: 'Your identity key (export / import)' }));
-    const p = note('hint');
-    p.innerHTML = `Your entries belong to a secret key kept in this browser. <b>Losing it means losing ownership of your entries</b>: they stay on the board, but you can no longer improve them. Copy it to keep it safe or to use another device, and treat it like a password.`;
-    const out = el('input', { type: 'text', readOnly: true, className: 'ui-input lb-secret', ariaLabel: 'Your identity key', spellcheck: false });
-    const show = button('Show key', null);
-    const copy = button('Copy', null);
-    const inp = el('input', { type: 'text', placeholder: 'Paste a key from another browser', className: 'ui-input lb-import', ariaLabel: 'Identity key to import', spellcheck: false, autocomplete: 'off' });
-    const use = button('Use this key', null);
-    const msg = note('hint', '', '', { role: 'status' });
-    show.onclick = async () => {
-      out.value = (await loadClient()).exportSecret();
-      out.select();
-    };
-    copy.onclick = async () => {
-      const k = (await loadClient()).exportSecret();
-      out.value = k;
-      try {
-        await navigator.clipboard.writeText(k);
-        msg.textContent = 'Copied.';
-      } catch {
-        out.select();
-        msg.textContent = 'Select the key and copy it.';
-      }
-    };
-    use.onclick = async () => {
-      const key = inp.value;
-      if (!key.trim()) return;
-      if (!(await ask({ title: 'Switch to this key?', text: 'Entries made with your current key stay theirs; export it first if you want to keep them.', action: 'Switch key', opener: use }))) return;
-      const ok = (await loadClient()).importSecret(key);
-      msg.textContent = ok ? '✓ Key imported: you are now that player.' : '⚠ That is not a valid key.';
-      if (ok) inp.value = '';
-    };
-    d.append(p, el('div', { className: 'row' }, out, show, copy), el('div', { className: 'row' }, inp, use), msg);
-    return d;
+  /** Goes to the identity key, in the Settings window (identity-key.ts): this dialog is modal, so it is closed first. */
+  private keyLink(text: string): HTMLButtonElement {
+    return button(text, () => {
+      this.dialog.close();
+      this.openKey();
+    }, 'link');
+  }
+
+  private keyLine(): HTMLElement {
+    return note('hint', ['Your entries belong to a secret key kept in this browser. ', this.keyLink('Show, copy or import it in Settings')], 'lb-key');
   }
 }
-
-

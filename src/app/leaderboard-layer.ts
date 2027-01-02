@@ -77,7 +77,7 @@ export function explainError(e: ErrorLike): Explained {
     case 'name-rejected':
       return { title: 'Choose another name', text: e.message || 'That display name is not allowed.', items: [], action: 'fix' };
     case 'bad-secret':
-      return { title: 'Identity key not valid', text: 'Your identity key was rejected. Import a valid key or clear it to make a new one.', items: [], action: 'fix' };
+      return { title: 'Identity key not valid', text: 'Your identity key was rejected. Import a valid one in the Settings window.', items: [], action: 'fix' };
     case 'unknown-mission':
       return { title: 'No leaderboard for this mission', text: 'This mission is not on the leaderboard.', items: [], action: 'none' };
     case 'plans-not-public':

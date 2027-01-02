@@ -548,7 +548,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   | Target | a planet, a moon or a virtual orbit of your own to compare the orbit with: at launch and at the cursor |
   | Results | how the flight ends, evidence, Δv, share link; events; leaderboard |
   | View | focus and frame, then folds: flight path, orbit lines, nodes and Lagrange points, axes and planes, positions in the frame, date |
-  | Settings | what goes for the whole app (`settings-ui.ts`): animated orbits, distances as altitude or radius, the time display; performance in a fold |
+  | Settings | what goes for the whole app (`settings-ui.ts`): animated orbits, distances as altitude or radius, the time display, the leaderboard's identity key (`identity-key.ts`); performance in a fold |
 
   A window opens where it covers neither the body in focus nor another window while there is room (`float-geom.ts`
   `placeRect`), until the player moves it. What is open, where, and the folds (`folds.ts`) are remembered; "Tidy up"
@@ -1665,6 +1665,9 @@ mission layer's conformance rules plus server limits), re-flies it with the real
 scores it with the mission layer's quantised keys, bit for bit as the browser does. API shapes:
 `src/leaderboard/api.ts`. Browser client: `src/leaderboard/client.ts`; import it dynamically when
 needed.
+
+A player is whoever holds the identity key, a secret the browser makes and keeps when the leaderboard first needs it.
+The Settings window shows, copies and imports it (`src/app/identity-key.ts`); the leaderboard's dialog links there.
 
 Three Lambda functions. `submit` and `read` run one Node bundle (`server/leaderboard/`, no
 physics in it): `submit` validates the request, applies rate limits and the name filter, keeps

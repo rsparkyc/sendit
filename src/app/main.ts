@@ -686,7 +686,7 @@ function eventTargets(): string[] {
   if (bodyTarget(viewSettings.target)) out.push(viewSettings.target);
   return out;
 }
-const leaderboard = new LeaderboardPanel(store, editor);
+const leaderboard = new LeaderboardPanel(store, editor, () => { layout.openWindow('settings'); settingsPanel.showKey(); });
 hudRoot.append(leaderboard.dialog);
 hud.addStatusAction(leaderboard.barSubmit);
 const viewSettings = loadViewSettings();
@@ -907,7 +907,7 @@ targetPanel.onResize = () => layout.arrange();
 layout.addWindow('results', 'Results', page(new ResultsPanel(ui).root, panelFold('results-events', eventsPanel.root, true), leaderboard.root), { size: { w: 360, h: 760 }, fit: true, side: 'right' });
 // (Its key is from when it was called Map: what is kept under it, its place and its folds, stays.)
 layout.addWindow('map', 'View', page(hud.viewPanel, viewOptions.root, panelFold('map-frame', hud.infoPanel), panelFold('map-time', hud.timePanel)), { size: { w: 364, h: 760 }, fit: true, side: 'right' });
-layout.addWindow('settings', 'Settings', settingsPanel.root, { size: { w: 340, h: 560 }, fit: true, side: 'right' });
+layout.addWindow('settings', 'Settings', settingsPanel.root, { size: { w: 340, h: 560 }, fit: true, side: 'right', closed: () => settingsPanel.closed() });
 for (const t of TOOLS) layout.addTool(t.id === 'planner' ? { ...t, open: () => planner.open() } : t);
 const timeline = new Timeline(store, {
   busy: mayWait,
