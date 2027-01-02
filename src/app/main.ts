@@ -917,7 +917,7 @@ const timeline = new Timeline(store, {
   },
   selectSeparation: (j) => { const p = store.get().plan; const sp = p.separations?.[j]; store.set({ selectedSeparation: j, selectedNode: null, ...(sp ? { t: p.epoch + sp.time, paused: true, loadingTarget: p.epoch + sp.time } : {}) }); },
   openBurn: () => layout.openWindow('burn'),
-}, editor);
+}, editor, () => layout.arrange());
 layout.bottom.prepend(timeline.root);
 // Above the timeline: the orbit at the cursor as one line, and the map legend.
 const clockBar = new ClockBar(store, {
@@ -944,7 +944,7 @@ function resize(): void {
   scene.camera.setViewOffset(w, h, Math.round(w / 2 - cx), Math.round(h / 2 - cy), w, h);
   scene.camera.updateProjectionMatrix();
   viewDirty = true;
-  wake(); // (the canvas is empty now)
+  wake(); // (with a new size the canvas is empty now)
 }
 window.addEventListener('resize', resize);
 layout.onChange(resize);

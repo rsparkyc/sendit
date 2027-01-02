@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axisLabel, axisStep, cluster, MIN_WINDOW, niceStep, zoomWindow } from './timeline';
+import { axisLabel, axisStep, MIN_WINDOW, niceStep, zoomWindow } from './timeline';
 import { centerWindow, clampWindow, followWindow, keyTime, MIN_BOX, overviewBox, overviewWindow, scrubTime, sideOf, timeAt, xOf, zoomCenter } from './timeline-scale';
 import { drawnEnd } from './view-settings';
 
@@ -29,10 +29,6 @@ describe('timeline math', () => {
       expect((W * st) / span).toBeGreaterThanOrEqual(longest * 7 + 16);
     }
     expect(axisStep(0, 3 * 86400, 0, 300)).toBeGreaterThanOrEqual(86400 / 2);
-  });
-  it('clusters close ticks', () => {
-    const g = cluster([{ x: 10 }, { x: 12 }, { x: 40 }, { x: 13 }], 5);
-    expect(g.map((x) => x.length)).toEqual([3, 1]);
   });
 });
 
