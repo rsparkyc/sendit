@@ -10,7 +10,7 @@ import { aboveZero, NumberField, type NumberFieldOptions } from '../app/number-f
 import { wrapDegrees } from '../app/number-parts';
 import { GIZMO, MAP, SPACECRAFT_COLOR, stageChip } from '../app/palette';
 import { OrbitMap, passLayers } from '../app/pass-map';
-import { distance, meets, orbitSize, passFrom, speedsText, type Spot } from '../app/pass-map-view';
+import { distance, escapeSize, meets, offText, orbitSize, passFrom, speedsText, type Spot } from '../app/pass-map-view';
 import { BODIES } from '../app/physics';
 import { circular, orbitAt, orbitPeriod } from '../app/planning-layer';
 import { closePopover, showPopover } from '../app/popover';
@@ -651,7 +651,9 @@ function charts(): HTMLElement[] {
   const venus = bodies.find((b) => b.id === 'venus')!;
   const at = circular(distance(venus), mu), w = 6e3, pump = 1.4;
   const pass = passFrom(at, { w, pump, crank: 0 }, { launch: false, body: venus, minRadius: 6.4e6, mu, ratios: [[1, 1], [3, 4], [4, 3], [3, 2]].map(([m, n]) => ({ m, n })), bodies });
-  const legs = [orbitAt(at, w, pump, 0, mu)];
+  // (Two legs off the map: one comes closer than it goes, one escapes.)
+  const { x, y } = view.look.axes;
+  const legs = [orbitAt(at, w, pump, 0, mu), { rp: x[0] / 2, ra: y[1] / 4 }, { rp: distance(venus), ra: Infinity }];
   const box = el('div', { className: 'pl-root cx-map' });
   const taken = held('taken last');
   taken.set('nothing');
@@ -660,7 +662,7 @@ function charts(): HTMLElement[] {
   const map: OrbitMap = new OrbitMap({
     name: () => 'Example map of orbits: arrow keys move along the line, with Shift to the next point',
     room: () => [['88.88 × 88.88 AU, period 88,888 days'], [`v∞ ${bodies.slice(0, 4).map((b) => `${b.name} 88.8`).join(', ')} km/s, and 5 more`]],
-    read: (o) => (o ? [`${orbitSize(view.look, o.orbit)}, period ${view.long(orbitPeriod(o.orbit, mu), true)}`, speedsText(meets(o.orbit, bodies, mu), [venus.id], view.noun)] : ['Thick line: one pass of Venus, v∞ 6.00 km/s', 'Point at a dot, a crossing or anywhere else']),
+    read: (o) => (o ? [Number.isFinite(o.orbit.ra) ? `${orbitSize(view.look, o.orbit)}, period ${view.long(orbitPeriod(o.orbit, mu), true)}` : escapeSize(view.look, o.orbit), offText(o.orbit, view.look) || speedsText(meets(o.orbit, bodies, mu), [venus.id], view.noun)] : ['Thick line: one pass of Venus, v∞ 6.00 km/s', 'Point at a dot, a crossing or anywhere else']),
     take: (o) => {
       taken.set(o.key ?? orbitSize(view.look, o.orbit));
       chosen = o;
@@ -674,7 +676,7 @@ function charts(): HTMLElement[] {
   return [el('article', { className: 'cx-wide', ariaLabel: 'Map of orbits' },
     about('Map of orbits', 'Every orbit about a body as a point, with each planet’s or moon’s lines of equal v∞ (a Tisserand graph). The Flyby chain’s “Tisserand Graph” and the tour of moons are both this one.',
       'new OrbitMap(host, { head, foot }), update(system, layers) · src/app/pass-map.ts, drawn by src/app/pass-map-view.ts',
-      ['The host says what lies on it (points, lines, ways, a goal), what is said of a place, and what a click does.', 'Pointing, the keys, Enlarge, zooming, the waiting state and the steady height of the text are the map’s own.', 'It zooms as a porkchop does (PlotAxes in src/app/porkchop-plot.ts): drag a box, or drag with ⌘, Ctrl or Shift to move along. In the planner also with ⌘ or Ctrl and the wheel: its window hands the wheel on.']),
+      ['The host says what lies on it (points, lines, ways, a goal), what is said of a place, and what a click does.', 'A point with edge: true whose orbit is off the whole map lies at its edge, with an arrow that way; offText says why.', 'Pointing, the keys, Enlarge, zooming, the waiting state and the steady height of the text are the map’s own.', 'It zooms as a porkchop does (PlotAxes in src/app/porkchop-plot.ts): drag a box, or drag with ⌘, Ctrl or Shift to move along. In the planner also with ⌘ or Ctrl and the wheel: its window hands the wheel on.']),
     box, taken.root)];
 }
 

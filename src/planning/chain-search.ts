@@ -29,7 +29,7 @@ import type { BodyData } from '../physics/solar-system';
 import type { Ephemeris } from '../physics/types';
 import { findBody, minFlybyAltitude, parkingAltitude } from './bodies';
 import { bodyReturnTime, evaluateChain, legRetrograde, progradeTransferAngle, resonantLeg, type ChainOptions, type ChainResult, type LegSpec } from './flyby';
-import { captureDv, cross, departureDv, orbitThrough, unit, type Orbit, type Vec3 } from './kepler';
+import { captureDv, cross, departureDv, orbitThrough, pathThrough, unit, type Orbit, type ReadVec3, type Vec3 } from './kepler';
 import { lambertInto, solveLambert } from './lambert';
 import { pairMu, systemOf, type System } from './system';
 
@@ -101,9 +101,12 @@ export const orbitMiss = (o: Orbit | null, asked: Orbit): number =>
 export const NEAR_ORBIT = 0.1;
 /** With steps as long as they are, a leg this many times farther off is not gone on with. (It saves most of the work.) */
 const FAR_OFF = 2;
+const ofLegs = <T>(r: ChainResult, mu: number, through: (r: ReadVec3, v: ReadVec3, mu: number) => T): (T | null)[] =>
+  r.legs.map((l, i) => (Number.isFinite(l.v1[0]) ? through(l.arc?.r ?? r.states[i].slice(0, 3), l.v1, mu) : null));
 /** The orbits the legs are really on; null: it escapes, or the leg has no solution. */
-export const legOrbits = (r: ChainResult, mu: number): (Orbit | null)[] =>
-  r.legs.map((l, i) => (Number.isFinite(l.v1[0]) ? orbitThrough(l.arc?.r ?? r.states[i].slice(0, 3), l.v1, mu) : null));
+export const legOrbits = (r: ChainResult, mu: number): (Orbit | null)[] => ofLegs(r, mu, orbitThrough);
+/** The same with those that escape, whose farthest distance is Infinity; null: the leg has no solution. */
+export const legPaths = (r: ChainResult, mu: number): (Orbit | null)[] => ofLegs(r, mu, pathThrough);
 /** Every leg is near the orbit asked for. */
 export const nearOrbits = (r: ChainResult, { orbits }: TourAim, mu: number): boolean =>
   legOrbits(r, mu).every((o, i) => orbitMiss(o, orbits[i]) <= NEAR_ORBIT);

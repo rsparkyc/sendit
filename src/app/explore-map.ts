@@ -9,7 +9,7 @@
  */
 import { button, el } from './dom';
 import { options, passLayers, type MapGuest } from './pass-map';
-import { distance, meets, orbitSize, passInfo, speedsText, type MapBody, type MapLayers, type MapPoint, type MapSystem, type Pass, type PassInfo, type Spot } from './pass-map-view';
+import { distance, meets, offText, orbitSize, passInfo, speedsText, type MapBody, type MapLayers, type MapPoint, type MapSystem, type Pass, type PassInfo, type Spot } from './pass-map-view';
 import { bodyColor } from './flyby-view';
 import { circular, comeBack, curve, flightOf, goals, goOn, hereOf, leaveOn, lineOf, orbitAt, orbitPeriod, passesNeeded, reachOfPass, resonancePumps, routeOf, slowest, THERE, vInfAt, type Here, type Orbit, type Place, type Ratio, type Refusal, type RoutePlan, type Step, type Exploration as Tour, type Flight } from './planning-layer';
 import type { SystemView } from './system-view';
@@ -276,7 +276,7 @@ export class Explorer implements MapGuest {
     const leg = steps.findIndex((_, i) => at?.key === legKey(i + 1));
     if (leg >= 0) {
       const s = steps[leg], f = this.here.ways[0].flights[leg];
-      return [`Step ${leg + 1}: ${this.body(s.from).name} to ${this.body(s.to).name}, ${this.long(f.tof)}`, first, `v∞ ${km(s.out)} leaving, ${km(s.into)} km/s arriving${missed(f) && `; ${this.body(s.to).name} is ${missed(f)}`}`, leg + 1 === steps.length ? 'You are here' : 'Click to go back to it'];
+      return [`Step ${leg + 1}: ${this.body(s.from).name} to ${this.body(s.to).name}, ${this.long(f.tof)}`, first, `v∞ ${km(s.out)} leaving, ${km(s.into)} km/s arriving${missed(f) && `; ${this.body(s.to).name} is ${missed(f)}`}`, offText(orbit, view.look) || (leg + 1 === steps.length ? 'You are here' : 'Click to go back to it')];
     }
     const info = at?.pump !== undefined && this.pass ? passInfo(this.pass, at.pump, view.mu) : null;
     const speeds = speedsText(meets(orbit, this.bodies, view.mu), [this.here.place.id, ...(this.chosen?.to ?? []).map((b) => b.id)], view.noun);

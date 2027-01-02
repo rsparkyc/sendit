@@ -15,7 +15,7 @@ export { computePorkchopAsync, gridMinimum, PorkchopJob, type PorkchopGrid, type
 export { arrivalLeast, circular, curve, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, orbitThrough, passesNeeded, progradePumps, pumpAt, resonancePumps, vInfAt, type CurvePoint, type Meeting, type Orbit, type Ratio } from '../planning/tisserand';
 export { comeBack, flightOf, goals, goOn, hereOf, leaveOn, lineOf, reachOfPass, routeOf, slowest, THERE, type Flight, type Here, type Place, type Refusal, type RoutePlan, type Step, type Tour as Exploration } from '../planning/explore';
 export { searchRoutes, type Route, type RouteLeg, type RoutePlanet, type RouteQuery } from '../planning/routes';
-export { aimMiss, flyable, flightTimes, flungTime, lapsOn, legOrbits, NEAR_ORBIT, orbitMiss, searchChainDates, type DateSearch, type DateSearchResult, type LegAim, type TourAim } from '../planning/chain-search';
+export { aimMiss, flyable, flightTimes, flungTime, lapsOn, legOrbits, legPaths, NEAR_ORBIT, orbitMiss, searchChainDates, type DateSearch, type DateSearchResult, type LegAim, type TourAim } from '../planning/chain-search';
 export { findBody, minFlybyAltitude, parkingAltitude, type PlanningBody } from '../planning/bodies';
 export { memberOf, rootOf, systemOf, systemsOf, type Scale, type System, type SystemMember } from '../planning/system';
 export { propagate, setPropagator, type Propagator, type PlanningPropagateOptions } from '../planning/propagator';
