@@ -44,7 +44,7 @@ export class Explorer implements MapGuest {
   readonly head = el('label', {}, 'From ', this.from);
   private readonly trail = el('div', { className: 'pl-explore-trail', role: 'group', ariaLabel: 'Steps so far' });
   private readonly back = button('Step back', () => this.undo(), 'small', { title: 'Take back the last change to this exploration' });
-  private readonly findBtn = button('Find dates', () => void this.find(), 'small primary', { title: 'Find dates for this and make it the chain (one Undo step)' });
+  private readonly findBtn = button('Find dates', () => void this.find(), 'small primary', { title: 'Find dates on which the legs keep near these orbits, and make it the chain (one Undo step)' });
   readonly foot = el('div', { className: 'pl-explore-foot' }, this.trail, this.back, this.findBtn);
   readonly system: MapSystem;
   /** Set by the map: draw it anew. */

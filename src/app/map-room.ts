@@ -1,5 +1,5 @@
 /**
- * The room of a map of orbits (pass-map.ts) in a tab of the planner, the same for the Flyby chain and a tour of moons: the map in a
+ * The room of a map in a tab of the planner, the same for the Flyby chain (seen from above, and its Tisserand Graph) and a tour of moons: the map in a
  * strip over the part that scrolls (`.pl-scroll`), with what was found beside it in a wide window and at its place in that part in a
  * narrow one. Enlarged, the map is as large as the tab but for the start of what follows it, and scrolls away with all the rest, what
  * was found included: one thing scrolls. The sizes are in planner.css ("Enlarged").
@@ -48,7 +48,11 @@ export class MapRoom {
 
   /** Large, from its top; small again, the rest is where it was scrolled to. */
   enlarge(on: boolean): void {
-    if (on === this.big) return;
+    if (on === this.big) {
+      // (Another view that is large too may need less height, or more.)
+      if (on) this.keep(() => {});
+      return;
+    }
     const { strip, found } = this.parts;
     if (on) [this.under, this.aside] = [this.body.scrollTop, found.scrollTop];
     strip.classList.toggle('big', on);

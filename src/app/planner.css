@@ -242,7 +242,8 @@
 .pl-strip { flex: 0 0 clamp(120px, min(35cqh + 27px, 100% - 252px), 367px); min-height: 0; display: flex; border-bottom: 1px solid var(--edge); }
 /* Three views in one place, as wide in each, and over them their tabs. (27 px in the strip's height is for those; longer words go on two lines.) */
 .pl-views { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; background: #0b0f18; }
-.pl-map { --pad-l: 0px; --pad-r: 0px; --pad-t: 0px; --pad-b: 0px; position: relative; flex: 1 1 0; min-height: 0; }
+.pl-map { --pad-l: 0px; --pad-r: 0px; --pad-t: 0px; --pad-b: 0px; position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.pl-map-plot { position: relative; flex: 1 1 0; min-height: 0; }
 .pl-map-pic { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
 .plot-pan .pl-map-pic { cursor: grab; }
 .pl-map.grabbing .pl-map-pic { cursor: grabbing; }
@@ -253,9 +254,10 @@
 .pl-strip.where, .beside .pl-strip.where { flex-basis: clamp(147px, min(66cqh + 27px, 100% - 170px), 507px); }
 /* Enlarged, it has all there is above the footer but for the start of what follows, which says that there is more: the map scrolls away with the rest, and what was found is there too (map-room.ts, which also keeps the place scrolled to, not the browser by its own way). */
 :is(.pl-chain-main, .pl-tour-column):has(> .pl-strip.big) { overflow: hidden auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
-:is(.pl-chain-main, .pl-tour-column) > .pl-strip.where.big { flex: none; min-height: calc(100% - 44px); }
+:is(.pl-chain-main, .pl-tour-column) > .pl-strip.big { flex: none; min-height: calc(100% - 44px); }
 :is(.pl-chain-main, .pl-tour-column) > .pl-strip.big ~ .pl-scroll { flex: none; box-sizing: border-box; overflow: visible; }
-.pl-strip.big > .pl-views > .pl-where { flex: 1 0 auto; }
+.pl-strip.big > .pl-views > :is(.pl-where, .pl-map) { flex: 1 0 auto; }
+.pl-strip.big .pl-map-plot { min-height: 200px; }
 .pl-strip.big .pl-where { overflow: visible; }
 .pl-where, .pl-routes { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: thin; background: #0b0f18; }
 .beside .pl-views { contain: strict; flex: none; width: calc(clamp(240px, min(35cqh, 100cqw - 712px), 340px) - 1px); border-right: 1px solid var(--edge); }
@@ -277,6 +279,10 @@
 .pl-where-head > .pl-plot-zoom { position: static; flex: 0 0 46px; height: 22px; align-items: center; justify-content: flex-end; gap: 2px; margin-left: auto; }
 .pl-where-head > .pl-plot-zoom > .ui-btn { min-width: 22px; }
 .pl-where-head > .pl-plot-zoom ~ .ui-btn { margin-left: 0; }
+/* (As wide as the picture: a row as wide as what is in it gets no room for the zoom buttons in Safari while those are hidden, and "Enlarge" is then outside the map.) The top-down map's are over the corner of its picture, which its orbits leave free, at the place the Tisserand Graph's have: the map is small enough there. */
+.pl-strip:not(.big) .pl-map-head { position: absolute; z-index: 1; inset: 0 0 auto; box-sizing: border-box; min-height: calc(var(--ctl-h) + 8px); pointer-events: none; }
+.pl-map-head .ui-btn { pointer-events: auto; }
+.pl-map-head > .pl-plot-zoom:last-child { flex: none; margin-left: 0; }
 .pl-where-plot { position: relative; flex: 1 1 0; min-height: 130px; display: flex; }
 .pl-where-pic { position: relative; flex: 1 1 0; outline-offset: -2px; touch-action: none; user-select: none; -webkit-user-select: none; }
 .pl-zoom-box { position: absolute; box-sizing: border-box; border: 1.5px solid #fff; outline: 1px solid #0b0f18; background: rgb(255 255 255 / 0.14); pointer-events: none; }
@@ -328,7 +334,7 @@
 .pl-route-row > .pl-route-more { flex-basis: 100%; min-height: 2lh; }
 /* Of earlier dates: the ones now shown are still being loaded. (Not for a moment only.) */
 .pl-map-pic, .pl-where-pic, .pl-where-text, .pl-pass-pic, .pl-result-body, .pl-flyby-card > .ui-fold { transition: opacity 0.15s; }
-.waiting > :is(.pl-map-pic, .pl-pass-pic, .ui-fold, .pl-result-body), .waiting :is(.pl-where-pic, .pl-where-text) { opacity: 0.35; transition-delay: 0.1s; }
+.waiting > :is(.pl-pass-pic, .ui-fold, .pl-result-body), .waiting :is(.pl-map-pic, .pl-where-pic, .pl-where-text) { opacity: 0.35; transition-delay: 0.1s; }
 .pl-card-title { font-weight: 600; }
 .pl-verdict { font-weight: 600; }
 /* A flyby's numbers: a longer number must not leave its label less room, which could then take another line. */
@@ -424,7 +430,7 @@
 .pl-tour-offer[hidden] { display: none; }
 .pl-tour-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--sp-2); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-small); color: var(--text-2); border-bottom: 1px solid var(--edge); }
 .pl-tour-head > b { font-size: var(--fs-text); font-weight: 600; color: var(--text); }
-.pl-moons .pl-strip.where { flex-basis: clamp(140px, min(48cqh, 100% - 170px), 420px); }
+.pl-moons .pl-strip.where:not(.big) { flex-basis: clamp(140px, min(48cqh, 100% - 170px), 420px); }
 .pl-tour-column { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .pl-tour-found { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
 /* Two columns: the map over the goal, and all that was found, which scrolls by itself. */

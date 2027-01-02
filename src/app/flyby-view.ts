@@ -154,12 +154,27 @@ export function bodyColor(id: string): string {
   return others.get(id) ?? '#a9b0bd';
 }
 
-/** Points (x, y in the plane looked down on) along a Kepler arc from state (r, v) over dt seconds. */
-function arc(r: V3, v: V3, dt: number, mu: number, n: number, plane?: Plane): [number, number][] {
-  const pts: [number, number][] = [];
-  for (let i = 0; i <= n; i++) {
-    const p = i === 0 ? r : keplerPropagate(r, v, (dt * i) / n, mu).r;
-    pts.push(toPlane(p, plane));
+/** Between two points of a curve drawn the direction from the center turns no more than this, rad: no corners show where the map is large and zoomed in. */
+const FINE = 3 / DEG;
+/**
+ * Points (x, y in the plane looked down on) along a Kepler arc from state (r, v) over dt seconds: n steps of equal time, and with `fine`
+ * more where it turns fast, as a leg from the outermost planets does at its closest to the center.
+ */
+function arc(r: V3, v: V3, dt: number, mu: number, n: number, plane?: Plane, fine = true): [number, number][] {
+  const at = (t: number): V3 => (t === 0 ? r : keplerPropagate(r, v, t, mu).r);
+  const pts: [number, number][] = [toPlane(r, plane)];
+  const on = (ta: number, a: V3, tb: number, b: V3, depth: number): void => {
+    if (fine && depth < 8 && turnAngle(a, b) > FINE) {
+      const t = (ta + tb) / 2, m = at(t);
+      on(ta, a, t, m, depth + 1);
+      on(t, m, tb, b, depth + 1);
+    } else pts.push(toPlane(b, plane));
+  };
+  let from = r;
+  for (let i = 1; i <= n; i++) {
+    const to = at((dt * i) / n);
+    on((dt * (i - 1)) / n, from, (dt * i) / n, to, 0);
+    from = to;
   }
   return pts;
 }
@@ -181,6 +196,8 @@ type Points = readonly (readonly [number, number])[];
 export interface ChainScene {
   orbits: { id: string; pts: Points }[];
   legs: Points[];
+  /** The legs at steps of equal time, for where their names go. */
+  steps: Points[];
   /** Farthest that the planets' orbits, and the legs, are from the sun along either axis. */
   orbitExt: number;
   legExt: number;
@@ -213,18 +230,19 @@ export function chainScene(p: ChainPicture, memo: SceneMemo = new Map()): ChainS
     const period = a > 0 ? 2 * Math.PI * Math.sqrt((a * a * a) / p.muSun) : 0;
     if (period > 0) orbits.push({ id, pts: curve(`${id},${Math.floor(p.times[i] / ORBIT_KEEP)}`, () => arc(s.slice(0, 3), s.slice(3, 6), period, p.muSun, 120, p.plane)) });
   });
-  const legs = p.result.legs.map((l, i) => {
+  const leg = (l: ChainResult['legs'][number], i: number, fine: boolean): Points => {
     const r0 = l.arc?.r ?? p.states[i].slice(0, 3);
     if (p.gaps?.[i]) {
       const [a, b] = [toPlane(r0, p.plane), toPlane(p.states[i + 1], p.plane)];
       return [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b] as Points;
     }
     // Enough points per revolution that multi-revolution loops and resonant orbits stay smooth.
-    return Number.isFinite(l.v1[0]) ? curve(`${p.seq[i]},${l.t0},${l.t1},${l.v1.join()}`, () => arc(r0, l.v1, l.arc?.tof ?? l.t1 - l.t0, p.muSun, 80 * (1 + l.revs), p.plane)) : [toPlane(r0, p.plane), toPlane(p.states[i + 1], p.plane)];
-  });
+    return Number.isFinite(l.v1[0]) ? curve(`${fine},${p.seq[i]},${l.t0},${l.t1},${l.v1.join()}`, () => arc(r0, l.v1, l.arc?.tof ?? l.t1 - l.t0, p.muSun, 80 * (1 + l.revs), p.plane, fine)) : [toPlane(r0, p.plane), toPlane(p.states[i + 1], p.plane)];
+  };
+  const [legs, steps] = [true, false].map((fine) => p.result.legs.map((l, i) => leg(l, i, fine)));
   memo.clear();
   for (const [k, v] of used) memo.set(k, v);
-  return { orbits, legs, orbitExt: reach(orbits.map((o) => o.pts)), legExt: reach(legs) };
+  return { orbits, legs, steps, orbitExt: reach(orbits.map((o) => o.pts)), legExt: reach(legs) };
 }
 
 /** Half-width the map covers for a scene (see steadyExtent): the orbits with a margin, and in steps more for legs beyond them. */
@@ -271,7 +289,7 @@ function roundLength(m: number): number {
 }
 
 /** How to draw the map: its size, px; how much of the plane it covers; and the leg being changed (0-based), or -1. */
-export interface MapView { w: number; h: number; ext?: number; active?: number; /** Zoomed: what of the plane is shown, m (as wide for its height as the map). */ view?: PlotView }
+export interface MapView { w: number; h: number; ext?: number; active?: number; /** Zoomed: what of the plane is shown, m (as wide for its height as the map). */ view?: PlotView; /** What lies over its top right corner, px. */ corner?: { w: number; h: number } }
 
 /** Dots this close together, px, and so many of them, have one label: the planets near the Sun on a map with Pluto on it. */
 const CLOSE = 10;
@@ -297,7 +315,7 @@ function numbers(g: readonly number[]): string {
 }
 
 /** Top-down SVG of the chain: the central body, its members' orbits, Lambert legs, encounter markers. Centered, however wide it is. */
-export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, view }: MapView = { w: 420, h: 420 }, scene = chainScene(p)): string {
+export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, view, corner }: MapView = { w: 420, h: 420 }, scene = chainScene(p)): string {
   const legs = p.result.legs;
   const ext = given ?? chainExtent(scene);
   const k = view ? w / (view.x[1] - view.x[0]) : Math.min(w, h) / 2 / ext;
@@ -320,13 +338,13 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, view 
     const kind = res ? 'resonant' : l.revs > 0 ? 'multirev' : 'lambert';
     out.push(`<path class="pl-leg" data-leg="${i + 1}" data-kind="${kind}"${i === active ? ' data-active="true"' : ''} d="${path(pts)}${res && res.ratio !== 'half' && ok ? 'Z' : ''}" fill="none" stroke="${col}" stroke-width="${i === active ? 3.5 : 1.75}"${active >= 0 && i !== active ? ' stroke-opacity="0.55"' : ''}${ok ? '' : ' stroke-dasharray="6 4"'}/>`);
   });
-  // The dots first, then their names, then the legs', each clear of all before it. (Zoomed, the buttons for that are at the top right.)
+  // The dots first, then their names, then the legs', each clear of all before it.
   const flyIdx = new Map(p.result.flybys.map((f, i) => [i + 1, f]));
   const at = p.seq.map((_, i): [number, number] => {
     const [x, y] = toPlane(p.states[i], p.plane);
     return [sx(x), sy(y)];
   });
-  const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...(view ? [{ x: w - 165, y: 0, w: 165, h: 32 }] : []), ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
+  const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...(corner ? [{ x: w - corner.w, y: 0, ...corner }] : []), ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
   const crowd = crowds(at);
   p.seq.forEach((id, i) => {
     const [x, y] = at[i];
@@ -341,7 +359,7 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, view 
     if (to) text(to, label);
     out.push('</g>');
   });
-  scene.legs.forEach((pts, i) => {
+  scene.steps.forEach((pts, i) => {
     const l = legs[i];
     const res = l.resonant;
     const name = `Leg ${i + 1}${res ? ` (${res.ratio === 'half' ? 'half-period' : res.ratio})` : l.revs > 0 ? ` (${l.revs} rev${l.revs > 1 ? 's' : ''})` : ''}${p.gaps?.[i] ? ': not one arc' : ''}`;

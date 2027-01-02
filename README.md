@@ -776,7 +776,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     - Nothing is worked out before the tab is opened. Then the page asks for the planet positions around the stops first, so that the map, the Tisserand Graph and the tables do not wait for those of the plots, and it
       evaluates the chain itself: the planner's worker would need a copy of the positions for all of it.
   - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and Tisserand Graph.
-    "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls (in a narrow window those are right under them),
+    "Enlarge" makes the Chain map or the Tisserand Graph as large as the tab; "Smaller" takes that back. Each remembers its own size while another view is looked at, as they are for different things: one may be wanted large and the other beside the results.
+    Routes, a list, always has its usual size. Enlarged, the tabs share a line with the map's own controls (in a narrow window those are right under them),
     and it scrolls away with the rest of the tab, which is under it: the stops, the plots and the results.
   - The Tisserand Graph tab, over the pinned map (`PassMap` in `pass-map.ts`, math in `src/planning/tisserand.ts`)
     puts a map of orbits in its place: closest to the Sun across, farthest up. Every planet from Mercury to Pluto has its
@@ -799,6 +800,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
       An orbit crosses a circle twice, so all ways to fly the steps that meet the planets are kept (`Way`), and the time shown is that of the shortest: it can change with a later step.
     - The chain, its dates and the plan are not touched; "Explore" again shows the chain, and what was explored is kept until the page is left. "Find dates" looks for dates for the steps as the Routes tab does for a route
       (same workers), and only when there are some makes them the chain: one Undo step. With none it says why and all stays.
+      It looks first for dates on which every leg is near the orbit picked for it, also farther away, and only when there are none for the cheapest, as the Routes tab does (`TourAim` in `chain-search.ts`).
+      Two orbits are compared as the map shows them, by the speeds of circles at their closest and farthest distances (√(μ/r)): the two differences added, as part of that speed at the closest distance explored, are the miss
+      (`orbitMiss`), which is the same in any system. Near is up to 0.1 for every leg (`NEAR_ORBIT`): the map has planets on circles, and Mercury is really a fifth nearer or farther. Up to there a miss costs the search little, so the cheaper of tours about as near wins.
+      A leg may go around up to twice more on its orbit when that takes no longer than two years of its slower planet (`lapsOn`): the orbit is the same, and a planet that is not there at first can be there then.
+      For Earth, Venus, 3:4 Venus, 2:3 Venus, Mercury, Venus explored with its last legs at 0.25 × 0.74 and 0.25 × 0.73 AU, departures of 2028 to 2032: cheapest 4.74 km/s with those legs at 0.45 × 0.94 and 0.45 × 1.00 AU;
+      near 4.40 km/s with them at 0.25 × 0.75 and 0.25 × 0.80, each after two more revolutions (which the search for the cheapest does not try). Other years take up to 1.5 km/s more.
+      The status says which of the two it was: that every leg is near, and which go around more often; or that these are the cheapest and the orbits differ, with each leg's orbit beside the one explored (`explored-text.ts`).
+      On the map the legs as explored then lie faintly behind those found, joined to them by dashes. They are kept with the chain as a planned leg's v∞ are: other dates leave them, another stop or leg setting takes them away, and Undo brings them back; while exploring they are hidden.
       Once the tour as explored would end after the planet positions do, the map's text says both dates: only faster ways can have dates then. When even the least flight times do not fit, "Find dates" says so at once and does not search.
   - Any other point of that map is an orbit too, best where the lines of two planets cross. Pointing says its period, the v∞ at each planet it meets, and whether
     the pass looked at gives it. A click chooses it, and the row below lists the legs it can be (`leg-choice.ts`): between two stops that are neighbors already, or with
@@ -932,8 +941,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the same frame as the plots, so they follow a drag. Their scales go in steps (`steadyExtent`), so a planet keeps its
     size while its pass moves; a very distant pass is off the picture and says so. While planet positions load they
     show the earlier dates dimmed.
-    It zooms as the plots do (the same `PlotAxes`: drag a box, ⌘ or Ctrl + scroll, Zoom out and Reset zoom), up to 60 times: on a map with Pluto on it the planets near the Sun are a few pixels apart.
-    Four or more dots that close together have one label, their numbers ("1–11"); zoomed in, each has its name.
+    It zooms as the plots do (the same `PlotAxes`: drag a box, ⌘ or Ctrl + scroll, Zoom out and Reset zoom, which are signs here as on the Tisserand Graph), up to 60 times: on a map with Pluto on it the planets near the Sun are a few pixels apart.
+    Four or more dots that close together have one label, their numbers ("1–11"); zoomed in, or with the map enlarged and room enough, each has its name.
+    It is drawn anew at every size, with text as large as before. Zoomed, another size (enlarged, smaller again, the window dragged) shows the same place as closely, by the map's shorter side (`resizedView`), and so do the steps back.
+    Its buttons are at the place the Tisserand Graph's have: over the corner of the small picture, which the orbits leave empty and the labels keep clear of, and on the line of the tabs when it is enlarged.
   - A close-up is in the pass's own plane (the one of v∞ in and out), to scale, turned so that the planet's motion about the
     Sun (or whatever the chain goes around) is up, and seen from the side that has the Sun on the left (`passFrame`). So passes
     can be compared: a closest approach in the upper half is ahead of the planet and takes speed off, one in the lower half is

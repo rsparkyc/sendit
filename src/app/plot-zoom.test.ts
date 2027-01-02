@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boxView, fitView, glide, labelSpot, panSpan, REST_MS, revealView, snapStep, wheelFactor, WheelTurn, ZoomHistory, zoomSpan, type AxisLimits, type PlotView, type Span } from './plot-zoom';
+import { boxView, fitView, glide, labelSpot, panSpan, REST_MS, resizedView, revealView, snapStep, wheelFactor, WheelTurn, ZoomHistory, zoomSpan, type AxisLimits, type PlotView, type Span } from './plot-zoom';
 
 const L: AxisLimits = { lo: 0, hi: 1000, min: 10, max: 600 };
 const turn = (deltaY: number, deltaMode = 0, ctrlKey = false) => wheelFactor({ deltaY, deltaMode, ctrlKey });
@@ -226,6 +226,43 @@ describe('axes for a box, a point, a step back', () => {
     h.leave(view([0, 1], [0, 1]), 'pan');
     h.forget();
     expect(h.home).toBeNull();
+  });
+});
+
+describe('a map whose picture changes its size', () => {
+  const small = { w: 340, h: 340 }, large = { w: 2400, h: 900 };
+  /** All of a map 100 to either side of its center along the shorter side of the picture. */
+  const whole = ({ w, h }: { w: number; h: number }): PlotView => {
+    const k = 100 / Math.min(w, h);
+    return { x: [-k * w, k * w], y: [-k * h, k * h] };
+  };
+  const limits = (s: { w: number; h: number }) => {
+    const axis = ([lo, hi]: Span): AxisLimits => ({ lo, hi, min: (hi - lo) / 60, max: hi - lo });
+    const v = whole(s);
+    return { x: axis(v.x), y: axis(v.y) };
+  };
+  const near = (a: PlotView, b: PlotView) => { for (const k of ['x', 'y'] as const) for (const i of [0, 1]) expect(a[k][i]).toBeCloseTo(b[k][i], 9); };
+
+  it('keeps the place in its middle and its scale for the shorter side, and is as it was on the way back', () => {
+    const v: PlotView = { x: [10, 30], y: [-45, -25] };
+    const to = resizedView(v, small, large, limits(large));
+    near(to, { x: [20 - (10 * 2400) / 900, 20 + (10 * 2400) / 900], y: [-45, -25] });
+    near(resizedView(to, large, small, limits(small)), v);
+  });
+
+  it('the whole map stays the whole map, and a place the smaller one does not reach is brought into it', () => {
+    near(resizedView(whole(small), small, large, limits(large)), whole(large));
+    const aside: PlotView = { x: [200 - (10 * 2400) / 900, 200 + (10 * 2400) / 900], y: [0, 20] };
+    near(resizedView(aside, large, small, limits(small)), { x: [80, 100], y: [0, 20] });
+  });
+
+  it('the steps back are in axes for the new size', () => {
+    const h = new ZoomHistory();
+    h.leave(whole(small), 'box');
+    h.leave({ x: [0, 50], y: [0, 50] }, 'box');
+    h.refit((v) => resizedView(v, small, large, limits(large)));
+    near(h.home!, whole(large));
+    near(h.back({ x: [0, 20], y: [0, 7.5] })!, { x: [25 - (25 * 2400) / 900, 25 + (25 * 2400) / 900], y: [0, 50] });
   });
 });
 

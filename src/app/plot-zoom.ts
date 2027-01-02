@@ -168,6 +168,16 @@ export function fitView(v: PlotView, points: readonly PlotPoint[], L: PlotLimits
   return x === v.x && y === v.y ? v : { x, y };
 }
 
+/**
+ * The axes of a map (one scale both ways) whose picture goes from one size to another, px: the same place in its middle, and as much from end
+ * to end of the shorter side. So the whole map stays the whole map, and back at the first size it is as it was.
+ */
+export function resizedView({ x, y }: PlotView, was: { w: number; h: number }, now: { w: number; h: number }, L: PlotLimits): PlotView {
+  const k = ((x[1] - x[0]) / was.w) * (Math.min(was.w, was.h) / Math.min(now.w, now.h)) / 2;
+  const axis = ([a, b]: Span, size: number, l: AxisLimits): Span => within([(a + b) / 2 - k * size, (a + b) / 2 + k * size], l);
+  return { x: axis(x, now.w, L.x), y: axis(y, now.h, L.y) };
+}
+
 /** The value nearest to `v` among v0, v0 + step, v0 - step, ... that lies in [lo, hi]; NaN when none does. */
 export function snapStep(v: number, v0: number, step: number, lo: number, hi: number): number {
   const eps = 1e-9;
@@ -223,6 +233,11 @@ export class ZoomHistory {
     this.past.length = i;
     this.last = null;
     return to;
+  }
+
+  /** The picture has another size: the same steps, in axes for that. */
+  refit(to: (v: PlotView) => PlotView): void {
+    this.past = this.past.map(to);
   }
 
   clear(): void {
