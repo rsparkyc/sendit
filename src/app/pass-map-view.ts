@@ -10,7 +10,7 @@ import { esc } from './dom';
 import { systemView, type MapAxes, type MapBody, type MapLook, type SystemView } from './system-view';
 import type { PlotLimits, PlotPoint, PlotView } from './plot-zoom';
 import { bodyColor, CHAR, labeler, LINE, type Box } from './flyby-view';
-import { arrivalLeast, ballisticPeriapsis, circular, curve, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, orbitThrough, passesNeeded, progradePumps, pumpAt, resonancePumps, vInfAt, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
+import { arrivalLeast, ballisticPeriapsis, circular, curve, legOrbits, meetingAt, onePass, orbitAt, orbitMeeting, orbitPeriod, passesNeeded, progradePumps, pumpAt, resonancePumps, vInfAt, type ChainResult, type CurvePoint, type Meeting, type Orbit, type Ratio } from './planning-layer';
 
 const DEG = 180 / Math.PI;
 
@@ -69,7 +69,7 @@ const size = (v: readonly number[]) => Math.hypot(v[0], v[1], v[2]);
 
 export function passScene(d: PassMapData): PassScene {
   const { result: r, muSun: mu, stops, stop } = d;
-  const legs = r.legs.map((l, i) => (Number.isFinite(l.v1[0]) ? orbitThrough(l.arc?.r ?? r.states[i].slice(0, 3), l.v1, mu) : null));
+  const legs = legOrbits(r, mu);
   const launch = stop === 0;
   const f = r.flybys[stop - 1];
   const [vInf, speed] = launch ? [r.departureVInf, size(r.departureVInf)] : [f?.vInfIn, f?.vInfInMag];
@@ -532,6 +532,8 @@ export interface MapPoint {
   to?: { id: string; w: number };
   /** It lies under all others, and is only pointed at where there is none: where the player is, which another point may be at too. */
   under?: boolean;
+  /** Drawn faintly: it is there to compare with. */
+  faint?: boolean;
   /** Its class in the drawing, and what is said of it there. */
   cls: string;
   data?: Readonly<Record<string, string | number>>;
@@ -633,7 +635,7 @@ export function overlaySvg(l: MapLayers, v: MapSystem, f: MapFrame, at: Spot | n
   const of = (shape: MapPoint['shape']) => up.filter((q) => q.p.shape === shape);
   const named = (p: MapPoint) => `class="${p.cls}"${Object.entries(p.data ?? {}).map(([k, t]) => ` data-${k}="${esc(String(t))}"`).join('')}`;
   const look = (p: MapPoint) => `fill="${p.hollow ? DARK : p.color}" stroke="${p.hollow ? p.color : p.dark ? DARK : '#fff'}" stroke-width="1.5"`;
-  const badge = (p: MapPoint, [px, py]: [number, number]) => `<g ${named(p)}><circle cx="${fx(px)}" cy="${fx(py)}" r="${p.size}" fill="#1b2233" stroke="#fff" stroke-width="1.5"/>${label(px, py + 4, esc(p.label ?? ''), 'leg', 'text-anchor="middle"')}</g>`;
+  const badge = (p: MapPoint, [px, py]: [number, number]) => `<g ${named(p)}${p.faint ? ' opacity="0.5"' : ''}><circle cx="${fx(px)}" cy="${fx(py)}" r="${p.size}" fill="#1b2233" stroke="#fff" stroke-width="1.5"/>${label(px, py + 4, esc(p.label ?? ''), 'leg', 'text-anchor="middle"')}</g>`;
   for (const { p, at } of of('badge')) if (p.under) out.push(badge(p, at));
   for (const { p, at: [px, py] } of of('dot')) out.push(`<circle ${named(p)} cx="${fx(px)}" cy="${fx(py)}" r="${fx(p.size)}" ${look(p)}/>`);
   for (const { p, at: [px, py] } of of('diamond')) {

@@ -47,6 +47,26 @@ describe('Tisserand Graph', () => {
     expect(p.pump).toBeCloseTo(1.4, 9);
   });
 
+  it('the legs as explored lie faintly under the others, joined to those flown, and only of that chain', () => {
+    const were = [{ rp: 0.5 * AU, ra: 1.0 * AU }, { rp: 0.25 * AU, ra: 0.9 * AU }];
+    const l = passLayers(s, d, WORDS, null, were);
+    const faint = l.points.filter((p) => p.faint);
+    expect(faint.map((p) => [p.key, p.label, p.orbit])).toEqual([['explored:1', '1', were[0]], ['explored:2', '2', were[1]]]);
+    expect(l.ways!.map(({ from, to }) => [from, to])).toEqual(were.map((o, i) => [o, s.legs[i]]));
+    expect(l.alt).toContain('as explored');
+    const svg = overlaySvg(l, { ...WORDS, mu: MU, bodies: [...d.bodies] }, f, null);
+    expect(svg.match(/class="pl-map-explored"[^>]* opacity="0.5"/g)).toHaveLength(2);
+    expect(svg.match(/class="pl-map-leg"/g)).toHaveLength(2);
+    expect(svg.indexOf('pl-map-explored')).toBeLessThan(svg.indexOf('pl-map-leg'));
+    // They can be pointed at; where a leg flown is at the same place, that one is meant.
+    const { x, y } = mapScale(f);
+    expect(pointed(l, g, f, x(were[1].rp), y(were[1].ra))).toEqual(spotOf(faint[1]));
+    const same = passLayers(s, d, WORDS, null, s.legs as Orbit[]);
+    expect(pointed(same, g, f, x(s.legs[0]!.rp), y(s.legs[0]!.ra))!.key).toBe('leg:1');
+    // Of a chain with more or fewer legs, or not explored: none.
+    for (const other of [[were[0]], []]) expect(passLayers(s, d, WORDS, null, other).points.some((p) => p.faint)).toBe(false);
+  });
+
   it('pointing: a return, the crossing of two planets\' lines, the line, any other orbit, or none', () => {
     const p = s.pass!;
     const { x, y } = mapScale(f);

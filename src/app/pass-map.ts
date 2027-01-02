@@ -403,8 +403,10 @@ export interface PassMapHost {
   enlarge(on: boolean): void;
 }
 
-/** A leg planned from here: what was asked, and between which planets. */
-export interface Asked { aim: LegAim; orbit: Orbit }
+/** What the chain was asked to be: a leg planned from here, by its v∞ and orbit; or a tour explored, by the orbits of its legs. It goes with the chain: another stop or leg ends it, and Undo brings it back. */
+export type Asked = { aim: LegAim; orbit: Orbit } | { explored: readonly Orbit[] };
+/** The leg asked for, if it is one. */
+export const askedLeg = (a: Asked | null) => (a && 'aim' in a ? a : null);
 /** What the dates shown are to what was asked: dates for it are being looked for (these are still the ones before), the ones found, or neither. */
 export type Answer = 'looking' | 'found' | 'now';
 
@@ -418,7 +420,7 @@ function roomFor({ system, noun, about, look, long }: SystemView): string[][] {
   // (Of the outer ones, the innermost first off the map last.)
   const off = names.slice(-5, -1).reverse().join(', ');
   return [
-  ['Leg 88, as flown', `Thick line: one pass of ${M}, v∞ 88.88 km/s`, `Leaving ${M} at v∞ 88.88 km/s, any direction`, `${size} ${look.unit.unit}, period ${period}`],
+  ['Leg 88, as explored', `Thick line: one pass of ${M}, v∞ 88.88 km/s`, `Leaving ${M} at v∞ 88.88 km/s, any direction`, `${size} ${look.unit.unit}, period ${period}`],
   ['White dots come back, diamonds go on: click one', `Diamonds are ${noun}s in reach: click one`, `v∞ ${met} km/s${names.length > 4 ? `, and ${names.length - 4} more` : ''}`, `8:8, back at ${M} after ${period}`],
   [`Or click where two ${noun}s’ lines cross: that orbit goes between them`, `v∞ ${met} km/s${names.length > 4 ? `, and ${names.length - 4} more` : ''}`, `v∞ at ${M} 88.88 to 88.88 km/s, by orbit`, `${M} gives v∞ 88.88 now, this needs 88.88: the dates before it will change`, `Asked v∞ 88.88 at ${M}, 88.88 at ${M}; found 88.88 and 88.88 km/s`],
   ['One pass at 88,888,888 km radius. Click to add it', `Click to add ${M} as stop 88`, `Off the map: ${off}`, 'Click to choose this orbit'],
@@ -429,11 +431,12 @@ const NOTHING = 'Choose an orbit on the map first';
 
 const markKey = (q: Ratio) => `return:${q.m}:${q.n}`;
 
-/** What the Tisserand Graph has on the map: what the pass (or launch) looked at can do, where that goes, and the legs as flown. */
-export function passLayers(s: PassScene, d: Pick<PassMapData, 'stops' | 'stop'>, { look, about, noun }: Pick<SystemView, 'look' | 'about' | 'noun'>, chosen: Pick<Spot, 'orbit' | 'ids'> | null = null): MapLayers {
+/** What the Tisserand Graph has on the map: what the pass (or launch) looked at can do, where that goes, and the legs as flown; faintly behind them, and joined to them, the legs as `explored`. */
+export function passLayers(s: PassScene, d: Pick<PassMapData, 'stops' | 'stop'>, { look, about, noun }: Pick<SystemView, 'look' | 'about' | 'noun'>, chosen: Pick<Spot, 'orbit' | 'ids'> | null = null, explored: readonly Orbit[] = []): MapLayers {
   const p = s.pass;
   const here = d.stops[d.stop];
   const color = bodyColor(here?.id ?? '');
+  const were = explored.length === s.legs.length ? explored : [];
   const points: MapPoint[] = [
     ...(p?.marks ?? []).map(({ m, n, rp, ra, pump, passes }): MapPoint => {
       const one = passes === 1;
@@ -445,11 +448,13 @@ export function passLayers(s: PassScene, d: Pick<PassMapData, 'stops' | 'stop'>,
     }),
     // (Its orbit can be chosen, as any other.)
     ...s.legs.flatMap((o, i): MapPoint[] => (o ? [{ key: `leg:${i + 1}`, orbit: { rp: o.rp, ra: o.ra }, shape: 'badge', color: '#fff', size: 7.5, label: String(i + 1), takes: true, cls: 'pl-map-leg', data: { leg: i + 1 } }] : [])),
+    ...were.map(({ rp, ra }, i): MapPoint => ({ key: `explored:${i + 1}`, orbit: { rp, ra }, shape: 'badge', color: '#fff', size: 7.5, label: String(i + 1), takes: true, under: true, faint: true, cls: 'pl-map-explored', data: { leg: i + 1 } })),
   ];
   return {
-    alt: `Orbits by their closest and farthest from ${about}, with each ${noun}’s lines of equal v∞, and those ${p?.launch ? 'a launch from' : 'a pass of'} ${here?.name} can give`,
+    alt: `Orbits by their closest and farthest from ${about}, with each ${noun}’s lines of equal v∞, and those ${p?.launch ? 'a launch from' : 'a pass of'} ${here?.name} can give${were.length ? ', and faintly the legs as explored' : ''}`,
     strong: new Set([...d.stops.map((b) => b.id), ...(p?.targets ?? []).filter((t) => t.passes === 1).map((t) => t.id), ...(chosen?.ids ?? [])]),
-    home: here?.id, points, passes: p ? [{ pass: p, color, whole: true }] : [], main: p, chosen: chosen?.orbit ?? null, any: true,
+    home: here?.id, points, passes: p ? [{ pass: p, color, whole: true }] : [], main: p,
+    ways: were.flatMap((from, i) => { const to = s.legs[i]; return to ? [{ from, to, color: '#8b93a5', planned: true }] : []; }), chosen: chosen?.orbit ?? null, any: true,
   };
 }
 
@@ -605,11 +610,17 @@ export class PassMap {
   private draw(): void {
     if (this.exploring) return;
     const { d, s } = this.shown!;
-    this.map.update(this.host.view, passLayers(s, d, this.host.view, this.chosen ?? this.asked));
+    this.map.update(this.host.view, passLayers(s, d, this.host.view, this.chosen ?? askedLeg(this.asked), this.explored));
+  }
+
+  /** The legs as explored, when the chain came of that. */
+  private get explored(): readonly Orbit[] {
+    return this.asked && 'explored' in this.asked ? this.asked.explored : [];
   }
 
   private read(at: Spot | null): string[] {
     const { d, s } = this.shown!;
+    if (at?.key?.startsWith('explored:')) return [`Leg ${at.key.slice(9)}, as explored`, this.sizes(at.orbit, orbitPeriod(at.orbit, d.muSun)), this.speeds(at.orbit), 'Click to choose this orbit'];
     const leg = at && this.flown(at);
     if (at?.pump !== undefined) {
       const info = passInfo(s.pass!, at.pump, d.muSun);
@@ -635,7 +646,7 @@ export class PassMap {
     return [
       s.pass.launch ? `Leaving ${here} at v∞ ${km(s.pass.w)} km/s, any direction` : `Thick line: one pass of ${here}, v∞ ${km(s.pass.w)} km/s`,
       ...this.clicks(s.pass),
-      this.askedText() ?? `Or click where two ${this.host.view.noun}s’ lines cross: that orbit goes between them`,
+      this.askedText() ?? (this.explored.length ? 'Faint numbers: the legs as explored' : null) ?? `Or click where two ${this.host.view.noun}s’ lines cross: that orbit goes between them`,
       ...(off.length ? [`Off the map: ${off.join(', ')}`] : []),
     ];
   }
@@ -643,7 +654,7 @@ export class PassMap {
   /** The leg planned here: asked against found. (While dates are looked for, the chain has those from before: nothing is found yet.) */
   private askedText(): string | null {
     const { d } = this.shown!;
-    const { aim } = this.asked ?? {};
+    const aim = askedLeg(this.asked)?.aim;
     if (!aim || !d.stops[aim.leg + 1]) return null;
     const [out, into] = legSpeeds(d.result, aim.leg);
     return `Asked v∞ ${km(aim.out)} at ${d.stops[aim.leg].name}, ${km(aim.in)} at ${d.stops[aim.leg + 1].name}; ${this.answer === 'looking' ? 'looking for dates' : `${this.answer} ${km(out)} and ${km(into)} km/s`}`;

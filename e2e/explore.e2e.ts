@@ -1,5 +1,6 @@
 /** Exploring on the Tisserand Graph of the Flyby chain tab: a tour made up by clicking, with no destination, then dates for it. */
 import { expect, test, type Locator, type Page } from './test';
+import { TOUR_LINK } from '../src/app/tour-fixture';
 import { atRest, mapView, measure, zoomAt } from './orbit-map';
 import { toolButton } from './windows';
 
@@ -10,12 +11,12 @@ test.describe.configure({ lock: 'planner' });
 const stops = (pl: Locator) => pl.locator('.pl-stop').evaluateAll((rows) => rows.map((r) => [r.querySelector('select')!.value, r.querySelector<HTMLInputElement>('.ui-time input')!.value].join(' ')));
 
 /** The Flyby chain tab on its Tisserand Graph, with room; the errors the page had. */
-async function graph(page: Page): Promise<{ pl: Locator; errors: string[] }> {
+async function graph(page: Page, link = ''): Promise<{ pl: Locator; errors: string[] }> {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.setViewportSize({ width: 1440, height: 950 });
-  await page.goto('http://localhost:4173/');
+  await page.goto(`http://localhost:4173/${link}`);
   await page.waitForFunction(() => (window as any).sendit?.store.get().replayStatus === 'idle', null, { timeout: 120_000 });
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
@@ -169,6 +170,155 @@ test('exploring: from planet to planet by clicking, back and another way; the ch
   await pl.getByRole('button', { name: /^Undo/ }).click();
   expect(await stops(pl)).toEqual(chain);
   await expect(pl.getByRole('button', { name: /^Undo/ })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test('dates for a tour explored low to the Sun keep near its orbits; the map shows both, until the chain is another; with none near it says so', async ({ page }) => {
+  const { pl, errors } = await graph(page);
+  const MAP = ['chainUi', 'where', 'map'];
+  const where = pl.locator('.pl-where');
+  const text = pl.locator('.pl-where-text .pl-room > :last-child'), status = pl.locator('.pl-chain-status');
+  const trail = pl.getByRole('group', { name: 'Steps so far' }).locator('button, b');
+  const explore = pl.getByRole('button', { name: 'Explore', exact: true }), undo = pl.getByRole('button', { name: /^Undo/ });
+  const were = pl.locator('.pl-map-explored'), legs = pl.locator('.pl-map-leg');
+  const chain = await stops(pl);
+  /** Where an orbit is on the page, AU. */
+  const spot = async (rp: number, ra: number) => {
+    await atRest(page, MAP);
+    await measure(where, []);
+    return pl.locator('.pl-where-pic').evaluate((e, [rp, ra]) => {
+      const f = (window as any).sendit.planner.chainUi.where.map.frame(), b = e.getBoundingClientRect(), s = (v: number) => -1 / Math.sqrt(v * 149597870700);
+      const { x: X, y: Y } = f.view;
+      return [b.left + f.l + ((s(rp) - X[0]) / (X[1] - X[0])) * (f.r - f.l), b.top + f.b - ((s(ra) - Y[0]) / (Y[1] - Y[0])) * (f.b - f.t)] as [number, number];
+    }, [rp, ra]);
+  };
+  const names = ['Earth'];
+  const go = async (at: [number, number], name: string) => {
+    await page.mouse.click(...at);
+    await page.mouse.move(2, 2);
+    names.push(name);
+    await expect(trail).toHaveText(names);
+  };
+  const mark = async (ratio: string) => { await measure(where, []); return (await measure(where, [`.pl-mark[data-ratio="${ratio}"]`]))[0].at; };
+  await explore.click();
+  await pl.getByRole('button', { name: /^Enlarge/ }).click();
+  await go(await spot(0.52, 1.005), 'Venus');
+  await go(await mark('3:4'), '3:4 Venus');
+  await go(await mark('2:3'), '2:3 Venus');
+  await go(await spot(0.25, 0.74), 'Mercury');
+  // (Mercury hardly turns a ship: Venus's diamond is close to the leg that came.)
+  await measure(where, []);
+  const diamonds = await page.evaluate(() => (window as any).sendit.planner.chainUi.where.map.layers.points.filter((p: any) => p.key.startsWith('body:venus') && p.takes).map((p: any) => [p.orbit.rp / 149597870700, p.orbit.ra / 149597870700]));
+  console.log(`Venus from Mercury: ${JSON.stringify(diamonds)}`);
+  await go(await spot(...(diamonds[0] as [number, number])), 'Venus');
+  await page.screenshot({ path: `${SHOTS}/5i-explore-low.png` });
+  const orbits = () => page.evaluate(() => {
+    const { map } = (window as any).sendit.planner.chainUi.where, of = (k: string) => map.layers.points.filter((p: any) => p.key.startsWith(k)).map((p: any) => [p.orbit.rp, p.orbit.ra].map((v) => Number((v / 149597870700).toFixed(2))));
+    return { flown: of('leg:'), explored: of('explored:') } as Record<'flown' | 'explored', [number, number][]>;
+  });
+  const asked = (await orbits()).flown;
+  await pl.getByRole('button', { name: 'Find dates' }).click();
+  await expect(status).toHaveAttribute('data-search', 'done', { timeout: 180_000 });
+  await expect(status).toContainText('Every leg is near the orbit you explored');
+  await expect(legs).toHaveCount(5, { timeout: 60_000 });
+  await expect(were).toHaveCount(5);
+  const near = await orbits();
+  console.log(`explored ${JSON.stringify(asked)}\nfound    ${JSON.stringify(near.flown)}\n${await status.textContent()}`);
+  expect(near.explored).toEqual(asked);
+  for (const i of [3, 4]) expect(near.flown[i][0]).toBeLessThan(0.32);
+  await page.mouse.move(2, 2);
+  await page.screenshot({ path: `${SHOTS}/5j-explore-low-found.png` });
+
+  // They are of this chain: exploring hides them, and they are there again after it; another date keeps them; another chain has none, and Undo brings them back.
+  await explore.click();
+  await expect(were).toHaveCount(0);
+  await explore.click();
+  await expect(were).toHaveCount(5);
+  await pl.getByRole('button', { name: /^Smaller/ }).click();
+  await pl.locator('select[title="Leg 5 revolutions"]').selectOption('4');
+  await expect(were).toHaveCount(0);
+  await undo.click();
+  await expect(were).toHaveCount(5, { timeout: 60_000 });
+  await undo.click();
+  expect(await stops(pl)).toEqual(chain);
+  await expect(were).toHaveCount(0);
+
+  // None near: the cheapest, and it says that they are other orbits. (Made to be so: the searches for near ones are left out.)
+  await page.evaluate(() => {
+    const dates = (window as any).sendit.planner.routeDates, real = dates.dates;
+    dates.dates = (jobs: any[], got: unknown) => {
+      dates.dates = real;
+      return real.call(dates, jobs.map((j) => ({ ...j, tries: j.tries.filter((t: any) => !t.search.aim) })), got);
+    };
+  });
+  await explore.click();
+  await expect(trail).toHaveText(names);
+  await pl.getByRole('button', { name: 'Find dates' }).click();
+  await expect(status).toHaveAttribute('data-search', 'done', { timeout: 180_000 });
+  await expect(status).toContainText('these are the cheapest, and the orbits differ: leg');
+  await expect(were).toHaveCount(5, { timeout: 60_000 });
+  const cheap = await orbits();
+  console.log(`cheapest ${JSON.stringify(cheap.flown)}\n${await status.textContent()}`);
+  expect(cheap.flown[3][0]).toBeGreaterThan(0.35);
+  await expect(text).toContainText('Faint numbers: the legs as explored');
+  const [{ at }] = await measure(where, ['.pl-map-explored[data-leg="4"]']);
+  await page.mouse.move(...at);
+  await expect(text).toContainText('Leg 4, as explored');
+  await page.screenshot({ path: `${SHOTS}/5k-explore-low-cheapest.png` });
+  expect(errors).toEqual([]);
+});
+
+test('from the chain of the flight that is open: dates found for a tour explored are another chain, and the flight comes back without its orbits', async ({ page }) => {
+  const { pl, errors } = await graph(page, TOUR_LINK);
+  const were = pl.locator('.pl-map-explored'), legs = pl.locator('.pl-map-leg'), status = pl.locator('.pl-chain-status'), sum = pl.locator('.pl-chain-sum');
+  const use = pl.getByRole('button', { name: /^Use this chain/ }), undo = pl.getByRole('button', { name: /^Undo/ }), explore = pl.getByRole('button', { name: 'Explore', exact: true });
+  const offer = pl.locator('.pl-tour-offer').getByRole('button', { name: /^Show your flight/ });
+  const plan = () => page.evaluate(() => JSON.stringify((window as any).sendit.store.get().plan));
+  const planned = await plan();
+  const isFlight = async () => {
+    await expect(sum).toContainText('Your flight', { timeout: 60_000 });
+    await expect(use).toBeDisabled();
+    await expect(offer).toBeHidden();
+    await expect(legs).toHaveCount(4);
+    await expect(were).toHaveCount(0);
+  };
+  await isFlight();
+  const flight = await stops(pl);
+
+  await explore.click();
+  const [{ at }] = await measure(pl.locator('.pl-where'), ['.pl-target[data-body="venus"]']);
+  await page.mouse.click(...at);
+  await page.mouse.move(2, 2);
+  await expect(pl.getByRole('group', { name: 'Steps so far' }).locator('button, b')).toHaveText(['Earth', 'Venus']);
+  // Looked at again, the flight is as it was.
+  await explore.click();
+  await isFlight();
+  await explore.click();
+  const isExplored = async () => {
+    await expect(legs).toHaveCount(1, { timeout: 60_000 });
+    await expect(were).toHaveCount(1);
+    await expect(sum).toContainText('Whole chain');
+    await expect(use).toBeEnabled();
+    await expect(offer).toBeVisible();
+  };
+  await pl.getByRole('button', { name: 'Find dates' }).click();
+  await expect(status).toHaveAttribute('data-search', 'done', { timeout: 120_000 });
+  await isExplored();
+  const found = await stops(pl);
+  expect(found.map((s) => s.split(' ')[0])).toEqual(['earth', 'venus']);
+
+  // The flight again, and back, one Undo step each.
+  await offer.click();
+  await isFlight();
+  expect(await stops(pl)).toEqual(flight);
+  await undo.click();
+  await isExplored();
+  expect(await stops(pl)).toEqual(found);
+  await undo.click();
+  await isFlight();
+  expect(await stops(pl)).toEqual(flight);
+  await expect(undo).toBeDisabled();
+  expect(await plan()).toBe(planned);
   expect(errors).toEqual([]);
 });
 
