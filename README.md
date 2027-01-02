@@ -764,6 +764,17 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     resonant changes length.
   - The tab opens with Earth, Venus, Earth on the first dates after the mission's start on which that can be flown
     (`opening-chain.ts`: five launch windows that come back every 8 years less 2.4 days; looked at over 1950 to 2100, every one can be flown).
+  - With a flight open that passes other planets, it opens with that flight instead (`flight-chain.ts`): a shared link, a saved plan or one made with the other tools. Its stops are read from
+    the replay's closest approaches and crossings of spheres of influence. A pass counts when its closest point is within a quarter of the body's sphere of influence, or within five of its radii where that is more
+    (one chance crossing in sixteen comes that near; the farthest pass of two tours of all the planets was at 0.15). A flight that stays at a planet ends there, with the orbit it is in as the capture, and if it leaves again the tab says when.
+    - Each leg is the resonant return or the Lambert arc (revolutions, branch, way round) between the two dates whose v∞ at both ends is nearest the flown one (`src/planning/flown-leg.ts`). Beyond 5% and 50 m/s it is not what was
+      flown: that leg is not drawn, and says that it is not one arc and whether burns or another body's pull made it two. There is no total then.
+    - A planet's pull brings a ship to its closest approach sooner than a straight line at v∞ would: hours at the Earth, 4 days at Jupiter, 9 at Neptune. A chain made of a flight takes that into account at each stop (`headStart`), without which
+      the leg from Jupiter would leave 1.3 km/s slower than flown. A search for dates drops it. On the two tours v∞ agrees with the replay to 2.5%, dates to 2 hours (returns in resonance; the others are exact) and heights to 100 km for passes under 1,500 km and about a tenth for higher ones, or a fifth for one that hardly turns the ship.
+    - It follows the flight until the chain is changed. Then the chain is the player's: nothing replaces it, and "Show your flight" under the stops puts the flight's back as one Undo step. Changing the chain never changes the flight, and
+      "Use this chain" is off while the chain is the flight itself; for a chain that leaves before the flight's clock it says to rewind.
+    - Nothing is worked out before the tab is opened. Then the page asks for the planet positions around the stops first, so that the map, the Tisserand Graph and the tables do not wait for those of the plots, and it
+      evaluates the chain itself: the planner's worker would need a copy of the positions for all of it.
   - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and Tisserand Graph.
     "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls (in a narrow window those are right under them),
     and it scrolls away with the rest of the tab, which is under it: the stops, the plots and the results.
@@ -921,6 +932,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the same frame as the plots, so they follow a drag. Their scales go in steps (`steadyExtent`), so a planet keeps its
     size while its pass moves; a very distant pass is off the picture and says so. While planet positions load they
     show the earlier dates dimmed.
+    It zooms as the plots do (the same `PlotAxes`: drag a box, ⌘ or Ctrl + scroll, Zoom out and Reset zoom), up to 60 times: on a map with Pluto on it the planets near the Sun are a few pixels apart.
+    Four or more dots that close together have one label, their numbers ("1–11"); zoomed in, each has its name.
   - A close-up is in the pass's own plane (the one of v∞ in and out), to scale, turned so that the planet's motion about the
     Sun (or whatever the chain goes around) is up, and seen from the side that has the Sun on the left (`passFrame`). So passes
     can be compared: a closest approach in the upper half is ahead of the planet and takes speed off, one in the lower half is

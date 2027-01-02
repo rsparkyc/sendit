@@ -137,6 +137,8 @@ export interface ChainSpec {
   legs: readonly LegSpec[];
   /** What happens at the last stop (default: a flyby, which costs nothing). */
   arrivalOrbit?: ArrivalOrbit;
+  /** Per stop, s: what its body's pull saves the ship on the way in, and out (flyby.ts ChainOptions.headStart; default: nothing). */
+  headStart?: readonly number[];
 }
 
 /** One way to fly part of a chain. cost: what evaluateChain minimizes (total plus altitude penalty). */
@@ -234,7 +236,7 @@ export class ChainSolver {
 
   /** evaluateChain with the remembered body states (or without, for dates that will not be asked for again). */
   chain(c: ChainSpec, times: readonly number[], remember = true): ChainResult {
-    return evaluateChain(remember ? this.cached : this.source, this.bodies, c.seq, times, { central: this.central, legs: c.legs, arrivalOrbit: c.arrivalOrbit });
+    return evaluateChain(remember ? this.cached : this.source, this.bodies, c.seq, times, { central: this.central, legs: c.legs, arrivalOrbit: c.arrivalOrbit, headStart: c.headStart });
   }
 
   /** Roughly when a resonant leg leaving (dir 1) or ending (-1) at t has its other end. NaN when that is out of range. */
@@ -346,7 +348,8 @@ class Setup {
   }
 
   options(i: number, t0: number, t1: number): readonly Sol[] {
-    return this.s.lambert(this.idx[i], this.idx[i + 1], this.c.legs[i], t0, t1);
+    const early = this.c.headStart;
+    return this.s.lambert(this.idx[i], this.idx[i + 1], this.c.legs[i], t0 - (early?.[i] ?? 0), t1 + (early?.[i + 1] ?? 0));
   }
 
   resonantSol(i: number, inc: Sol, t0: number): Sol | null {

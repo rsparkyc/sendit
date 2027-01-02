@@ -8,6 +8,7 @@
 import { ballisticPeriapsis, eccentricity, keplerPropagate, maxTurn, type ChainResult, type FlybyReport } from './planning-layer';
 import { deriveMeta } from './body-meta';
 import { BODIES } from './physics';
+import type { PlotView } from './plot-zoom';
 import type { PickBody } from './system-view';
 
 export type { PickBody };
@@ -134,6 +135,8 @@ export interface ChainPicture {
   /** State about the central body, ICRF, of each encounter body at its encounter, m and m/s. */
   states: readonly (readonly number[])[];
   result: ChainResult;
+  /** Legs that are no single arc of the flight the chain is (flight-chain.ts): not drawn, and said not to be. */
+  gaps?: readonly (string | null)[];
   /** GM of the central body. */
   muSun: number;
   /** About another center than the Sun: the plane looked down on, its color, and the length of the scale bar: that many m, or null for a round number of km that fits. */
@@ -211,9 +214,13 @@ export function chainScene(p: ChainPicture, memo: SceneMemo = new Map()): ChainS
     if (period > 0) orbits.push({ id, pts: curve(`${id},${Math.floor(p.times[i] / ORBIT_KEEP)}`, () => arc(s.slice(0, 3), s.slice(3, 6), period, p.muSun, 120, p.plane)) });
   });
   const legs = p.result.legs.map((l, i) => {
-    const r0 = p.states[i].slice(0, 3);
+    const r0 = l.arc?.r ?? p.states[i].slice(0, 3);
+    if (p.gaps?.[i]) {
+      const [a, b] = [toPlane(r0, p.plane), toPlane(p.states[i + 1], p.plane)];
+      return [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b] as Points;
+    }
     // Enough points per revolution that multi-revolution loops and resonant orbits stay smooth.
-    return Number.isFinite(l.v1[0]) ? curve(`${p.seq[i]},${l.t0},${l.t1},${l.v1.join()}`, () => arc(r0, l.v1, l.t1 - l.t0, p.muSun, 80 * (1 + l.revs), p.plane)) : [toPlane(r0, p.plane), toPlane(p.states[i + 1], p.plane)];
+    return Number.isFinite(l.v1[0]) ? curve(`${p.seq[i]},${l.t0},${l.t1},${l.v1.join()}`, () => arc(r0, l.v1, l.arc?.tof ?? l.t1 - l.t0, p.muSun, 80 * (1 + l.revs), p.plane)) : [toPlane(r0, p.plane), toPlane(p.states[i + 1], p.plane)];
   });
   memo.clear();
   for (const [k, v] of used) memo.set(k, v);
@@ -264,14 +271,37 @@ function roundLength(m: number): number {
 }
 
 /** How to draw the map: its size, px; how much of the plane it covers; and the leg being changed (0-based), or -1. */
-export interface MapView { w: number; h: number; ext?: number; active?: number }
+export interface MapView { w: number; h: number; ext?: number; active?: number; /** Zoomed: what of the plane is shown, m (as wide for its height as the map). */ view?: PlotView }
+
+/** Dots this close together, px, and so many of them, have one label: the planets near the Sun on a map with Pluto on it. */
+const CLOSE = 10;
+const CROWD = 4;
+/** Groups of places that lie together, by index, each around its first. */
+function crowds(at: readonly (readonly [number, number])[]): number[][] {
+  const groups: number[][] = [];
+  at.forEach(([x, y], i) => {
+    const g = groups.find(([j]) => Math.hypot(at[j][0] - x, at[j][1] - y) < CLOSE);
+    if (g) g.push(i);
+    else groups.push([i]);
+  });
+  return groups.filter((g) => g.length >= CROWD);
+}
+/** Stops by their numbers: "1–5, 7". */
+function numbers(g: readonly number[]): string {
+  const runs: number[][] = [];
+  for (const i of g) {
+    if (runs.length && runs[runs.length - 1][1] === i - 1) runs[runs.length - 1][1] = i;
+    else runs.push([i, i]);
+  }
+  return runs.map(([a, b]) => (a === b ? `${a + 1}` : `${a + 1}–${b + 1}`)).join(', ');
+}
 
 /** Top-down SVG of the chain: the central body, its members' orbits, Lambert legs, encounter markers. Centered, however wide it is. */
-export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1 }: MapView = { w: 420, h: 420 }, scene = chainScene(p)): string {
+export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1, view }: MapView = { w: 420, h: 420 }, scene = chainScene(p)): string {
   const legs = p.result.legs;
   const ext = given ?? chainExtent(scene);
-  const [cx, cy] = [w / 2, h / 2];
-  const k = Math.min(cx, cy) / ext;
+  const k = view ? w / (view.x[1] - view.x[0]) : Math.min(w, h) / 2 / ext;
+  const [cx, cy] = view ? [-view.x[0] * k, view.y[1] * k] : [w / 2, h / 2];
   const sx = (x: number) => cx + x * k;
   const sy = (y: number) => cy - y * k;
   const path = (pts: Points) => pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y)).map(([x, y], i) => `${i ? 'L' : 'M'}${fx(sx(x))},${fx(sy(y))}`).join('');
@@ -282,6 +312,7 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1 }: Map
   out.push(`<circle cx="${fx(cx)}" cy="${fx(cy)}" r="5" fill="${p.color ?? '#ffd24a'}"/>`);
   scene.legs.forEach((pts, i) => {
     const l = legs[i];
+    if (p.gaps?.[i]) return;
     const ok = Number.isFinite(l.v1[0]);
     const res = l.resonant;
     // Resonant returns in green (a 2 pi return draws a closed loop: the spacecraft's whole orbit); multi-revolution legs loop too.
@@ -289,13 +320,14 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1 }: Map
     const kind = res ? 'resonant' : l.revs > 0 ? 'multirev' : 'lambert';
     out.push(`<path class="pl-leg" data-leg="${i + 1}" data-kind="${kind}"${i === active ? ' data-active="true"' : ''} d="${path(pts)}${res && res.ratio !== 'half' && ok ? 'Z' : ''}" fill="none" stroke="${col}" stroke-width="${i === active ? 3.5 : 1.75}"${active >= 0 && i !== active ? ' stroke-opacity="0.55"' : ''}${ok ? '' : ' stroke-dasharray="6 4"'}/>`);
   });
-  // The dots first, then their names, then the legs', each clear of all before it.
+  // The dots first, then their names, then the legs', each clear of all before it. (Zoomed, the buttons for that are at the top right.)
   const flyIdx = new Map(p.result.flybys.map((f, i) => [i + 1, f]));
   const at = p.seq.map((_, i): [number, number] => {
     const [x, y] = toPlane(p.states[i], p.plane);
     return [sx(x), sy(y)];
   });
-  const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
+  const place = labeler(w, h, [{ x: cx - 6, y: cy - 6, w: 12, h: 12 }, { x: 0, y: 0, w: 15 * CHAR + 8, h: 2 * LINE + 6 }, { x: 0, y: h - 30, w: 60, h: 30 }, ...(view ? [{ x: w - 165, y: 0, w: 165, h: 32 }] : []), ...at.map(([x, y]) => ({ x: x - 7, y: y - 7, w: 14, h: 14 }))]);
+  const crowd = crowds(at);
   p.seq.forEach((id, i) => {
     const [x, y] = at[i];
     const f = flyIdx.get(i);
@@ -303,15 +335,17 @@ export function chainSvg(p: ChainPicture, { w, h, ext: given, active = -1 }: Map
     const role = i === 0 ? 'depart' : i === p.seq.length - 1 ? 'arrive' : 'flyby';
     const name = `${i + 1}. ${p.names[i]}`;
     out.push(`<g class="pl-enc" data-role="${role}"><title>${esc(name)} (${role})</title><circle cx="${fx(x)}" cy="${fx(y)}" r="5" fill="${bodyColor(id)}" stroke="${ring}" stroke-width="2.5"/>`);
-    const to = place(name, x, y, x < cx ? -1 : 1);
-    if (to) text(to, name);
+    const group = crowd.find((g) => g.includes(i));
+    const label = !group ? name : group[0] === i ? numbers(group) : '';
+    const to = label && place(label, x, y, x < cx ? -1 : 1);
+    if (to) text(to, label);
     out.push('</g>');
   });
   scene.legs.forEach((pts, i) => {
     const l = legs[i];
     const res = l.resonant;
-    const name = `Leg ${i + 1}${res ? ` (${res.ratio === 'half' ? 'half-period' : res.ratio})` : l.revs > 0 ? ` (${l.revs} rev${l.revs > 1 ? 's' : ''})` : ''}`;
-    for (const part of res && res.ratio !== 'half' ? [0.25, 0.5, 0.75] : [0.5, 0.35, 0.65]) {
+    const name = `Leg ${i + 1}${res ? ` (${res.ratio === 'half' ? 'half-period' : res.ratio})` : l.revs > 0 ? ` (${l.revs} rev${l.revs > 1 ? 's' : ''})` : ''}${p.gaps?.[i] ? ': not one arc' : ''}`;
+    for (const part of res && res.ratio !== 'half' ? [0.25, 0.5, 0.75] : view ? [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9] : [0.5, 0.35, 0.65]) {
       const m = pts[Math.floor((pts.length - 1) * part)];
       if (!m || !Number.isFinite(m[0] + m[1])) continue;
       // (Farther from its line it would seem to be about another; without room there is none.)

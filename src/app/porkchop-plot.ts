@@ -150,6 +150,8 @@ export interface AxesHost {
   area(): PlotRect;
   /** How far the axes may go. */
   limits(): PlotLimits;
+  /** The axes that show a box drawn on it, where both have one scale (a map). */
+  shape?(v: PlotView): PlotView;
   /** A press here takes hold of something of the plot's own, which then gets the drag. */
   grabs?(p: PlotPoint): boolean;
   /** It was dragged on, and let go (`canceled`: given up). */
@@ -414,7 +416,8 @@ export class PlotAxes {
     const { x: [x0, x1], y: [y0, y1] } = this.view;
     const vx = (x: number) => x0 + ((x - l) / w) * (x1 - x0);
     const vy = (y: number) => y0 + ((t + h - y) / h) * (y1 - y0);
-    const to = boxView({ x: [vx(b.x), vx(b.x + b.w)], y: [vy(b.y + b.h), vy(b.y)] }, this.goal, this.host.limits());
+    const box = { x: [vx(b.x), vx(b.x + b.w)], y: [vy(b.y + b.h), vy(b.y)] } as const;
+    const to = boxView(this.host.shape?.(box) ?? box, this.goal, this.host.limits());
     if (!to || sameView(to, this.goal)) return;
     this.history.leave(this.goal, 'box');
     this.show(to);

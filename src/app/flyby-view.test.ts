@@ -345,3 +345,26 @@ describe('chain map with unsolved multi-rev and resonant legs', () => {
     expect(chainSvg({ seq: ['earth', 'venus', 'earth', 'earth'], names: ['Earth', 'Venus', 'Earth', 'Earth'], times: result.times, states: result.states, result: half, muSun: MU_SUN })).not.toContain('NaN');
   });
 });
+
+describe('chain map of a flight', () => {
+  const at = (r: number, deg: number) => [r * AU * Math.cos(deg / 57.3), r * AU * Math.sin(deg / 57.3), 0, (-3e4 * Math.sin(deg / 57.3)) / Math.sqrt(r), (3e4 * Math.cos(deg / 57.3)) / Math.sqrt(r), 0];
+  const states = [at(1, 0), at(0.72, 90), at(1, 180), at(0.72, 270), at(39, 0)];
+  const seq = ['earth', 'venus', 'earth', 'venus', 'pluto'];
+  const leg = (i: number) => ({ from: seq[i], to: seq[i + 1], t0: 0, t1: 1e7, v1: [states[i][3], states[i][4], 0], revs: 0, resonant: null });
+  const result = { legs: [0, 1, 2, 3].map(leg), flybys: [] } as unknown as Parameters<typeof chainSvg>[0]['result'];
+  const p = { seq, names: ['Earth', 'Venus', 'Earth', 'Venus', 'Pluto'], times: [0, 1, 2, 3, 4], states, result, muSun: MU_SUN };
+  const labels = (svg: string) => [...svg.matchAll(/class="lbl">([^<]*)</g)].map((m) => m[1]);
+
+  it('names stops too close together by their numbers, and each once it is zoomed in', () => {
+    expect(labels(chainSvg(p, { w: 400, h: 400 }))).toEqual(expect.arrayContaining(['1–4', '5. Pluto']));
+    const near = labels(chainSvg(p, { w: 400, h: 400, view: { x: [-2 * AU, 2 * AU], y: [-2 * AU, 2 * AU] } }));
+    expect(near).toEqual(expect.arrayContaining(['1. Earth', '2. Venus', '3. Earth', '4. Venus']));
+    expect(near).not.toContain('1–4');
+  });
+
+  it('does not draw a leg that is no single arc, and says so', () => {
+    const svg = chainSvg({ ...p, gaps: [null, 'not one arc: 900 m/s was burned on the way', null, null] }, { w: 400, h: 400, view: { x: [-2 * AU, 2 * AU], y: [-2 * AU, 2 * AU] } });
+    expect([...svg.matchAll(/data-leg="(\d)"/g)].map((m) => m[1])).toEqual(['1', '3', '4']);
+    expect(svg).toContain('Leg 2: not one arc');
+  });
+});
