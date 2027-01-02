@@ -119,7 +119,7 @@ export class TimeField extends PartField<TimePart, ShownTime> {
     const scale = predicted ? PREDICTED_UTC
       : clock === 'tdb' && mode !== 'tdb' ? 'TDB, the simulation’s own time: UTC as we know it began in 1972'
       : clock === 'tdb' ? 'TDB, the simulation’s own time' : clock === 'utc' ? 'UTC' : 'Mission elapsed time';
-    this.clock.title = this.o.met ? `${scale}. Click to show times as ${TIME_MODE_LABEL[nextTimeMode(mode)]}` : `${scale}. Dates are in UTC, or in TDB when the Map window is set to it`;
+    this.clock.title = this.o.met ? `${scale}. Click to show times as ${TIME_MODE_LABEL[nextTimeMode(mode)]}` : `${scale}. Dates are in UTC, or in TDB when that is chosen in the Settings window`;
     const other = this.o.precision === 'day' ? '' : this.o.met ? ` (${otherTime(this.t, clock === 'met' ? 'met' : mode, this.ep)})` : this.ep !== 0 ? ` (${bothTimes(this.t, this.ep)})` : '';
     this.input.title = `${this.o.name}${other}: click a part to step it (Shift: by ten), or type ${examples(this.view)}${this.o.precision === 'day' ? '' : '. A date can end in UTC or TDB'}${other.includes('UTC') || clock === 'utc' ? predictedNote(this.t, 'utc', this.ep) : ''}`;
   }

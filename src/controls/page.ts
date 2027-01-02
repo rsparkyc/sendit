@@ -147,7 +147,7 @@ function states(make: (label: string, name: string) => Field<AnyField>, wrong: s
 
 const mostLength = { limits: () => [60, 400 * DAY] as const, most: () => 'this mission’s maximum' };
 
-/** Which clock the times are shown on, as the Map window sets it for the whole app. */
+/** Which clock the times are shown on, as the Settings window sets it for the whole app. */
 function clockChoice(): HTMLElement {
   const modes: TimeMode[] = ['met', 'utc', 'tdb'];
   const buttons = modes.map((m) => {
@@ -195,7 +195,7 @@ function times(): HTMLElement[] {
       use: 'Every point in time. It follows the clock the app shows; showing a time never changes it.',
       notes: ['precision: second, tenth, day or clock (a time of day).', 'met: may be shown as T+; its clock’s name then switches the clock.', 'The button at the end opens the calendar.'],
       lines: [
-        { caption: 'The app’s clock (Map window)', body: group(clockChoice()), holds: mode.root },
+        { caption: 'The app’s clock (Settings window)', body: group(clockChoice()), holds: mode.root },
         { caption: 'To the second, always a date', body: second.f.root, holds: second.holds },
         { caption: 'To the tenth, T+ or a date', body: met.f.root, holds: met.holds },
         { caption: 'A day', body: day.f.root, holds: day.holds },

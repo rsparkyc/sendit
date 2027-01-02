@@ -42,7 +42,7 @@ export class MapLegend {
       line('lg-line', hex(MAP.coastPast), 'Flown: the trajectory up to now, as best known'),
       line('lg-line', hex(MAP.coast), 'Ahead, if nothing fires from now on'),
       line('lg-line', hex(MAP.planned), 'Planned: ahead, with the burns as planned'),
-      line('lg-line lg-faint', hex(MAP.profile), 'The flight as planned: where it would go had every burn gone exactly as commanded (Map window, Flight path)'),
+      line('lg-line lg-faint', hex(MAP.profile), 'The flight as planned: where it would go had every burn gone exactly as commanded (View window, Flight path)'),
       line('lg-ring', hex(MAP.profile), 'A pass as planned; a thin line joins it to where the flight is expected to pass now'),
       line('lg-band', hex(MAP.coast), 'Where the craft can be: how a burn went is found out by tracking it'),
       line('lg-band', hex(MAP.band), 'Where burn errors can take the planned path'),

@@ -226,7 +226,7 @@ export class Editor {
     const m = missionById(id) ?? MISSIONS[0];
     // A flight not begun; a historical one is a finished flight (nothing of it is the player's to fly).
     const { plan, now } = openPlan(initialPlan(m, this.fingerprint), this.fingerprint);
-    // Missions that read best in a particular frame start in it (the player can change it in View).
+    // Missions that read best in a particular frame start in it (the player can change it in the View window).
     const frame: FrameSpec | null = m.surfaceView === null ? null : { kind: 'surface', center: bodyIndex(m.surfaceView) };
     // The cursor starts with the clock; in a historical flight (all flown) at its start, to be looked through.
     const t = plan.epoch + simulationStartOffset(plan.start);

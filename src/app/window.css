@@ -62,6 +62,8 @@ input.ui-range.fw-opacity { width: 36px; margin-inline: 2px; }
 /* Folds stand line on line; what comes before them keeps its distance. */
 .fw-body .traj-view > .sec-body { gap: 0; }
 .win-page > .panel:has(+ .ui-fold, + .traj-view) { margin-bottom: var(--sp-2); }
+/* The sections of Settings (settings-ui.ts), each under its title. */
+.win-page > .settings + .settings { margin-top: var(--sp-3); }
 /* What is only for the window itself shows while it is in hand; its place in the bar is kept. */
 .fw-opacity, .fw-bar .fw-move, .fw-collapse, .fw-rz.se { opacity: 0; transition: opacity 0.12s; }
 .float-win:is(:hover, :focus-within, .collapsed) :is(.fw-opacity, .fw-move, .fw-collapse, .fw-rz.se) { opacity: 1; }
@@ -135,6 +137,11 @@ input.ui-range.fw-opacity { width: 36px; margin-inline: 2px; }
 .tool.apart { margin-top: 9px; }
 .tool.apart::before { content: ''; position: absolute; left: 10px; right: 10px; margin-top: -43px; border-top: 1px solid var(--edge); }
 .tool-icon { display: flex; }
+/* (In a low window it still ends above the bottom bars when the timeline is at its tallest.) */
+@media (max-height: 760px) {
+  .tool { min-height: 30px; }
+  .tool.apart::before { margin-top: -41px; }
+}
 .tool-tidy { font-size: var(--fs-text); }
 @media (max-width: 1000px) {
   :root { --tools-w: 48px; }

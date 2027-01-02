@@ -241,7 +241,7 @@ export function frameLabel(spec: FrameSpec, name: (i: number) => string): string
   }
 }
 
-/** One-line explanation of a frame, for the View panel. */
+/** One-line explanation of a frame, for the View window. */
 export function frameExplain(spec: FrameSpec, name: (i: number) => string): string {
   switch (spec.kind) {
     case 'barycentric':

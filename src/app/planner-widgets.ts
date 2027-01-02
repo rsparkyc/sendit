@@ -99,7 +99,7 @@ export interface FlybyDistanceOptions {
 }
 
 /**
- * A distance field, of a closest approach unless `name` says otherwise, that follows the View setting (units.ts): altitude above the
+ * A distance field, of a closest approach unless `name` says otherwise, that follows the Distances setting (units.ts): altitude above the
  * surface, or radius from the center. The value shown is converted when the setting changes; `metersAlt`
  * always returns the altitude the planner works with.
  */

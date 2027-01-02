@@ -77,6 +77,8 @@ excluded from Spotlight (System Settings → Spotlight → Search Privacy).
   until the owner puts the label `ui-exception` on the PR. **Agents never create, add or ask a tool to add that label**, and
   never loosen the rule (`test/helpers/shared-controls.ts`) to get past it: say in the report what does not fit and why.
 - **Map first.** If a change can be shown on the map, show it there before adding a control or a number.
+- **Settings or View:** a preference for the whole app goes in the Settings window (`settings-ui.ts`); what is drawn for
+  this flight and view stays in the View window (`view-ui.ts`).
 - **Color belongs to the flight** (orbits, burns, warnings, plot data, how it ends). Menus, windows and buttons are gray.
 - **One kind of window:** `layout.addWindow`, with `window.css`'s variables and `ui-` controls, and a button in
   `tools.ts`. Long tails go in a fold (`keptFold`, `panelFold`) that says on its line what is in it. Selecting

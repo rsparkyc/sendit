@@ -567,7 +567,7 @@ html.touch .ascent-detail summary { min-height: 44px; display: flex; align-items
 .hint.results-status { min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .replay-pending .stack-totals .ui-kv:last-child b, .replay-pending .stage-live > div:has(> b:first-child) { opacity: 0.55; }
 
-/* Orbit lines (Map window): one row per body, with a choice of Auto, Show or Hide. */
+/* Orbit lines (View window): one row per body, with a choice of Auto, Show or Hide. */
 /* (The two sliders of the disc are as long as each other.) */
 .disc-value { min-width: 4.5rem; }
 .path-list { display: grid; gap: 2px; margin: 4px 0; }

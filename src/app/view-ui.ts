@@ -1,9 +1,10 @@
 /**
- * What the map draws and how it labels it, for the Map window: distances and
- * times, how much of the flight path is drawn, the bodies' orbit lines, the
- * ascending / descending nodes and Lagrange points, and the reference
- * geometry; each group a fold that says on its line what is set. Display
- * settings persist (view-settings.ts).
+ * What the map draws for this flight and view, for the View window: how much
+ * of the flight path is drawn, the bodies' orbit lines, the ascending /
+ * descending nodes and Lagrange points, and the reference geometry; each group
+ * a fold that says on its line what is set. Display settings persist
+ * (view-settings.ts). What goes for the whole app is in the Settings window
+ * (settings-ui.ts).
  */
 import { button, checkbox, checkRow, el, groupParent, note, section, setText, setValue, slider, sliderRow } from './dom';
 import { DurationField } from './duration-field';
@@ -12,9 +13,6 @@ import { foldNote } from './planner-widgets';
 import { BODIES } from './physics';
 import type { AppState, Store } from './store';
 import { DAY } from './time';
-import { onDistanceMode, setDistanceMode } from './units';
-import { burnCountdown, onBurnCountdown } from './burn-countdown';
-import { onTimeMode, setTimeMode, timeMode } from './timefmt';
 import type { PathMode } from './orbit-lines';
 import { VIRTUAL, VIRTUAL_NAME, withThe } from './target';
 import { saveViewSettings, type DrawSpan, type ViewSettings } from './view-settings';
@@ -128,33 +126,8 @@ export class ViewOptions {
       commit();
     };
     this.radiusInput = radius;
-    const dist = el('select', { className: 'ui-input dist-sel', title: 'How distances to bodies are shown everywhere (objectives, markers, events, readouts)' });
-    dist.append(el('option', { value: 'alt', textContent: 'Altitude above the surface' }), el('option', { value: 'radius', textContent: 'Radius from the center' }));
-    dist.value = s.distances;
-    dist.onchange = () => {
-      s.distances = dist.value === 'radius' ? 'radius' : 'alt';
-      saveViewSettings(s);
-      setDistanceMode(s.distances);
-    };
-    const tm = el('select', { className: 'ui-input', title: 'How points in time are shown everywhere (timeline, nodes, events, markers, readouts); durations stay durations' });
-    tm.append(el('option', { value: 'met', textContent: 'Mission elapsed time (T+)' }), el('option', { value: 'utc', textContent: 'Absolute, UTC' }), el('option', { value: 'tdb', textContent: 'Absolute, TDB (simulation time)' }));
-    tm.value = s.timeMode;
-    tm.onchange = () => {
-      s.timeMode = tm.value as ViewSettings['timeMode'];
-      saveViewSettings(s);
-      setTimeMode(s.timeMode);
-    };
-    onTimeMode(() => {
-      if (tm.value !== timeMode()) { tm.value = timeMode(); s.timeMode = timeMode(); saveViewSettings(s); }
-    });
-    onBurnCountdown(() => { s.burnCountdown = burnCountdown(); saveViewSettings(s); });
-    this.animate.onchange = () => {
-      s.animateOrbits = this.animate.checked ? 'on' : 'off';
-      commit();
-    };
     const row = (text: string, c: HTMLElement) => el('label', { className: 'frow' }, el('span', { textContent: text }), c);
     this.folds = {
-      units: keptFold('map-units', 'Distances and times', true, row('Distances', dist), row('Times', tm)),
       path: keptFold('map-path', 'Flight path', false, row('After last burn', span), this.drawn.root, this.spanNote, checkRow(bright, 'Every revolution bright (else only the one at the cursor)'),
         checkRow(planned, 'The flight as planned (gray), beside the one expected now', 'Where the flight would go had every burn gone exactly as commanded. It is kept in the Transfer window, under Correct course.')),
       points: keptFold('map-points', 'Nodes and Lagrange points', false, checkRow(nodes, 'Mark ascending and descending nodes'), el('label', { className: 'frow' }, this.planeName, plane), this.planeNote, this.nodeSummary, row('Lagrange', lag)),
@@ -164,10 +137,8 @@ export class ViewOptions {
         chk('show-target-plane', 'showTargetPlane', 'Node plane disc (when it is an orbital plane)'),
         row('Radius', sliderRow(radius, this.radiusText)), this.radiusNote, row('Opacity', sliderRow(opacity, opacityText))),
     };
-    const { units, path, points, geometry } = this.folds;
-    this.root = section('Map display', 'traj-view', units, path, this.buildPathList(commit, checkRow(this.animate, 'Animate orbits', 'A glow travels along each orbit in the direction of motion, slower on longer orbits, and along the whole flight with a tail of 10 orbits; the lines of the flight are dimmer meanwhile (display only)')), points, geometry);
-    onDistanceMode(() => this.sync());
-    onTimeMode(() => this.sync());
+    const { path, points, geometry } = this.folds;
+    this.root = section('Map display', 'traj-view', path, this.buildPathList(commit), points, geometry);
     store.subscribe((st, p) => {
       if (st.plan !== p.plan || st.missionId !== p.missionId || st.replay !== p.replay || st.fmt !== p.fmt) this.sync();
     });
@@ -183,13 +154,7 @@ export class ViewOptions {
     this.planeNote.hidden = !name;
   }
 
-  private readonly animate = checkbox({ id: 'animate-orbits' });
-  /** Show whether orbits are animated now (the caller resolves the default with the system's reduced-motion setting). */
-  setAnimated(on: boolean): void {
-    this.animate.checked = on;
-  }
-
-  private readonly folds: Record<'units' | 'path' | 'points' | 'geometry', HTMLDetailsElement>;
+  private readonly folds: Record<'path' | 'points' | 'geometry', HTMLDetailsElement>;
   /** The disc's radius, beside its slider, and in km under it. */
   private readonly radiusText = el('span', { className: 'disc-value' });
   private readonly radiusNote = note('hint');
@@ -200,7 +165,7 @@ export class ViewOptions {
   private pathAuto: readonly boolean[] = [];
 
   /** "Orbit lines": per body, Auto / Show / Hide (orbit-lines.ts): the planets, then each one's moons folded away. */
-  private buildPathList(commit: () => void, animate: HTMLElement): HTMLElement {
+  private buildPathList(commit: () => void): HTMLElement {
     const modes = this.settings.pathModes;
     const parts = new Map<number, { list: HTMLElement; rows: number[] }>();
     BODIES.forEach((bd, i) => {
@@ -230,7 +195,7 @@ export class ViewOptions {
       commit();
       this.syncPaths();
     }, 'small path-reset', { title: 'Clear every orbit-line override' });
-    this.pathFold = keptFold('map-orbits', 'Orbit lines', false, animate, ...groups, reset);
+    this.pathFold = keptFold('map-orbits', 'Orbit lines', false, ...groups, reset);
     this.pathFold.classList.add('path-lines');
     this.syncPaths();
     return this.pathFold;
@@ -299,7 +264,6 @@ export class ViewOptions {
     const v = this.settings;
     this.drawn.root.hidden = v.span !== 'time';
     this.drawn.setValue(v.spanDays * DAY);
-    foldNote(this.folds.units, `${v.distances === 'alt' ? 'Altitude' : 'Radius'}, ${{ met: 'T+', utc: 'UTC', tdb: 'TDB' }[v.timeMode]}`);
     foldNote(this.folds.path, { auto: 'Auto', rev1: '1 revolution', rev3: '3 revolutions', time: `${+v.spanDays.toFixed(2)} d`, all: 'Everything' }[v.span] + (v.brightAll ? ', all bright' : '') + (v.showProfile ? ', as planned too' : ''));
     foldNote(this.folds.points, [v.showNodes ? 'AN / DN' : 'No AN / DN', v.lagrange === 'off' ? '' : 'L1–L5'].filter(Boolean).join(', '));
     foldNote(this.folds.geometry, [v.showAxis && 'axis', v.showEquator && 'equator', v.showTargetPlane && 'node plane'].filter(Boolean).join(', ') || 'None drawn');
