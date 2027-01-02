@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANIMATION_MS, MapLoop, MapRest, NEXT_FRAME, NOTHING_DUE, REST_AFTER_MS, REST_EASE_MS, REST_POLL_MS, WAKE_EASE_MS, type LoopHost } from './map-loop';
+import { ANIMATION_MS, AWAY_AFTER_MS, MapLoop, MapRest, NEXT_FRAME, NOTHING_DUE, REST_AFTER_MS, REST_EASE_MS, REST_POLL_MS, WAKE_EASE_MS, type LoopHost } from './map-loop';
 
 const FRAME = 1000 / 60;
 
@@ -51,7 +51,7 @@ describe('MapRest', () => {
 
 /** A browser whose time is moved by hand. */
 function fake(FRAME = 1000 / 60) {
-  let now = 0, id = 0, hidden = false;
+  let now = 0, id = 0, hidden = false, focused = true;
   let frames: ((t: number) => void)[] = [];
   const timers = new Map<number, { at: number; f: () => void }>();
   const host: LoopHost = {
@@ -60,10 +60,12 @@ function fake(FRAME = 1000 / 60) {
     later: (f, ms) => { timers.set(++id, { at: now + ms, f }); return id; },
     cancel: (t) => { timers.delete(t as number); },
     hidden: () => hidden,
+    focused: () => focused,
   };
   return {
     host,
     hide: (x: boolean) => { hidden = x; },
+    focus: (x: boolean) => { focused = x; },
     waiting: () => ({ frames: frames.length, timers: timers.size }),
     pass(ms: number) {
       for (const end = now + ms; now < end;) {
@@ -193,6 +195,89 @@ describe('MapLoop', () => {
     loop.wake();
     b.pass(FRAME);
     expect(turns).toEqual([false]);
+  });
+
+  describe('in a window without the focus', () => {
+    const HZ = 120, F = 1000 / HZ;
+    /** Turns in `ms`. */
+    const count = (s: ReturnType<typeof setup>, ms: number) => { s.turns.length = 0; s.b.pass(ms); return s.turns.length; };
+
+    it('the animations stop at once, and go on from there when it has the focus again', () => {
+      const s = setup(F);
+      s.start();
+      s.b.pass(1000);
+      s.b.focus(false);
+      s.b.pass(REST_EASE_MS + AWAY_AFTER_MS);
+      expect(s.loop.rest.level).toBe(0);
+      expect(s.loop.rest.atRest(s.b.host.now())).toBe(true);
+      expect(s.b.waiting()).toEqual({ frames: 0, timers: 1 });
+      const at = s.loop.rest.seconds;
+      s.b.pass(60_000);
+      expect(s.loop.rest.seconds).toBe(at);
+      s.b.focus(true);
+      s.loop.use();
+      s.b.pass(F);
+      expect(s.loop.rest.seconds).toBe(at);
+      s.b.pass(1000);
+      expect(s.loop.rest.level).toBe(1);
+      expect(s.loop.rest.seconds - at).toBeLessThan(1.05);
+    });
+
+    it('a change is drawn without starting them, and it is at rest soon after', () => {
+      const s = setup(F);
+      s.start();
+      s.b.focus(false);
+      s.b.pass(REST);
+      const at = s.loop.rest.seconds;
+      s.turns.length = 0;
+      s.loop.wake();
+      s.b.pass(2 * F);
+      expect(s.turns.length).toBe(1);
+      s.b.pass(AWAY_AFTER_MS + 100);
+      expect(s.loop.rest.seconds).toBe(at);
+      expect(s.loop.rest.atRest(s.b.host.now())).toBe(true);
+    });
+
+    it('a running clock has 30 even frames a second, with all of the time in them', () => {
+      const s = setup(F);
+      // As in main.ts: the clock moves with the time between turns, and the store it is in wakes the loop.
+      let last = 0, clock = 0;
+      s.next((now) => { clock += now - last; last = now; s.loop.wake(); return NEXT_FRAME; });
+      s.start();
+      expect(count(s, 1000)).toBeGreaterThan(HZ - 3);
+      s.b.focus(false);
+      s.b.pass(100);
+      const from = [clock, s.b.host.now()];
+      s.at.length = 0;
+      expect(Math.abs(count(s, 2000) - 60)).toBeLessThanOrEqual(1);
+      for (let i = 1; i < s.at.length; i++) expect(s.at[i] - s.at[i - 1]).toBeCloseTo(ANIMATION_MS, 6);
+      expect(s.turns.every((steady) => steady)).toBe(true);
+      expect(Math.abs(clock - from[0] - (s.b.host.now() - from[1]))).toBeLessThan(ANIMATION_MS + 1);
+    });
+
+    it('input has every frame while it lasts', () => {
+      const s = setup(F);
+      s.next(() => NEXT_FRAME);
+      s.start();
+      s.b.focus(false);
+      s.b.pass(AWAY_AFTER_MS);
+      s.loop.use();
+      expect(count(s, AWAY_AFTER_MS - 50)).toBeGreaterThan(0.9 * HZ);
+      s.b.pass(100);
+      expect(count(s, 1000)).toBeLessThanOrEqual(31);
+    });
+
+    it('with the setting off it is like any other', () => {
+      const s = setup(F);
+      s.loop.savePower = false;
+      s.start();
+      s.b.focus(false);
+      s.b.pass(REST_AFTER_MS - 100);
+      expect(s.loop.rest.level).toBe(1);
+      s.loop.savePower = true;
+      s.b.pass(REST_EASE_MS + AWAY_AFTER_MS);
+      expect(s.loop.rest.level).toBe(0);
+    });
   });
 
   it('a wake before the start is no turn of the loop', () => {

@@ -9,11 +9,17 @@
  * nothing drawn, only a look every REST_POLL_MS at whether there is something to draw after all. So a change nobody
  * called `wake` for is drawn at most that much later. The next sign of use starts the animations where they stopped.
  *
+ * In a window without the focus the map saves power (`away`; a setting, ViewSettings.lowPowerUnfocused): the animations stop
+ * at once, and what does change, the running clock too, is drawn at most every ANIMATION_MS. Changes there do not start the
+ * animations. The pointer or a key used in it (`use`) has every animation frame, until AWAY_AFTER_MS after the last.
+ *
  * The animations run on this clock (`seconds`), not on wall time: it stands still at rest, so their phase never jumps.
  */
 
 /** Long enough for a whole sweep of the Earth's orbit (5.5 s) after the hand has left the mouse. */
 export const REST_AFTER_MS = 8000;
+/** In a window without the focus: this long after input it is back to saving power, and after the last change at rest. */
+export const AWAY_AFTER_MS = 1000;
 /** How long the animations take to stop, and to start again. */
 export const REST_EASE_MS = 1500;
 export const WAKE_EASE_MS = 400;
@@ -36,15 +42,29 @@ const MAX_STEP = 0.25;
 export class MapRest {
   /** The animations' clock, s. */
   seconds = 0;
+  /** The window has not the focus, and the map is to save power then. */
+  away = false;
   private share = 1;
   private last: number;
+  private used = -Infinity;
   constructor(private stirred: number) {
     this.last = stirred;
   }
 
-  /** A sign of use. */
+  /** Something has changed. */
   stir(now: number): void {
     this.stirred = Math.max(this.stirred, now);
+  }
+
+  /** The user's hand is on it. */
+  use(now: number): void {
+    this.stir(now);
+    this.used = Math.max(this.used, now);
+  }
+
+  /** Whether frames come at most every ANIMATION_MS, whatever changes. */
+  slow(now: number): boolean {
+    return this.away && now - this.used >= AWAY_AFTER_MS;
   }
 
   /** Strength of the animations, 0 (at rest) to 1. */
@@ -53,14 +73,14 @@ export class MapRest {
   }
 
   atRest(now: number): boolean {
-    return this.share === 0 && now - this.stirred >= REST_AFTER_MS;
+    return this.share === 0 && now - this.stirred >= (this.away ? AWAY_AFTER_MS : REST_AFTER_MS);
   }
 
   /** On to `now`; `steady` false: after a break, which the animations know nothing of. */
   step(now: number, steady = true): void {
     const dt = steady ? Math.min(MAX_STEP, Math.max(0, (now - this.last) / 1000)) : 0;
     this.last = now;
-    const by = now - this.stirred < REST_AFTER_MS ? dt / (WAKE_EASE_MS / 1000) : -dt / (REST_EASE_MS / 1000);
+    const by = !this.away && now - this.stirred < REST_AFTER_MS ? dt / (WAKE_EASE_MS / 1000) : -dt / (REST_EASE_MS / 1000);
     this.share = Math.min(1, Math.max(0, this.share + by));
     this.seconds += dt * this.level;
   }
@@ -73,6 +93,8 @@ export interface LoopHost {
   later(f: () => void, ms: number): unknown;
   cancel(timer: unknown): void;
   hidden(): boolean;
+  /** The window has the focus (wherever in the page it is). */
+  focused(): boolean;
 }
 const browser: LoopHost = {
   now: () => performance.now(),
@@ -80,6 +102,7 @@ const browser: LoopHost = {
   later: (f, ms) => setTimeout(f, ms),
   cancel: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
   hidden: () => document.hidden,
+  focused: () => document.hasFocus(),
 };
 
 /**
@@ -93,6 +116,10 @@ export const NOTHING_DUE = Infinity;
 
 export class MapLoop {
   readonly rest: MapRest;
+  /** Whether to save power in a window without the focus. Looked at in every turn: `wake` after a change. */
+  savePower = true;
+  /** When the last turn was. */
+  private turned = -Infinity;
   private tick: Tick | null = null;
   /** An animation frame is on its way. */
   private asked = false;
@@ -113,11 +140,18 @@ export class MapLoop {
     this.wake();
   }
 
-  /** Something was used or has changed. Cheap, and allowed at any time, also before `start`. */
+  /** Something has changed. Cheap, and allowed at any time, also before `start`. */
   wake(): void {
-    this.rest.stir(this.host.now());
+    const now = this.host.now();
+    this.rest.stir(now);
     if (this.turning) this.woken = true;
-    else if (this.tick) this.ask(NEXT_FRAME);
+    else if (this.tick) this.ask(this.rest.slow(now) ? this.turned + ANIMATION_MS : NEXT_FRAME);
+  }
+
+  /** The user's hand is on the page. */
+  use(): void {
+    this.rest.use(this.host.now());
+    this.wake();
   }
 
   /** A turn on the animation frame at `due`, instead of what was planned. */
@@ -144,6 +178,8 @@ export class MapLoop {
   }
 
   private turn(now: number, steady: boolean): void {
+    this.turned = now;
+    this.rest.away = this.savePower && !this.host.focused();
     this.rest.step(now, steady);
     this.woken = false;
     this.turning = true;
@@ -155,6 +191,7 @@ export class MapLoop {
     }
     if (this.woken) due = NEXT_FRAME;
     if (!this.rest.atRest(now)) due = Math.min(due, now + ANIMATION_MS);
+    if (this.rest.slow(now)) due = Math.max(due, now + ANIMATION_MS);
     if (due < NOTHING_DUE) this.ask(due);
     else {
       this.pacing = false;
@@ -170,10 +207,12 @@ export class MapLoop {
   }
 }
 
-/** Call `wake` at every sign of use the browser tells of, but for the map's own zoom (map-input.ts `changed`). */
-export function wakeOnUse(wake: () => void, canvas: HTMLCanvasElement): void {
-  for (const e of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'click', 'scroll', 'keydown', 'keyup', 'input', 'dragover', 'drop', 'resize', 'focus', 'pageshow'])
-    window.addEventListener(e, wake, { capture: true, passive: true });
+/** Tell the loop of every sign of use the browser knows of, but for the map's own zoom (map-input.ts `changed`). */
+export function wakeOnUse(loop: MapLoop, canvas: HTMLCanvasElement): void {
+  const use = () => loop.use(), wake = () => loop.wake();
+  for (const e of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'click', 'keydown', 'keyup', 'input', 'dragover', 'drop', 'focus'])
+    window.addEventListener(e, use, { capture: true, passive: true });
+  for (const e of ['scroll', 'resize', 'pageshow']) window.addEventListener(e, wake, { capture: true, passive: true });
   document.addEventListener('visibilitychange', wake);
   canvas.addEventListener('webglcontextrestored', wake);
 }

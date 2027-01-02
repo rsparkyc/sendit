@@ -1304,6 +1304,9 @@ asks for no animation frames and draws nothing. The next sign of use starts them
 still at rest). Hidden pages do nothing.
 - While something changes the loop runs on every animation frame. While only the animations move it asks for one every 33 ms
   (`ANIMATION_MS`), when their next frame is due (`nextAnimation` in `main.ts`); any sign of use gets the very next one.
+- In a window without the focus (`document.hasFocus()`) the map saves power. The animations stop at once, and changes (a
+  result, chunks, a new size) are drawn without starting them. A running clock goes on at its rate, in 30 frames a second. Input
+  in such a window (the pointer over it, a drag) has every frame until 1 s after the last of it. `sendit.lowPower()` tells.
 - New code that changes the map from outside the store or an input event (a worker's message, a timer) sets `viewDirty` and
   calls `wake()`. If it forgets `wake()`, the look the loop takes every 250 ms at rest finds it, at no measurable cost.
 - A change that sets no flag at all is drawn by the heartbeat, once a second while awake and every 10 s at rest. It is a

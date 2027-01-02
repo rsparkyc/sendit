@@ -93,6 +93,63 @@ test('at rest, a screen with other pixels gives the map as many', async ({ page 
   }
 });
 
+/**
+ * Whether the window has the focus, as the page sees it. Playwright's pages always have it, so the other specs are never in
+ * low power; here the page is told otherwise.
+ */
+const focus = (page: Page, on: boolean) => page.evaluate((x) => {
+  document.hasFocus = () => x;
+  window.dispatchEvent(new Event(x ? 'focus' : 'blur'));
+}, on);
+const lowPower = (page: Page) => page.evaluate(() => (window as any).sendit.lowPower() as boolean);
+
+test('without the focus the animations stop at once, changes do not start them, and the focus brings them back', async ({ page }) => {
+  await open(page);
+  await page.mouse.move(600, 400);
+  await page.waitForFunction(() => (window as any).sendit.scene.glowLevel.value === 1);
+  expect(await lowPower(page), 'an ordinary page').toBe(false);
+  const t0 = Date.now();
+  await focus(page, false);
+  await rest(page);
+  expect(Date.now() - t0, 'well before the 8 s after the last use').toBeLessThan(6500);
+  expect(await lowPower(page)).toBe(true);
+  await still(page, 3000);
+
+  const level = () => page.evaluate(() => (window as any).sendit.scene.glowLevel.value as number);
+  const n = (await counts(page)).full;
+  await page.evaluate(() => { const { store, bodies } = (window as any).sendit; store.set({ focus: bodies.indexOf('moon') }); });
+  await page.waitForFunction((k) => (window as any).sendit.renders() > k, n);
+  expect(await level()).toBe(0);
+  await rest(page);
+
+  const clock = () => page.evaluate(() => (window as any).sendit.scene.clock as number);
+  const at = await clock();
+  await focus(page, true);
+  await page.waitForFunction(() => (window as any).sendit.scene.glowLevel.value > 0);
+  expect(await clock() - at, 'from the same phase').toBeLessThan(2);
+  expect(await lowPower(page)).toBe(false);
+});
+
+test('without the focus a running clock keeps its rate, in at most 30 frames a second', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => (window as any).sendit.togglePlay());
+  /** Frames and the flight's seconds in each real one, over some of them. */
+  const pace = () => page.evaluate(async () => {
+    const w = (window as any).sendit, a = [performance.now(), w.now(), w.renders()];
+    await new Promise((f) => setTimeout(f, 3000));
+    const s = (performance.now() - a[0]) / 1000;
+    return { rate: (w.now() - a[1]) / s, frames: (w.renders() - a[2]) / s };
+  });
+  const before = await pace();
+  await focus(page, false);
+  await page.waitForTimeout(1200);
+  const away = await pace();
+  expect(away.rate).toBeGreaterThan(0.9 * before.rate);
+  expect(away.rate).toBeLessThan(1.1 * before.rate);
+  expect(away.frames).toBeLessThan(33);
+  expect(await page.evaluate(() => (window as any).sendit.atRest())).toBe(false);
+});
+
 test('a running clock keeps the map awake, and pausing lets it rest', async ({ page }) => {
   await open(page);
   await rest(page);

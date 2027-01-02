@@ -299,7 +299,7 @@ const scene = sceneView;
 const DPR_CAP = smallTouch ? 1.5 : 2;
 const pixelRatio = (): number => Math.min(DPR_CAP, window.devicePixelRatio || 1);
 scene.renderer.setPixelRatio(pixelRatio());
-wakeOnUse(wake, canvas);
+wakeOnUse(loop, canvas);
 canvas.addEventListener('webglcontextrestored', () => { viewDirty = true; });
 /** A body's map has come, or can be asked for: to be drawn, though not a sign of use. */
 let mapsCame = false;
@@ -1538,7 +1538,7 @@ const mapInput = new MapInput(canvas, {
   stop: () => camera.stop(),
   changed: () => {
     viewDirty = true;
-    wake();
+    loop.use();
   },
   // A click never adds a node: on the trajectory it picks that point (select, then "Add node here" or N / Enter);
   // near a marker it goes to the marker, by the same precedence as a double click (pick.ts). Bodies have no single-click action.
@@ -4563,6 +4563,8 @@ Object.assign(window, {
     renders: () => renderCount,
     /** The orbit lines' glow: frames that only moved it, and a fixed wall time (s) to hold it at (null: run). */
     glow: { on: () => glowOn, frames: () => glowFrames, hold: (s: number | null): void => { glowHold = s; wake(); } },
+    /** Whether the map saves power because the window has not the focus (map-loop.ts). */
+    lowPower: () => loop.rest.away,
     /** Whether the map rests (map-loop.ts): nothing moves and no animation frames are asked for. */
     atRest: () => loop.rest.atRest(performance.now()) && !unfinished(),
     /** Frames that only moved the Sun's prominences. */
