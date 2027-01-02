@@ -47,8 +47,6 @@ export const GLOW_WHITEN = 0.8;
 export const GLOW_DIM = 0.4 / 0.9;
 /** Opacity of the glow at its head on the faint revolutions, which it is drawn over (scene.ts). */
 export const GLOW_FAINT = 0.5;
-/** While a head moves faster than this (s per orbit), frames are drawn at about 60 fps, else at about 30. */
-export const GLOW_QUICK = 2.5;
 // ----------------------------------------------------------------------------
 
 /** A body path counts as closed when its ends meet within this share of its extent. */
@@ -302,12 +300,9 @@ export class OrbitGlow {
     for (const u of this.uniforms) u.value.x = 1e9;
   }
 
-  /**
-   * Advance to wall time `now` (s) with the time cursor at `t`; the quickest pace now showing (s per orbit), or 0 if nothing is lit.
-   * Tails that only fade, their heads gone, count as GLOW_QUICK: slow.
-   */
-  update(now: number, t: number): number {
-    let fastest = 0;
+  /** Advance to wall time `now` (s) with the time cursor at `t`: whether anything is lit. */
+  update(now: number, t: number): boolean {
+    let lit = false;
     this.lines.forEach((l, i) => {
       const g = l?.glow;
       if (!l || !g) return;
@@ -324,10 +319,9 @@ export class OrbitGlow {
       v.y = g.from === 'zero' ? 0 : ((g.from === 'cursor' ? l.cursor : l.first) - g.t0) * g.rate;
       v.z = g.repeat;
       v.w = g.wrap ? 1 : 0;
-      const pace = elapsed < g.repeat + GLOW_HEAD * g.pace ? g.pace : GLOW_QUICK;
-      if (elapsed < litSeconds(g) && (!fastest || pace < fastest)) fastest = pace;
+      if (elapsed < litSeconds(g)) lit = true;
     });
-    return fastest;
+    return lit;
   }
 }
 

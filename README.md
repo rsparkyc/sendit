@@ -1320,6 +1320,14 @@ Eight seconds after the last sign of use (input, a change, the clock running; `R
 Earth's orbit) the orbit animation and the Sun's prominences slow down and fade within 1.5 s, and the map is *at rest*: it
 asks for no animation frames and draws nothing. The next sign of use starts them from where they stopped (their clock stands
 still at rest). Hidden pages do nothing.
+- While something changes the loop runs on every animation frame. While only the animations move it asks for one every 33 ms
+  (`ANIMATION_MS`), when their next frame is due (`nextAnimation` in `main.ts`); any sign of use gets the very next one.
+- In a window without the focus (`document.hasFocus()`) the map saves power. The animations stop at once, and changes (a
+  result, chunks, a new size) are drawn without starting them. A running clock goes on at its rate, in 30 frames a second. Input
+  in such a window (the pointer over it, a drag) has every frame until 1 s after the last of it. `sendit.lowPower()` tells.
+  "Save power when this window is not in use" in the Map window turns it off (`ViewSettings.lowPowerUnfocused`).
+- Judge a change here by energy or cycles, not by CPU % alone: with less to do macOS runs the same work on slower cores, so the
+  time per frame goes up as the number of frames goes down.
 - New code that changes the map from outside the store or an input event (a worker's message, a timer) sets `viewDirty` and
   calls `wake()`. If it forgets `wake()`, the look the loop takes every 250 ms at rest finds it, at no measurable cost.
 - A change that sets no flag at all is drawn by the heartbeat, once a second while awake and every 10 s at rest. It is a
@@ -1344,8 +1352,8 @@ what it has passed fades slowly; then 3 s without it. Within an orbit it moves e
 
 The constants are at the top of the file. Every vertex carries the time the head gets there, its pace and how long it
 fades, built with the path from its own part of the flight and those before, so a drag keeps the numbers of what it does not change;
-between full frames only a uniform changes and the scene is redrawn (about 60 fps while a head takes under 2.5 s per orbit,
-else 30; nothing while every line pauses or the map is at rest, which looks like the pause). `glowAt` and the shader are the same formula. Browser specs run with it off (`e2e/test.ts`).
+between full frames only a uniform changes and the scene is redrawn, at most 30 times a second however quick the sweep (each
+frame shown has a cost of its own, whatever is in it; `ANIMATION_MS`; nothing while every line pauses or the map is at rest, which looks like the pause). `glowAt` and the shader are the same formula. Browser specs run with it off (`e2e/test.ts`).
 
 **Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
 from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm

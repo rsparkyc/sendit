@@ -102,14 +102,14 @@ export class ViewOptions {
       s.overlayBody = ob.value;
       commit();
     };
-    const chk = (id: string, key: 'showAxis' | 'showEquator' | 'showTargetPlane', text: string) => {
+    const chk = (id: string, key: 'showAxis' | 'showEquator' | 'showTargetPlane' | 'lowPowerUnfocused', text: string, title?: string) => {
       const c = checkbox({ id });
       c.checked = s[key];
       c.onchange = () => {
         s[key] = c.checked;
         commit();
       };
-      return checkRow(c, text);
+      return checkRow(c, text, title);
     };
     const radius = slider({ min: '1.05', max: '15', step: '0.05', className: 'disc-radius', title: 'Equator disc radius, body radii' });
     radius.value = String(s.discRadius || 8);
@@ -165,7 +165,8 @@ export class ViewOptions {
         row('Radius', sliderRow(radius, this.radiusText)), this.radiusNote, row('Opacity', sliderRow(opacity, opacityText))),
     };
     const { units, path, points, geometry } = this.folds;
-    this.root = section('Map display', 'traj-view', units, path, this.buildPathList(commit, checkRow(this.animate, 'Animate orbits', 'A glow travels along each orbit in the direction of motion, slower on longer orbits, and along the whole flight with a tail of 10 orbits; the lines of the flight are dimmer meanwhile (display only)')), points, geometry);
+    this.root = section('Map display', 'traj-view', units, path, this.buildPathList(commit, checkRow(this.animate, 'Animate orbits', 'A glow travels along each orbit in the direction of motion, slower on longer orbits, and along the whole flight with a tail of 10 orbits; the lines of the flight are dimmer meanwhile (display only)'),
+      chk('low-power', 'lowPowerUnfocused', 'Save power when this window is not in use', 'While another window has the focus: paused, the animations stop at once; playing, the map draws at most 30 times a second')), points, geometry);
     onDistanceMode(() => this.sync());
     onTimeMode(() => this.sync());
     store.subscribe((st, p) => {
@@ -200,7 +201,7 @@ export class ViewOptions {
   private pathAuto: readonly boolean[] = [];
 
   /** "Orbit lines": per body, Auto / Show / Hide (orbit-lines.ts): the planets, then each one's moons folded away. */
-  private buildPathList(commit: () => void, animate: HTMLElement): HTMLElement {
+  private buildPathList(commit: () => void, ...options: HTMLElement[]): HTMLElement {
     const modes = this.settings.pathModes;
     const parts = new Map<number, { list: HTMLElement; rows: number[] }>();
     BODIES.forEach((bd, i) => {
@@ -230,7 +231,7 @@ export class ViewOptions {
       commit();
       this.syncPaths();
     }, 'small path-reset', { title: 'Clear every orbit-line override' });
-    this.pathFold = keptFold('map-orbits', 'Orbit lines', false, animate, ...groups, reset);
+    this.pathFold = keptFold('map-orbits', 'Orbit lines', false, ...options, ...groups, reset);
     this.pathFold.classList.add('path-lines');
     this.syncPaths();
     return this.pathFold;

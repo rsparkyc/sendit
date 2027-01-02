@@ -33,7 +33,7 @@ import { chooseApsides, type ApsisChoice, type ApsisWhy } from './apsides';
 import { followCrossing, type FlightCrossings } from './crossing-pick';
 import { crossingsJob, crossingsNear, type PlacedCrossings, type PlaneCrossing } from './plane-nodes';
 import { drawnEnd, defaultDiscRadius, loadViewSettings, orbitsAnimated, saveViewSettings } from './view-settings';
-import { bodyGlow, GLOW_QUICK, glowParts, keepParts, OrbitGlow, partsUntil, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
+import { bodyGlow, glowParts, keepParts, OrbitGlow, partsUntil, trajectoryGlow, type GlowPart, type LineGlow } from './orbit-glow';
 import { ViewOptions } from './view-ui';
 import { Timeline } from './timeline';
 import { ClockBar, REWIND_HINT } from './clock-ui';
@@ -54,7 +54,7 @@ import { TOOLS } from './tools';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
-import { AWAKE_DRAW_MS, MapLoop, REST_DRAW_MS, wakeOnUse } from './map-loop';
+import { ANIMATION_MS, AWAKE_DRAW_MS, EARLY_MS, MapLoop, NEXT_FRAME, NOTHING_DUE, REST_DRAW_MS, wakeOnUse } from './map-loop';
 import { CoreEngine } from './core-engine';
 import { newNodeFrame, nodeGroundAxes, overGround, stopOverGround, type Axes, type GroundWorld, type NodeFrame } from './ground';
 import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
@@ -299,7 +299,7 @@ const scene = sceneView;
 const DPR_CAP = smallTouch ? 1.5 : 2;
 const pixelRatio = (): number => Math.min(DPR_CAP, window.devicePixelRatio || 1);
 scene.renderer.setPixelRatio(pixelRatio());
-wakeOnUse(wake, canvas);
+wakeOnUse(loop, canvas);
 canvas.addEventListener('webglcontextrestored', () => { viewDirty = true; });
 /** A body's map has come, or can be asked for: to be drawn, though not a sign of use. */
 let mapsCame = false;
@@ -706,6 +706,7 @@ const viewOptions = new ViewOptions(store, viewSettings, () => {
   crossingsDirty = true;
   updateDrawn();
   applyGlow();
+  applyLowPower();
   trajectoryDirty = true; // the drawn span splits the lines ahead and sets the glow's pulses
   orbitPanel?.schedule();
 });
@@ -1538,7 +1539,7 @@ const mapInput = new MapInput(canvas, {
   stop: () => camera.stop(),
   changed: () => {
     viewDirty = true;
-    wake();
+    loop.use();
   },
   // A click never adds a node: on the trajectory it picks that point (select, then "Add node here" or N / Enter);
   // near a marker it goes to the marker, by the same precedence as a double click (pick.ts). Bodies have no single-click action.
@@ -2430,6 +2431,12 @@ function invalidatePaths(): void {
   for (let i = 0; i < n; i++) scene.setBodyPath(i, null);
   pathState.fill(null);
   trajectoryDirty = true;
+}
+
+/** "Save power when this window is not in use" in the Map window (map-loop.ts). */
+function applyLowPower(): void {
+  loop.savePower = viewSettings.lowPowerUnfocused;
+  wake();
 }
 
 // The glow traveling along the orbit lines (orbit-glow.ts): "Animate orbits" in the Map window.
@@ -3997,22 +4004,22 @@ let glowShown = false;
 /** Tests: time (s) the glow is held at, or null for the animations' clock (map-loop.ts). */
 let glowHold: number | null = null;
 let heldDrawn: number | null = null;
-/** The glow as it is now, held or not: the quickest pace showing (orbit-glow.ts), 0 if nothing is lit. */
-function moveGlow(t: number): number {
+/** The glow as it is now, held or not: whether any shows. */
+function moveGlow(t: number): boolean {
   const level = glowHold === null ? loop.rest.level : 1;
   scene.glowLevel.value = level;
-  const fastest = orbitGlow.update(glowHold ?? loop.rest.seconds, t);
-  return level > 0 ? fastest : 0;
+  const lit = orbitGlow.update(glowHold ?? loop.rest.seconds, t);
+  return level > 0 && lit;
 }
-/** Between full frames: redraw only when a glow has moved, at about 60 fps for quick sweeps and 30 for slow ones. */
+/** Between full frames: redraw only when a glow has moved, at most every ANIMATION_MS. */
 function glowTick(now: number, t: number): void {
   if (glowHold !== null && glowHold === heldDrawn) return;
-  const fastest = moveGlow(t);
+  const lit = moveGlow(t);
   // Every line in its pause, or the map at rest: nothing changes (after one last frame without the glow).
-  if (!fastest && !glowShown) return;
-  if (glowHold === null && now - lastGlowDraw < (fastest && fastest < GLOW_QUICK ? 1000 / 60 : 1000 / 30) - 4) return;
+  if (!lit && !glowShown) return;
+  if (glowHold === null && now - Math.max(lastGlowDraw, lastRender) < ANIMATION_MS - EARLY_MS) return;
   heldDrawn = glowHold;
-  glowShown = fastest > 0;
+  glowShown = lit;
   lastGlowDraw = now;
   glowFrames++;
   scene.redraw();
@@ -4024,7 +4031,7 @@ const SUN_FRAME_MS = 1000 / 15;
 let sunFrames = 0;
 let lastSunDraw = 0;
 function sunTick(now: number): void {
-  if (!scene.sunFx.animating || loop.rest.level === 0 || now - Math.max(lastSunDraw, lastGlowDraw, lastRender) < SUN_FRAME_MS - 4) return;
+  if (!scene.sunFx.animating || loop.rest.level === 0 || now - Math.max(lastSunDraw, lastGlowDraw, lastRender) < SUN_FRAME_MS - EARLY_MS) return;
   lastSunDraw = now;
   sunFrames++;
   scene.redraw();
@@ -4054,7 +4061,7 @@ function refill(now: number): void {
 }
 let pathsPending = true;
 /** One turn of the loop (map-loop.ts Tick). */
-function tick(now: number, steady: boolean): boolean {
+function tick(now: number, steady: boolean): number {
   const dtReal = steady ? Math.min(0.25, Math.max(0, (now - last) / 1000)) : 0;
   last = now;
   scene.clock = loop.rest.seconds;
@@ -4106,7 +4113,7 @@ function tick(now: number, steady: boolean): boolean {
   if (!busy && !mapsCame && !scene.visuals.fading && !scene.visuals.due && !refillDue(now) && now - lastRender < (loop.rest.atRest(now) ? REST_DRAW_MS : AWAKE_DRAW_MS)) {
     if (glowOn) glowTick(now, t);
     sunTick(now);
-    return unfinished();
+    return nextAnimation(now);
   }
   mapsCame = false;
   viewDirty = false;
@@ -4180,7 +4187,7 @@ function tick(now: number, steady: boolean): boolean {
     camera.update(dtReal, focusPos, minDist);
     scene.visuals.setTime(t, fs.axes);
     if (glowOn) {
-      glowShown = moveGlow(t) > 0;
+      glowShown = moveGlow(t);
       heldDrawn = glowHold;
       lastGlowDraw = now;
     }
@@ -4400,11 +4407,19 @@ if (burnGone) cutCrossings();
         (metrics.errors.length ? ` · WORKER ERROR: ${metrics.errors[0]}` : ''),
     );
   }
-  return unfinished();
+  // What made this frame may go on: looked at on the next one, but for the safety net's at rest.
+  return loop.rest.atRest(now) && !scene.visuals.fading ? nextAnimation(now) : NEXT_FRAME;
 }
 /** Whether what moves by itself has more frames to draw, also at rest: the glow's last, or a map's fading in. */
 const unfinished = (): boolean => glowShown || glowHold !== null || scene.visuals.fading;
+/** When the animations' next frame is due: that long after the last one drawn, whichever kind it was. */
+function nextAnimation(now: number): number {
+  if (loop.rest.atRest(now) && !unfinished()) return NOTHING_DUE;
+  const due = Math.max(lastGlowDraw, lastRender) + ANIMATION_MS;
+  return due - now > EARLY_MS ? due : now + ANIMATION_MS;
+}
 applyGlow();
+applyLowPower();
 layout.start();
 // A notice stands in the Mission window: it must not go unseen because that is closed.
 const showNotice = () => { if (store.get().notice && !layout.isOpen('mission')) layout.openWindow('mission', false); };
@@ -4556,6 +4571,8 @@ Object.assign(window, {
     renders: () => renderCount,
     /** The orbit lines' glow: frames that only moved it, and a fixed wall time (s) to hold it at (null: run). */
     glow: { on: () => glowOn, frames: () => glowFrames, hold: (s: number | null): void => { glowHold = s; wake(); } },
+    /** Whether the map saves power because the window has not the focus (map-loop.ts). */
+    lowPower: () => loop.rest.away,
     /** Whether the map rests (map-loop.ts): nothing moves and no animation frames are asked for. */
     atRest: () => loop.rest.atRest(performance.now()) && !unfinished(),
     /** Frames that only moved the Sun's prominences. */

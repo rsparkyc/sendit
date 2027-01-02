@@ -46,6 +46,8 @@ export interface ViewSettings {
   pathModes: Record<string, PathMode>;
   /** "Animate orbits" (orbit-glow.ts). 'auto' until the user chooses: on, unless the system asks for reduced motion. */
   animateOrbits: 'auto' | 'on' | 'off';
+  /** Save power while the window has not the focus (map-loop.ts). */
+  lowPowerUnfocused: boolean;
 }
 
 export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
@@ -68,6 +70,7 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   burnCountdown: false,
   pathModes: {},
   animateOrbits: 'auto',
+  lowPowerUnfocused: true,
 };
 
 const KEY = 'sendit.view.v1';

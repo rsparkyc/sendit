@@ -35,6 +35,16 @@ describe('view settings', () => {
     expect(loadViewSettings().animateOrbits).toBe('auto');
   });
 
+  it('saves power in a window without the focus unless told not to, also with settings from before', () => {
+    expect(loadViewSettings().lowPowerUnfocused).toBe(true);
+    for (const on of [false, true]) {
+      saveViewSettings({ ...loadViewSettings(), lowPowerUnfocused: on });
+      expect(loadViewSettings().lowPowerUnfocused).toBe(on);
+    }
+    localStorage.setItem('sendit.view.v1', '{"showAxis":true}');
+    expect(loadViewSettings().lowPowerUnfocused).toBe(true);
+  });
+
   it('the Burns list\'s countdown is kept, but only over T+', () => {
     expect(loadViewSettings().burnCountdown).toBe(false);
     saveViewSettings({ ...loadViewSettings(), burnCountdown: true });

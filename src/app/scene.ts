@@ -45,10 +45,10 @@ export interface BodyVisual {
 }
 
 /**
- * Lines are not culled, but three.js still asks where each one's middle is, to sort them: the middle as it would work that out, without the
- * second pass over the vertices for a radius that nobody asks for.
+ * Where a line is, for three.js to sort it by its middle and to leave it out when it is off the screen: the middle as three.js would work
+ * that out, with the radius of the box, not of the vertices (a little larger, and no second pass over them).
  */
-function sortSphere(v: Float32Array): THREE.Sphere {
+function lineSphere(v: Float32Array): THREE.Sphere {
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   for (let i = 0; i < v.length; i += 3) {
     const x = v[i], y = v[i + 1], z = v[i + 2];
@@ -59,7 +59,7 @@ function sortSphere(v: Float32Array): THREE.Sphere {
     if (z < z0) z0 = z;
     if (z > z1) z1 = z;
   }
-  return new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Infinity);
+  return new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2);
 }
 
 class AnchoredLine {
@@ -98,11 +98,9 @@ class AnchoredLine {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(s.verts, 3));
       if (s.glow) g.setAttribute('glow', new THREE.BufferAttribute(s.glow, 3));
-      g.boundingSphere = sortSphere(s.verts);
+      g.boundingSphere = lineSphere(s.verts);
       const line = new THREE.Line(g, this.material);
-      line.frustumCulled = false; // bounding spheres would be computed in anchor space; cheap to skip
       const over = this.over ? new THREE.Line(g, this.over) : null;
-      if (over) over.frustumCulled = false;
       this.segs.push({ of: s, anchor: s.anchor, line, over, lit: over && s.glow ? glowSpan(s.glow) : null, first, count });
       first += count - 1;
     }
@@ -507,7 +505,6 @@ export class SceneView {
       const mat = v.emissive ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color });
       const m = new THREE.Mesh(sphere, mat);
       m.scale.setScalar(v.radius / UNIT);
-      m.frustumCulled = false;
       this.scene.add(m);
       this.bodies.push(m);
       const line = new AnchoredLine(new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false }));
