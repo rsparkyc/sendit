@@ -137,6 +137,11 @@ input.ui-range.fw-opacity { width: 36px; margin-inline: 2px; }
 .tool.apart { margin-top: 9px; }
 .tool.apart::before { content: ''; position: absolute; left: 10px; right: 10px; margin-top: -43px; border-top: 1px solid var(--edge); }
 .tool-icon { display: flex; }
+/* (In a low window it still ends above the bottom bars when the timeline is at its tallest.) */
+@media (max-height: 760px) {
+  .tool { min-height: 30px; }
+  .tool.apart::before { margin-top: -41px; }
+}
 .tool-tidy { font-size: var(--fs-text); }
 @media (max-width: 1000px) {
   :root { --tools-w: 48px; }

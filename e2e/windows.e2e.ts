@@ -8,6 +8,7 @@
  * by the version with tabs are ignored. Screenshots go to test-results/windows/.
  */
 import { expect, test, type Page } from './test';
+import { mostHeight, USUAL } from '../src/app/timeline-height';
 import { clickableTrajectoryPoint, frames, settleCamera } from './view';
 import { openWindow, toolButton, unfold, windowOf, type WindowId } from './windows';
 
@@ -52,9 +53,9 @@ for (const [width, height] of [[1600, 1000], [1280, 720]]) {
     console.log(`${width}x${height}: ${visible} controls`);
     expect(visible).toBeLessThan(50); // (204 with tabs and a dock)
     expect(await page.locator('.toolbar [data-window]').evaluateAll((all) => all.map((b) => (b as HTMLElement).dataset.window))).toEqual([...ALL]);
-    // The toolbar fits above the bottom bars; every button says what it is for.
+    // The toolbar fits above the bottom bars, also with the timeline at its tallest (timeline-height.ts); every button says what it is for.
     const bar = (await page.locator('.toolbar').boundingBox())!, foot = (await page.locator('.bottom').boundingBox())!;
-    expect(bar.y + bar.height).toBeLessThan(foot.y);
+    expect(bar.y + bar.height).toBeLessThan(foot.y - (mostHeight(height) - USUAL));
     expect(await page.locator('.toolbar button').evaluateAll((all) => all.every((b) => !!(b as HTMLElement).title && b.scrollWidth <= b.clientWidth))).toBe(true);
     // Each window opens inside the free map, clear of the body in focus, of the two there and with nothing cut off sideways.
     const disc = await page.evaluate(() => (window as any).sendit.bodyDisc('earth'));
