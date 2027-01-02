@@ -43,23 +43,28 @@ async function still(page: Page, ms: number): Promise<void> {
   expect(b.full - a.full, 'full frames').toBeLessThanOrEqual(Math.ceil((b.s - a.s) / 10));
 }
 
-test('left alone, the page stops drawing with the orbits animated, and every sign of use wakes it', async ({ page }) => {
+/** After `act` the glow moves again, which nothing but a wake makes it do (the safety net draws full frames only). */
+async function wakes(page: Page, act: () => Promise<unknown>): Promise<void> {
+  await rest(page);
+  const a = await counts(page);
+  await act();
+  await page.waitForFunction((n) => (window as any).sendit.glow.frames() > n, a.glow, { timeout: 30_000 });
+}
+
+// (Two tests: the map takes 10 s to come to rest before each sign of use, and all in one took over a minute on CI, #463.)
+test('left alone, the page stops drawing with the orbits animated, and the pointer and the wheel wake it', async ({ page }) => {
   await open(page);
   await rest(page);
   await still(page, 12_000); // (one of the safety net's frames in it: that must not wake the map)
+  await wakes(page, () => page.mouse.move(600, 400)); // the pointer
+  await wakes(page, () => page.mouse.wheel(0, 120)); // the wheel
+});
 
-  /** After `act` the glow moves again, which nothing but a wake makes it do (the safety net draws full frames only). */
-  const wakes = async (act: () => Promise<unknown>) => {
-    await rest(page);
-    const a = await counts(page);
-    await act();
-    await page.waitForFunction((n) => (window as any).sendit.glow.frames() > n, a.glow, { timeout: 30_000 });
-  };
-  await wakes(() => page.mouse.move(600, 400)); // the pointer
-  await wakes(() => page.mouse.wheel(0, 120)); // the wheel
-  await wakes(() => page.keyboard.press('Shift')); // a key
-  await wakes(() => page.evaluate(() => { const { store, bodies } = (window as any).sendit; store.set({ focus: bodies.indexOf('moon') }); })); // a change of the state
-  await wakes(() => page.setViewportSize({ width: 1100, height: 700 })); // a new size
+test('at rest, a key, a change of the state and a new size wake the map', async ({ page }) => {
+  await open(page);
+  await wakes(page, () => page.keyboard.press('Shift')); // a key
+  await wakes(page, () => page.evaluate(() => { const { store, bodies } = (window as any).sendit; store.set({ focus: bodies.indexOf('moon') }); })); // a change of the state
+  await wakes(page, () => page.setViewportSize({ width: 1100, height: 700 })); // a new size
 });
 
 test('at rest, a change that wakes nothing by itself is drawn all the same, and the glow goes on from where it stopped', async ({ page }) => {
