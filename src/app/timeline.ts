@@ -36,10 +36,11 @@ import { nodesOf } from './nodes';
 import { Paced } from './paced';
 import { stageStyle } from './palette';
 import { stageRows } from './vehicle';
-import type { AppState, Store } from './store';
+import { lookingThrough } from './look-through';
+import { WARP_RATES, type AppState, type Store } from './store';
 import { centerWindow, clampWindow, followWindow, keyTime, overviewBox, overviewWindow, scrubTime, sideOf, timeAt, xOf, zoomCenter } from './timeline-scale';
 import { keepHeight, markRows, MOST, mostHeight, packRows, readHeight, USUAL, type MarkRows } from './timeline-height';
-import { formatCalendar, tdbToCalendar } from './time';
+import { formatCalendar, formatRate, tdbToCalendar } from './time';
 
 /** Nice axis steps, s. */
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 5 * 86400, 10 * 86400, 30 * 86400, 100 * 86400, 365.25 * 86400, ...[5, 10, 20, 50, 100].map((y) => y * 365.25 * 86400)];
@@ -130,6 +131,13 @@ export function tipText(marks: readonly { words: string; t: number }[], when: (t
   return `${marks.length} marks here:\n${lines.join('\n')}`;
 }
 
+/** The timeline's play: the time cursor runs by itself (look-through.ts). */
+export interface TimelinePlay {
+  toggle(): void;
+  /** The warp rate, which flying shares, a step up or down. */
+  warp(d: 1 | -1): void;
+}
+
 export class Timeline {
   readonly root: HTMLElement;
   private readonly met = clockButton('', () => setTimeMode(nextTimeMode(timeMode())), 'scrub-met');
@@ -174,6 +182,8 @@ export class Timeline {
     giveUp: () => this.setHeight(this.height, false),
     reset: () => this.setHeight(USUAL, true),
   });
+  private readonly playBtn: HTMLButtonElement;
+  private readonly rate = el('span', { className: 'warp' });
   /** Visible window, absolute s; null = the whole flight. */
   private win: [number, number] | null = null;
   private winKey = '';
@@ -182,12 +192,18 @@ export class Timeline {
   /** Two fingers are on the track: neither scrubs. */
   private pinching = false;
 
-  constructor(private readonly store: Store<AppState>, private readonly marks: TimelineMarks, editor: EndEditor, private readonly resized: () => void = () => {}) {
+  constructor(private readonly store: Store<AppState>, private readonly marks: TimelineMarks, editor: EndEditor, play: TimelinePlay, private readonly resized: () => void = () => {}) {
     const b = (text: string, title: string, f: () => void, cls = '') => button(text, f, `small ${cls}`, { title, ariaLabel: title });
     const start = b('⏮', 'Look at the flight’s start (moves the time cursor only)', () => {
       const [a] = this.span();
       store.set({ t: a, paused: true, loadingTarget: a });
     });
+    this.playBtn = b('▶', '', () => play.toggle(), 'tl-play');
+    // Space on it, reached with the keyboard, is its own: the map's would fly on. After a press with the pointer the keyboard is the map's.
+    this.playBtn.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') e.stopPropagation(); });
+    this.playBtn.addEventListener('click', (e) => { if (e.detail > 0) this.playBtn.blur(); });
+    const slower = b('«', 'Play slower (Shift+J or ,)', () => play.warp(-1));
+    const faster = b('»', 'Play faster (Shift+K or .)', () => play.warp(1));
     const zin = b('+', 'Zoom the timeline in (about the cursor)', () => this.zoom(0.25), 'tl-zin');
     const zout = b('−', 'Zoom the timeline out', () => this.zoom(4), 'tl-zout');
     const fit = b('⤢', 'Fit the whole flight', () => this.setWindow(null), 'tl-fit');
@@ -215,13 +231,15 @@ export class Timeline {
       },
       width: () => this.width(),
     });
-    this.root = el('div', { className: 'panel scrubber' }, start, this.track, this.end.root, el('div', { className: 'tl-zoom' }, zout, zin, fit, presets), this.met, this.edge.root);
+    this.root = el('div', { className: 'panel scrubber' }, el('div', { className: 'tl-play-row' }, start, this.playBtn, el('div', { className: 'tl-rate' }, slower, this.rate, faster)), this.track, this.end.root, el('div', { className: 'tl-zoom' }, zout, zin, fit, presets), this.met, this.edge.root);
     this.setHeight(this.height, false);
     this.wireZoom();
     this.wireRuler();
     this.wireTicks();
     const follow = new Paced(() => this.render(store.get()), () => marks.busy());
+    this.renderPlay(store.get());
     store.subscribe((s, p) => {
+      if (s.paused !== p.paused || s.clock !== p.clock || s.warpIndex !== p.warpIndex) this.renderPlay(s);
       if (s.t !== p.t && this.ready) this.placeHead(s); // (at once, also where the marks may wait)
       if (s.t !== p.t || s.now !== p.now || s.replay !== p.replay || s.ahead !== p.ahead || s.fmt !== p.fmt || s.selectedNode !== p.selectedNode || s.selectedSeparation !== p.selectedSeparation || s.plan !== p.plan || s.tour !== p.tour || s.selectedEvent !== p.selectedEvent || s.missionId !== p.missionId) follow.ask();
     });
@@ -231,6 +249,14 @@ export class Timeline {
       this.render(store.get());
       new ResizeObserver(() => this.render(store.get())).observe(this.track);
     });
+  }
+
+  private renderPlay(s: AppState): void {
+    const plays = lookingThrough(s);
+    setText(this.playBtn, plays ? '❚❚' : '▶');
+    this.playBtn.ariaLabel = this.playBtn.title = plays ? 'Pause the time cursor (Shift+Space)' : 'Look through the flight from the time cursor: past, now and projected. Nothing is flown (Shift+Space)';
+    setText(this.rate, formatRate(WARP_RATES[s.warpIndex]));
+    this.rate.title = 'Flight time per real second, the same as the time warp at the top';
   }
 
   /** The flight span the scrubber covers (absolute s): plan epoch to the end of flight. */
@@ -257,6 +283,7 @@ export class Timeline {
 
   /** Make the lanes this tall. (The marks follow when the track has its new size: the observer's render.) `done`: not still being dragged. */
   private setHeight(h: number, done: boolean): void {
+    this.root.classList.toggle('tall', h > USUAL);
     this.lanes.style.height = `clamp(${USUAL}px, ${h}px, ${MOST * 100}vh)`;
     if (!done) return;
     this.height = h;

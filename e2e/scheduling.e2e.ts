@@ -4,8 +4,7 @@
  *  - warp at one year per second for 8 s: simulated time actually covered, and
  *    the share of frames spent waiting for chunks;
  *  - jump back to the middle of 1955 (near the start of the checkpoint asset, 1950-2100).
- * The flight is flown to its end first: playing then moves the time cursor alone, from where it is. Before that it
- * runs the flight's clock, and brings the cursor back to it (#237).
+ * What plays is the time cursor alone (the timeline's play), on a Sandbox flight long enough for it.
  * Numbers are printed; screenshots go to test-results/scheduling/.
  */
 import { expect, test, type Page } from './test';
@@ -54,9 +53,14 @@ async function jumpTo(page: Page, year: number): Promise<number> {
 
 test('jump 40 years and warp at one year per second', async ({ page }) => {
   await open(page);
-  // Play the flight to its end: there the clock stops by itself.
-  await page.evaluate((warpIndex) => (window as any).sendit.store.set({ warpIndex, paused: false }), YEAR_WARP);
-  await page.waitForFunction(() => { const s = (window as any).sendit.store.get(); return s.paused && s.now !== null; }, null, { timeout: 60_000 });
+  // A flight of 60 years: the time cursor plays through it and stays on it. (Not waited for: its positions are still to come.)
+  await page.evaluate(([year, warpIndex]) => {
+    const w = (window as any).sendit;
+    w.editor.selectMission('sandbox');
+    w.editor.addNode(4000, { kind: 'orbital', body: 'earth' }, [6300, 0, 0]);
+    w.editor.setDuration(60 * year);
+    w.store.set({ warpIndex });
+  }, [YEAR, YEAR_WARP] as const);
   expect(await page.evaluate(() => (window as any).sendit.warpRate())).toBe(YEAR);
   const jumpMs = await jumpTo(page, 2067);
   expect(await shownYear(page)).toBeCloseTo(2067, 6);
@@ -68,7 +72,8 @@ test('jump 40 years and warp at one year per second', async ({ page }) => {
     const tStart = st.get().t;
     let frames = 0;
     let waiting = 0;
-    st.set({ warpIndex, paused: false });
+    st.set({ warpIndex });
+    w.sendit.toggleLook();
     const t0 = performance.now();
     await new Promise<void>((res) => {
       const f = () => {

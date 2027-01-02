@@ -69,7 +69,7 @@ export const LEGEND: Rows = [
 export const FLYING: Rows = [
   ['1. Plan', 'Add the burns your mission needs: by hand (pick a point on the path, “Add node here”, pull its handles) or with the Transfer planner, which also does chains of flybys. The blue line is where they take you if they go exactly as planned; the band around it is where you may end up'],
   ['2. Fly', 'Press play. Now moves on, the path behind it turns green and can no longer be changed. The clock stops at every burn: look at it once more, then fire it'],
-  ['3. Wait for tracking', 'A burn never goes exactly as planned, and nobody knows at once how it went. As time passes, tracking finds out and the band narrows: hours near Earth, days far out. Moving the time cursor only looks ahead; it tells you nothing new'],
+  ['3. Wait for tracking', 'A burn never goes exactly as planned, and nobody knows at once how it went. As time passes, tracking finds out and the band narrows: hours near Earth, days far out. Moving the time cursor, or playing it with the play button in the timeline, only looks ahead; it flies nothing and tells you nothing new'],
   ['4. Correct', '“Correct course…” works out one correction from what is known now: what it costs, how far off the pass can still be after it, and what waiting would change. Early is cheap but inaccurate, late is accurate but dear. Often one early and one late is right'],
   ['5. Again', 'After a flyby the next leg is yours to correct too. A flight that went wrong can be rewound: burns fired again get new errors'],
 ];

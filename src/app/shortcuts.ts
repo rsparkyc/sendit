@@ -11,7 +11,7 @@
  */
 
 export type ActionId =
-  | 'togglePlay' | 'lookAtNow' | 'timeBack' | 'timeForward' | 'warpSlower' | 'warpFaster'
+  | 'togglePlay' | 'toggleLook' | 'lookAtNow' | 'timeBack' | 'timeForward' | 'warpSlower' | 'warpFaster'
   | 'help' | 'clearSelection' | 'fullscreen'
   | 'addNode' | 'undo' | 'redo'
   | 'progradePlus' | 'progradeMinus' | 'normalPlus' | 'normalMinus' | 'radialPlus' | 'radialMinus'
@@ -76,7 +76,8 @@ export const BINDINGS: readonly Binding[] = [
   { id: 'nodeEarlier', group: 'edit', caps: ['['], desc: 'Move the selected node earlier', combos: [c('BracketLeft', 'level')], needsNode: true },
   { id: 'nodeLater', group: 'edit', caps: [']'], desc: 'Move the selected node later', combos: [c('BracketRight', 'level')], needsNode: true },
   { id: 'deleteNode', group: 'edit', caps: ['Delete', 'Backspace'], desc: 'Delete the selected node (Undo brings it back)', combos: [k('Delete', 'anyShift'), k('Backspace', 'anyShift')], needsNode: true },
-  { id: 'togglePlay', group: 'time', caps: ['Space'], desc: 'Fly on from now, or pause (at an ignition: fire the burn)', combos: [c('Space', 'anyShift')] },
+  { id: 'togglePlay', group: 'time', caps: ['Space'], desc: 'Fly on from now, or pause whatever plays (at an ignition: fire the burn). After a look-through has stopped: go on with that, as long as the time cursor is still there', combos: [c('Space')] },
+  { id: 'toggleLook', group: 'time', caps: ['Shift', 'Space'], desc: 'Look through the flight: play the time cursor on from where it is, past now and through what is projected, or pause it (the timeline’s play button; nothing is flown)', combos: [c('Space', 'shift')], hold: false },
   { id: 'lookAtNow', group: 'time', caps: ['T'], desc: 'Bring the time cursor back to now', combos: [c('KeyT')], hold: false },
   { id: 'timeBack', group: 'time', caps: ['J'], desc: 'Hold: look back: move the time cursor at the current warp rate; tap: a short step (pauses; nothing is flown)', combos: [c('KeyJ')], hold: false },
   { id: 'timeForward', group: 'time', caps: ['K'], desc: 'Hold: look ahead: move the time cursor at the current warp rate; tap: a short step (pauses; nothing is flown)', combos: [c('KeyK')], hold: false },

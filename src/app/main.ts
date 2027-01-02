@@ -9,6 +9,7 @@
  * trajectory, burn arcs, event markers and panels are redrawn from it. No
  * trajectory is ever computed any other way.
  */
+import { flying, lookingThrough, pauseLook, playKey, startLook, stepLook } from './look-through';
 import { asking } from './ask-dialog';
 import { timeEl } from './time-el';
 import { coreModule } from './core-module';
@@ -241,6 +242,8 @@ const store = new Store<AppState>({
   t: t0,
   // A flight that can still advance opens paused: opening a page must never fire a burn.
   paused: !flightOver(ed0, null) || (urlView ? urlView.paused : params.get('paused') !== '0'),
+  clock: flightOver(ed0, null) ? 'cursor' : 'flight',
+  lookHeld: null,
   warpIndex: Math.max(0, Math.min(WARP_RATES.length - 1, urlView?.warp ?? Number(params.get('warp') ?? 3))),
   focus: initialFocus,
   frame: initialFrame,
@@ -430,7 +433,7 @@ function jumpTo(t: number): void {
 }
 /** Move the time cursor (only the cursor: the clock stops, and nothing else changes). */
 function lookAt(t: number): void {
-  store.set({ t, paused: true, loadingTarget: t });
+  store.set({ t, paused: true, loadingTarget: t, lookHeld: null });
 }
 
 /** The coast to draw while a burn fires (cut.ts); null when none does. */
@@ -575,7 +578,8 @@ function viewParam(): string {
     frame: frameKey(s.frame, (i) => BODIES[i].id),
     t: s.loadingTarget ?? s.t,
     warp: s.warpIndex,
-    paused: s.paused,
+    // (A look-through is over with the page that plays it, but for a flight that is over: that one opens playing, as it always has.)
+    paused: s.paused || (lookingThrough(s) && !flightOver(s, bestEstimate(s))),
     az: camera.azimuth,
     el: camera.elevation,
     dist: camera.targetDistance,
@@ -916,7 +920,7 @@ const timeline = new Timeline(store, {
   },
   selectSeparation: (j) => { const p = store.get().plan; const sp = p.separations?.[j]; store.set({ selectedSeparation: j, selectedNode: null, ...(sp ? { t: p.epoch + sp.time, paused: true, loadingTarget: p.epoch + sp.time } : {}) }); },
   openBurn: () => layout.openWindow('burn'),
-}, editor, () => layout.arrange());
+}, editor, { toggle: () => toggleLook(), warp: (d) => hud.stepWarp(d) }, () => layout.arrange());
 layout.bottom.prepend(timeline.root);
 // Above the timeline: the orbit at the cursor as one line, and the map legend.
 const clockBar = new ClockBar(store, {
@@ -2072,18 +2076,34 @@ const gizmo: ManeuverGizmo = new ManeuverGizmo({
 });
 hudRoot.append(virtual.root, virtual.bar, virtual.value, gizmo.root);
 
-/** Play or pause. Playing first brings the cursor back to now, and at an ignition it fires the burn. A finished flight is only looked through again, from the cursor on. */
+/** Fly on, or pause. Flying first brings the cursor back to now, and at an ignition it fires the burn. A finished flight is only looked through again. */
 function togglePlay(): void {
   const s = store.get();
+  if (flightOver(s, bestEstimate(s))) return toggleLook();
   fireNext = false;
-  if (!s.paused) return store.set({ paused: true });
-  if (flightOver(s, bestEstimate(s))) return store.set({ paused: false });
+  if (flying(s)) return store.set({ paused: true });
   if (errorCount(planErrors(s.plan)) > 0) return store.set({ notice: 'Fix the plan\'s errors (see Burns and Launch) before flying on.' });
   if (s.plan.model !== PHYSICS_MODEL || s.plan.data !== fingerprint) return store.set({ notice: versionNotice(s.plan, fingerprint, 'saved') });
   hideTapPop();
   const t = nowT(s);
   fireNext = atIgnition(s);
-  store.set({ t, paused: false, loadingTarget: eph.covers(t) ? null : t });
+  store.set({ t, paused: false, clock: 'flight', lookHeld: null, loadingTarget: eph.covers(t) ? null : t });
+}
+
+/** Look through the flight, or pause that: the time cursor runs by itself (look-through.ts). Now, if it was running, stays where it is. */
+function toggleLook(): void {
+  const s = store.get();
+  fireNext = false;
+  if (lookingThrough(s)) return store.set(pauseLook(s));
+  hideTapPop();
+  store.set(startLook(s, timeline.flightSpan()));
+}
+
+/** Space: pause whichever clock runs, else play the one playKey says. */
+function playOrPause(): void {
+  const s = store.get(), does = playKey(s);
+  if (does === 'look' || lookingThrough(s)) toggleLook();
+  else togglePlay();
 }
 
 /** The player played on from an ignition: the burn fires as soon as the flight to it is known (flightSettled). */
@@ -2131,22 +2151,23 @@ function updateCut(now: number): void {
   const s = store.get();
   const k = firingBurn(s);
   const r = bestEstimate(s);
+  const runs = flying(s);
   if (k === null || !flightSettled() || !r || cutFailed === s.plan || !cutDrawn()) return;
   const b = s.plan.burns[k];
   const met = nowMet(s);
   let t = met;
   if (s.cut?.plan === s.plan && s.cut.k === k) {
     const off = Math.abs(met - s.cut.t);
-    // Paused: exactly now, with its band.
-    if (s.paused ? off < 1e-3 && s.cut.banded : now - cutAt < CUT_EVERY_MS || off < CUT_SHARE * b.duration) return;
+    // Now stands still: exactly now, with its band.
+    if (!runs ? off < 1e-3 && s.cut.banded : now - cutAt < CUT_EVERY_MS || off < CUT_SHARE * b.duration) return;
   }
   // By the time it is drawn, the clock is further on.
-  if (!s.paused) t = Math.min(b.start + b.duration, met + WARP_RATES[s.warpIndex] * (cutLag / 1000));
+  if (runs) t = Math.min(b.start + b.duration, met + WARP_RATES[s.warpIndex] * (cutLag / 1000));
   const T = s.plan.epoch + met;
   const period = periodAt(T);
   const end = drawnEnd(viewSettings, T, period, s.plan.epoch + s.plan.duration).t;
   // Its band takes several flights more: a burn that is over in a moment does without, for a line that moves smoothly.
-  const banded = s.paused || b.duration / WARP_RATES[s.warpIndex] > CUT_BAND_S;
+  const banded = !runs || b.duration / WARP_RATES[s.warpIndex] > CUT_BAND_S;
   if (!replayClient.requestCut(t, banded ? Math.max(end, T + LEG_REVS * (period || 0)) : null)) return;
   cutBanded = banded;
   cutAt = now;
@@ -2222,7 +2243,8 @@ window.addEventListener('keydown', (e) => {
       hideTapPop();
       store.set({ selectedNode: null, selectedSeparation: null, selectedEvent: null, selectedCrossing: null });
       return;
-    case 'togglePlay': e.preventDefault(); togglePlay(); return;
+    case 'togglePlay': e.preventDefault(); playOrPause(); return;
+    case 'toggleLook': e.preventDefault(); toggleLook(); return;
     case 'lookAtNow': e.preventDefault(); lookAt(nowT(s)); return;
     case 'warpSlower': hud.stepWarp(-1); return;
     case 'warpFaster': hud.stepWarp(1); return;
@@ -4072,12 +4094,13 @@ function tick(now: number, steady: boolean): boolean {
   if (s.loadingTarget !== null) {
     if (eph.covers(s.loadingTarget)) store.set({ t: s.loadingTarget, loadingTarget: null, loadingChunks: 0 });
   } else if (s.paused || asking()) { /* held */ }
-  else if (!flightOver(s, bestEstimate(s))) advanceClock(dtReal * WARP_RATES[s.warpIndex]);
-  else {
-    // Nothing left to fly: playing looks through the flight again (the cursor alone moves).
-    const tn = s.t + dtReal * WARP_RATES[s.warpIndex];
-    if (eph.covers(tn)) store.set({ t: tn });
-    else store.set({ loadingTarget: tn });
+  else if (s.clock === 'flight') {
+    if (flightOver(s, bestEstimate(s))) store.set({ paused: true }); // nothing left to fly
+    else advanceClock(dtReal * WARP_RATES[s.warpIndex]);
+  } else {
+    // The cursor alone moves, up to the flight's end as it is known.
+    const { t: tn, stop } = stepLook(s.t, dtReal * WARP_RATES[s.warpIndex], timeline.flightSpan());
+    store.set({ ...(eph.covers(tn) ? { t: tn } : { loadingTarget: tn }), ...(stop ? { paused: true, lookHeld: tn } : {}) });
   }
   s = store.get();
   const tFocus = s.loadingTarget ?? s.t;
@@ -4474,6 +4497,7 @@ Object.assign(window, {
     /** The game clock, mission time (s). */
     now: (): number => nowMet(store.get()),
     togglePlay,
+    toggleLook,
     /** Tests only: use these seeds (16 hex digits each) for the next burns that fire, then random ones again. */
     setSeeds(seeds: readonly string[]): void {
       const left = [...seeds];
