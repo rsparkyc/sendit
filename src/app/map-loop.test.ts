@@ -50,9 +50,9 @@ describe('MapRest', () => {
 });
 
 /** A browser whose time is moved by hand. */
-function fake(FRAME = 1000 / 60) {
+function fake(FRAME = 1000 / 60, atOnce = false) {
   let now = 0, id = 0, hidden = false, focused = true;
-  let frames: ((t: number) => void)[] = [];
+  let frames: ((t: number) => void)[] = [], given = 0;
   const timers = new Map<number, { at: number; f: () => void }>();
   const host: LoopHost = {
     now: () => now,
@@ -66,6 +66,8 @@ function fake(FRAME = 1000 / 60) {
     host,
     hide: (x: boolean) => { hidden = x; },
     focus: (x: boolean) => { focused = x; },
+    /** Animation frames given so far. */
+    given: () => given,
     waiting: () => ({ frames: frames.length, timers: timers.size }),
     pass(ms: number) {
       for (const end = now + ms; now < end;) {
@@ -73,11 +75,19 @@ function fake(FRAME = 1000 / 60) {
         if (!hidden) {
           const f = frames;
           frames = [];
+          given += f.length;
           for (const g of f) g(now);
         }
         // (Timers between this animation frame and the next.)
         const frame = now;
         for (const [k, t] of [...timers].sort((a, c) => a[1].at - c[1].at)) if (t.at < frame + FRAME) { timers.delete(k); now = Math.max(frame, t.at); t.f(); }
+        // (Chrome after a pause: the frame comes at once, with the time of the last refresh.)
+        if (atOnce && now > frame && !hidden) {
+          const f = frames;
+          frames = [];
+          given += f.length;
+          for (const g of f) g(frame);
+        }
         now = frame;
       }
     },
@@ -85,8 +95,8 @@ function fake(FRAME = 1000 / 60) {
 }
 
 describe('MapLoop', () => {
-  const setup = (frame?: number) => {
-    const b = fake(frame), turns: boolean[] = [], at: number[] = [];
+  const setup = (frame?: number, atOnce?: boolean) => {
+    const b = fake(frame, atOnce), turns: boolean[] = [], at: number[] = [];
     let next = (_: number): number => NOTHING_DUE, during = (): void => {};
     const loop = new MapLoop(b.host);
     return { b, turns, at, loop, next: (f: typeof next) => { next = f; }, during: (f: () => void) => { during = f; }, start: () => loop.start((now, steady) => { turns.push(steady); at.push(now); during(); return next(now); }) };
@@ -121,12 +131,18 @@ describe('MapLoop', () => {
     expect(turns.slice(1).every((steady) => steady), 'the animations\' pace is no break').toBe(true);
   });
 
-  it.each([60, 120])('awake but still, it asks for an animation frame only when the animations are due one: evenly, at %i Hz', (hz) => {
-    const { b, at, loop, start } = setup(1000 / hz);
+  it.each([[60, false], [60, true], [120, false], [120, true]])('awake but still, it asks for an animation frame only when the animations are due one: evenly, at %i Hz (frames at once after a pause: %s)', (hz, atOnce) => {
+    const { b, at, loop, next, during, start } = setup(1000 / hz, atOnce);
+    const clock: number[] = [];
+    during(() => clock.push(b.host.now()));
+    let drawn = -Infinity;
+    next((now) => { if (now - drawn > ANIMATION_MS - 5) drawn = now; return drawn + ANIMATION_MS; }); // as the glow does
     start();
     b.pass(5000);
     const gaps = at.slice(1).map((t, i) => t - at[i]);
     for (const g of gaps) expect(g).toBeCloseTo(ANIMATION_MS, 6);
+    for (let i = 3; i < clock.length; i++) expect(Math.abs(clock[i] - clock[i - 1] - ANIMATION_MS), 'by the clock too').toBeLessThan(1);
+    expect(b.given(), 'of 120 or 60 a second').toBeLessThanOrEqual((atOnce ? 2 : 1) * at.length + 2);
     // Use gets the very next frame.
     at.length = 0;
     loop.wake();
@@ -231,8 +247,8 @@ describe('MapLoop', () => {
       const at = s.loop.rest.seconds;
       s.turns.length = 0;
       s.loop.wake();
-      s.b.pass(2 * F);
-      expect(s.turns.length).toBe(1);
+      s.b.pass(ANIMATION_MS + 2 * F);
+      expect(s.turns.length).toBeGreaterThan(0);
       s.b.pass(AWAY_AFTER_MS + 100);
       expect(s.loop.rest.seconds).toBe(at);
       expect(s.loop.rest.atRest(s.b.host.now())).toBe(true);

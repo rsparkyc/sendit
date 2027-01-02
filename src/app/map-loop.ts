@@ -123,6 +123,8 @@ export class MapLoop {
   private tick: Tick | null = null;
   /** An animation frame is on its way. */
   private asked = false;
+  /** What time it is for. */
+  private due = NEXT_FRAME;
   /** In the middle of a turn, and whether something in it called for another. */
   private turning = false;
   private woken = false;
@@ -156,7 +158,10 @@ export class MapLoop {
 
   /** A turn on the animation frame at `due`, instead of what was planned. */
   private ask(due: number): void {
-    if (this.asked) return;
+    if (this.asked) {
+      this.due = Math.min(this.due, due);
+      return;
+    }
     if (this.timer !== null) {
       this.host.cancel(this.timer);
       this.timer = null;
@@ -165,11 +170,17 @@ export class MapLoop {
     const wait = due - EARLY_MS - this.host.now();
     if (wait > 0) {
       this.pacing = true;
-      this.timer = this.host.later(() => { this.timer = null; this.ask(NEXT_FRAME); }, wait);
-      return;
-    }
+      this.timer = this.host.later(() => { this.timer = null; this.frame(due); }, wait);
+    } else this.frame(due);
+  }
+
+  private frame(due: number): void {
     this.asked = true;
+    this.due = due;
     this.host.frame((now) => {
+      // After a pause Chrome may give a frame at once, with the time of the screen's last refresh: the one at `due` is still to
+      // come. (Drawing in this one would save asking, but the animations' frames would come unevenly.)
+      if (now < this.due - EARLY_MS) return this.frame(this.due);
       this.asked = false;
       const { steady } = this;
       this.steady = true;
