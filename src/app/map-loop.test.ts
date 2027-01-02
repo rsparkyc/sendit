@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MapLoop, MapRest, REST_AFTER_MS, REST_EASE_MS, REST_POLL_MS, WAKE_EASE_MS, type LoopHost } from './map-loop';
+import { ANIMATION_MS, MapLoop, MapRest, NEXT_FRAME, NOTHING_DUE, REST_AFTER_MS, REST_EASE_MS, REST_POLL_MS, WAKE_EASE_MS, type LoopHost } from './map-loop';
 
 const FRAME = 1000 / 60;
 
@@ -50,7 +50,7 @@ describe('MapRest', () => {
 });
 
 /** A browser whose time is moved by hand. */
-function fake() {
+function fake(FRAME = 1000 / 60) {
   let now = 0, id = 0, hidden = false;
   let frames: ((t: number) => void)[] = [];
   const timers = new Map<number, { at: number; f: () => void }>();
@@ -73,18 +73,21 @@ function fake() {
           frames = [];
           for (const g of f) g(now);
         }
-        for (const [k, t] of [...timers]) if (t.at <= now) { timers.delete(k); t.f(); }
+        // (Timers between this animation frame and the next.)
+        const frame = now;
+        for (const [k, t] of [...timers].sort((a, c) => a[1].at - c[1].at)) if (t.at < frame + FRAME) { timers.delete(k); now = Math.max(frame, t.at); t.f(); }
+        now = frame;
       }
     },
   };
 }
 
 describe('MapLoop', () => {
-  const setup = () => {
-    const b = fake(), turns: boolean[] = [];
-    let more = false, during = (): void => {};
+  const setup = (frame?: number) => {
+    const b = fake(frame), turns: boolean[] = [], at: number[] = [];
+    let next = (_: number): number => NOTHING_DUE, during = (): void => {};
     const loop = new MapLoop(b.host);
-    return { b, turns, loop, more: (x: boolean) => { more = x; }, during: (f: () => void) => { during = f; }, start: () => loop.start((_, steady) => { turns.push(steady); during(); return more; }) };
+    return { b, turns, at, loop, next: (f: typeof next) => { next = f; }, during: (f: () => void) => { during = f; }, start: () => loop.start((now, steady) => { turns.push(steady); at.push(now); during(); return next(now); }) };
   };
   const REST = REST_AFTER_MS + REST_EASE_MS + 500;
 
@@ -110,14 +113,47 @@ describe('MapLoop', () => {
     expect(b.waiting()).toEqual({ frames: 1, timers: 0 });
     b.pass(FRAME);
     expect(turns).toEqual([false]);
-    b.pass(FRAME);
+    b.pass(2 * FRAME);
     expect(turns).toEqual([false, true]);
     b.pass(REST_AFTER_MS / 2);
-    expect(b.waiting().frames).toBe(1);
+    expect(turns.slice(1).every((steady) => steady), 'the animations\' pace is no break').toBe(true);
+  });
+
+  it.each([60, 120])('awake but still, it asks for an animation frame only when the animations are due one: evenly, at %i Hz', (hz) => {
+    const { b, at, loop, start } = setup(1000 / hz);
+    start();
+    b.pass(5000);
+    const gaps = at.slice(1).map((t, i) => t - at[i]);
+    for (const g of gaps) expect(g).toBeCloseTo(ANIMATION_MS, 6);
+    // Use gets the very next frame.
+    at.length = 0;
+    loop.wake();
+    b.pass(1000 / hz);
+    expect(at.length).toBe(1);
+  });
+
+  it('what changes gets every animation frame', () => {
+    const { b, turns, next, start } = setup(1000 / 120);
+    next(() => NEXT_FRAME);
+    start();
+    b.pass(1000);
+    expect(turns.length).toBeGreaterThanOrEqual(119);
+  });
+
+  it('a turn in between (the pointer moved) does not put off the animations\' next frame', () => {
+    const { b, at, loop, next, start } = setup(1000 / 120);
+    let drawn = -Infinity;
+    const draws: number[] = [];
+    next((now) => { if (now - drawn > ANIMATION_MS - 5) draws.push(drawn = now); return drawn + ANIMATION_MS; });
+    start();
+    for (let i = 0; i < 100; i++) { b.pass(23); loop.wake(); }
+    expect(at.length).toBeGreaterThan(draws.length);
+    for (let i = 1; i < draws.length; i++) expect(draws[i] - draws[i - 1]).toBeCloseTo(ANIMATION_MS, 6);
   });
 
   it('a look at rest that finds a change goes on with animation frames', () => {
-    const { b, loop, during, start } = setup();
+    const { b, loop, during, next, start } = setup();
+    next((now) => (loop.rest.atRest(now) ? NOTHING_DUE : NEXT_FRAME));
     start();
     b.pass(REST);
     during(() => { during(() => {}); loop.rest.stir(b.host.now()); });
@@ -131,13 +167,16 @@ describe('MapLoop', () => {
   });
 
   it('goes on while something has frames left to draw', () => {
-    const { b, more, start } = setup();
+    const { b, next, start } = setup();
     start();
-    more(true);
+    next(() => NEXT_FRAME);
     b.pass(2 * REST);
     expect(b.waiting()).toEqual({ frames: 1, timers: 0 });
-    more(false);
-    b.pass(2 * FRAME);
+    next((now) => now + ANIMATION_MS); // the animations' last, at their pace
+    b.pass(1000);
+    expect(b.waiting().frames + b.waiting().timers).toBe(1);
+    next(() => NOTHING_DUE);
+    b.pass(3 * FRAME);
     expect(b.waiting()).toEqual({ frames: 0, timers: 1 });
   });
 

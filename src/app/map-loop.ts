@@ -1,8 +1,10 @@
 /**
  * When the map's loop runs (main.ts `tick`), and when it rests.
  *
- * Awake, the loop runs on every animation frame, and the optional animations (the orbits' glow, the Sun's prominences)
- * move. REST_AFTER_MS after the last sign of use (input, a change of the app's state, something come from a worker,
+ * While something changes (a drag, the camera settling, the clock running) the loop runs on every animation frame. Awake
+ * but otherwise still, only the optional animations (the orbits' glow, the Sun's prominences) move, and it runs at their
+ * pace, every ANIMATION_MS: asking for the frames in between costs the browser a turn of everything for nothing. Every sign
+ * of use gets the very next frame all the same. REST_AFTER_MS after the last sign of use (input, a change of the app's state, something come from a worker,
  * the clock running) they slow down and fade over REST_EASE_MS, and then the map is at rest: no animation frames and
  * nothing drawn, only a look every REST_POLL_MS at whether there is something to draw after all. So a change nobody
  * called `wake` for is drawn at most that much later. The next sign of use starts the animations where they stopped.
@@ -15,8 +17,13 @@ export const REST_AFTER_MS = 8000;
 /** How long the animations take to stop, and to start again. */
 export const REST_EASE_MS = 1500;
 export const WAKE_EASE_MS = 400;
-/** The animations draw a frame at most this often: 30 a second. */
+/** Awake, with nothing else changing: a turn, and a frame of the animations, this often (30 a second). */
 export const ANIMATION_MS = 1000 / 30;
+/**
+ * A turn that comes this much early still counts as due. Animation frames come in steps of the screen's (8.3 ms at 120 Hz),
+ * and the frame asked for this long before the time is the one at it: every 4th frame at 120 Hz, every 2nd at 60.
+ */
+export const EARLY_MS = 5;
 /** At rest: how often the loop looks whether there is something to draw. */
 export const REST_POLL_MS = 250;
 /** A full frame is drawn at least this often, whatever the loop knows of: awake, and at rest (a safety net only). */
@@ -76,17 +83,25 @@ const browser: LoopHost = {
 };
 
 /**
- * One turn of the loop: whether another animation frame is needed even at rest (a fade to finish). `steady` is false for
- * the first turn after a break and for a look at rest: the time since the last turn means nothing then.
+ * One turn of the loop, and when it needs the next one, in the loop's time: NEXT_FRAME, or a time at which there is a frame of
+ * the animations to draw, also at rest (their last one), or NOTHING_DUE. `steady` is false for the first turn after a break and for a look at rest: the time since the last
+ * turn means nothing then.
  */
-export type Tick = (now: number, steady: boolean) => boolean;
+export type Tick = (now: number, steady: boolean) => number;
+export const NEXT_FRAME = 0;
+export const NOTHING_DUE = Infinity;
 
 export class MapLoop {
   readonly rest: MapRest;
   private tick: Tick | null = null;
   /** An animation frame is on its way. */
   private asked = false;
+  /** In the middle of a turn, and whether something in it called for another. */
+  private turning = false;
+  private woken = false;
+  /** The next turn's timer: a look at rest, or the wait for a frame that is due later (`pacing`). */
   private timer: unknown = null;
+  private pacing = false;
   private steady = false;
 
   constructor(private readonly host: LoopHost = browser) {
@@ -101,15 +116,23 @@ export class MapLoop {
   /** Something was used or has changed. Cheap, and allowed at any time, also before `start`. */
   wake(): void {
     this.rest.stir(this.host.now());
-    this.ask();
+    if (this.turning) this.woken = true;
+    else if (this.tick) this.ask(NEXT_FRAME);
   }
 
-  private ask(): void {
-    if (this.asked || !this.tick) return;
+  /** A turn on the animation frame at `due`, instead of what was planned. */
+  private ask(due: number): void {
+    if (this.asked) return;
     if (this.timer !== null) {
       this.host.cancel(this.timer);
       this.timer = null;
-      this.steady = false;
+      if (!this.pacing) this.steady = false;
+    }
+    const wait = due - EARLY_MS - this.host.now();
+    if (wait > 0) {
+      this.pacing = true;
+      this.timer = this.host.later(() => { this.timer = null; this.ask(NEXT_FRAME); }, wait);
+      return;
     }
     this.asked = true;
     this.host.frame((now) => {
@@ -122,9 +145,21 @@ export class MapLoop {
 
   private turn(now: number, steady: boolean): void {
     this.rest.step(now, steady);
-    const more = this.tick!(now, steady);
-    if (more || !this.rest.atRest(now)) this.ask();
-    else if (!this.asked) this.timer = this.host.later(() => this.look(), REST_POLL_MS);
+    this.woken = false;
+    this.turning = true;
+    let due: number;
+    try {
+      due = this.tick!(now, steady);
+    } finally {
+      this.turning = false;
+    }
+    if (this.woken) due = NEXT_FRAME;
+    if (!this.rest.atRest(now)) due = Math.min(due, now + ANIMATION_MS);
+    if (due < NOTHING_DUE) this.ask(due);
+    else {
+      this.pacing = false;
+      this.timer = this.host.later(() => this.look(), REST_POLL_MS);
+    }
   }
 
   private look(): void {

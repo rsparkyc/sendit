@@ -54,7 +54,7 @@ import { TOOLS } from './tools';
 import { installTapLayer } from './tap';
 import { LeaderboardPanel } from './leaderboard-ui';
 import { MapInput } from './map-input';
-import { ANIMATION_MS, AWAKE_DRAW_MS, MapLoop, REST_DRAW_MS, wakeOnUse } from './map-loop';
+import { ANIMATION_MS, AWAKE_DRAW_MS, EARLY_MS, MapLoop, NEXT_FRAME, NOTHING_DUE, REST_DRAW_MS, wakeOnUse } from './map-loop';
 import { CoreEngine } from './core-engine';
 import { newNodeFrame, nodeGroundAxes, overGround, stopOverGround, type Axes, type GroundWorld, type NodeFrame } from './ground';
 import { burnAxes, ManeuverGizmo, type ScreenAxis } from './gizmo';
@@ -4010,7 +4010,7 @@ function glowTick(now: number, t: number): void {
   const lit = moveGlow(t);
   // Every line in its pause, or the map at rest: nothing changes (after one last frame without the glow).
   if (!lit && !glowShown) return;
-  if (glowHold === null && now - Math.max(lastGlowDraw, lastRender) < ANIMATION_MS - 4) return;
+  if (glowHold === null && now - Math.max(lastGlowDraw, lastRender) < ANIMATION_MS - EARLY_MS) return;
   heldDrawn = glowHold;
   glowShown = lit;
   lastGlowDraw = now;
@@ -4024,7 +4024,7 @@ const SUN_FRAME_MS = 1000 / 15;
 let sunFrames = 0;
 let lastSunDraw = 0;
 function sunTick(now: number): void {
-  if (!scene.sunFx.animating || loop.rest.level === 0 || now - Math.max(lastSunDraw, lastGlowDraw, lastRender) < SUN_FRAME_MS - 4) return;
+  if (!scene.sunFx.animating || loop.rest.level === 0 || now - Math.max(lastSunDraw, lastGlowDraw, lastRender) < SUN_FRAME_MS - EARLY_MS) return;
   lastSunDraw = now;
   sunFrames++;
   scene.redraw();
@@ -4054,7 +4054,7 @@ function refill(now: number): void {
 }
 let pathsPending = true;
 /** One turn of the loop (map-loop.ts Tick). */
-function tick(now: number, steady: boolean): boolean {
+function tick(now: number, steady: boolean): number {
   const dtReal = steady ? Math.min(0.25, Math.max(0, (now - last) / 1000)) : 0;
   last = now;
   scene.clock = loop.rest.seconds;
@@ -4106,7 +4106,7 @@ function tick(now: number, steady: boolean): boolean {
   if (!busy && !mapsCame && !scene.visuals.fading && !scene.visuals.due && !refillDue(now) && now - lastRender < (loop.rest.atRest(now) ? REST_DRAW_MS : AWAKE_DRAW_MS)) {
     if (glowOn) glowTick(now, t);
     sunTick(now);
-    return unfinished();
+    return nextAnimation(now);
   }
   mapsCame = false;
   viewDirty = false;
@@ -4400,10 +4400,17 @@ if (burnGone) cutCrossings();
         (metrics.errors.length ? ` · WORKER ERROR: ${metrics.errors[0]}` : ''),
     );
   }
-  return unfinished();
+  // What made this frame may go on: looked at on the next one, but for the safety net's at rest.
+  return loop.rest.atRest(now) && !scene.visuals.fading ? nextAnimation(now) : NEXT_FRAME;
 }
 /** Whether what moves by itself has more frames to draw, also at rest: the glow's last, or a map's fading in. */
 const unfinished = (): boolean => glowShown || glowHold !== null || scene.visuals.fading;
+/** When the animations' next frame is due: that long after the last one drawn, whichever kind it was. */
+function nextAnimation(now: number): number {
+  if (loop.rest.atRest(now) && !unfinished()) return NOTHING_DUE;
+  const due = Math.max(lastGlowDraw, lastRender) + ANIMATION_MS;
+  return due - now > EARLY_MS ? due : now + ANIMATION_MS;
+}
 applyGlow();
 layout.start();
 // A notice stands in the Mission window: it must not go unseen because that is closed.

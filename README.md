@@ -1302,6 +1302,8 @@ Eight seconds after the last sign of use (input, a change, the clock running; `R
 Earth's orbit) the orbit animation and the Sun's prominences slow down and fade within 1.5 s, and the map is *at rest*: it
 asks for no animation frames and draws nothing. The next sign of use starts them from where they stopped (their clock stands
 still at rest). Hidden pages do nothing.
+- While something changes the loop runs on every animation frame. While only the animations move it asks for one every 33 ms
+  (`ANIMATION_MS`), when their next frame is due (`nextAnimation` in `main.ts`); any sign of use gets the very next one.
 - New code that changes the map from outside the store or an input event (a worker's message, a timer) sets `viewDirty` and
   calls `wake()`. If it forgets `wake()`, the look the loop takes every 250 ms at rest finds it, at no measurable cost.
 - A change that sets no flag at all is drawn by the heartbeat, once a second while awake and every 10 s at rest. It is a
