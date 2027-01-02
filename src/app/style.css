@@ -205,6 +205,7 @@ table.burns td { text-align: right; padding: 1px 3px; }
 .tl-away.after { left: auto; right: 0; }
 .tl-away[hidden] { display: none; }
 .scrub-ticks { position: absolute; left: 0; right: 0; top: 12px; bottom: 22px; pointer-events: none; isolation: isolate; }
+.tl-group { display: contents; }
 .tick { position: absolute; width: 3px; height: var(--burn-h); margin-left: -1px; border-radius: 1px; }
 .tick.end { background: #ff4d4d; }
 .span.burn { position: absolute; bottom: 0; height: var(--burn-h); min-width: 3px; background: repeating-linear-gradient(45deg, var(--burn) 0 3px, rgba(255,138,61,0.45) 3px 6px); border-radius: 1px; }

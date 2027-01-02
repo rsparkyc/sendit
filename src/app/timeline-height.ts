@@ -48,11 +48,11 @@ export interface MarkRows {
   foot(row: number): number;
 }
 
-/** What the marks make of a timeline `height` tall. */
-export function markRows(height: number): MarkRows {
+/** What the marks make of a timeline `height` tall; `burns`: the plan has some. Without, the lowest row is like the others. */
+export function markRows(height: number, burns = true): MarkRows {
   const room = Math.max(8, height - ABOVE - RULER), more = room - 8;
   // (A quarter of what is added is the burns', so that a timeline with few marks is not left empty either.)
-  const burn = 8 + more / 4, mark = 8 + 6 * Math.min(1, more / 100), pitch = mark + 4;
+  const mark = 8 + 6 * Math.min(1, more / 100), burn = burns ? 8 + more / 4 : mark, pitch = mark + 4;
   // (A node's tick is 2 px taller than its burn.)
   const first = burn + 4;
   return { burn, mark, rows: 1 + Math.max(0, Math.floor((room - first + 4) / pitch)), foot: (row) => (row ? first + (row - 1) * pitch : 0) };

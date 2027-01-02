@@ -39,16 +39,16 @@ describe('the rows', () => {
   });
 
   it('at any height hold marks that grow and never shrink, clear of the burns, of each other and of the line above', () => {
-    let was = markRows(USUAL);
-    for (let h = USUAL; h <= 400; h++) {
-      const now = markRows(h), { burn, mark, rows, foot } = now;
+    for (const burns of [true, false]) for (let h = USUAL, was = markRows(h, burns); h <= 400; h++) {
+      const now = markRows(h, burns), { burn, mark, rows, foot } = now;
       expect(Math.min(burn - was.burn, mark - was.mark, rows - was.rows), `${h} px`).toBeGreaterThanOrEqual(0);
       if (rows > 1) expect(foot(1)).toBeGreaterThan(burn + 2);
       for (let r = 2; r < rows; r++) expect(foot(r) - foot(r - 1)).toBeGreaterThan(mark);
       expect(foot(rows - 1) + mark, `${h} px`).toBeLessThanOrEqual(h - 34 + 1e-9);
       was = now;
     }
-    expect(was.rows).toBeGreaterThan(10);
+    expect(markRows(225).rows).toBeGreaterThan(5);
+    expect(markRows(225, false).rows).toBeGreaterThan(markRows(225).rows);
   });
 });
 

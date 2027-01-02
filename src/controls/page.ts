@@ -546,6 +546,7 @@ function texts(): HTMLElement[] {
 /** A bar with an edge that makes it taller. */
 function edge(): HTMLElement {
   const h = held('px'), bar = el('div', { className: 'panel', textContent: 'A docked bar' });
+  Object.assign(bar.style, { boxSizing: 'border-box', padding: '8px 10px', border: '1px solid var(--edge)' });
   let height = 42;
   const set = (x: number) => {
     height = x;
