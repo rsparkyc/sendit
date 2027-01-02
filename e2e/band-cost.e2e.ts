@@ -14,7 +14,7 @@ const LINK = '#m=sandbox&p=UwIGAOpiqHbyJau2ykLKQSQhHgXAY6VBEeotgZmXcT0CDmNhcGUtY
 /** Pixels shaded: fill-cost.ts plans for 370 million, and estimates from a sample of the triangles (hence the 15%). */
 const BUDGET = 1.15 * 370e6;
 
-test.use({ deviceScaleFactor: 2, viewport: { width: 800, height: 600 } });
+test.use({ deviceScaleFactor: 2, viewport: { width: 800, height: 600 }, drawing: 'full' });
 
 test('the band of a flight with 5 burns stays within its budget from every distance, direction and focus', async ({ page }) => {
   test.setTimeout(180_000);

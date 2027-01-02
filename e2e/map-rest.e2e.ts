@@ -10,7 +10,7 @@ import { openWindow } from './windows';
 const BASE = 'http://localhost:4173';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'rendering checks run in Chromium');
-test.use({ orbitGlow: true });
+test.use({ orbitGlow: true, drawing: 'full' });
 
 interface Counts { full: number; glow: number; asked: number; s: number }
 const counts = (page: Page): Promise<Counts> => page.evaluate(() => {

@@ -85,14 +85,46 @@ async function stillOrbits(ctx: BrowserContext): Promise<void> {
   });
 }
 
+/** 'off': nothing of the map is drawn and nothing is blurred (README, "Browser tests without drawing"); 'full': as players have it. */
+export type Drawing = 'off' | 'full';
+/** SENDIT_DRAWING=full draws in every spec, e.g. to look at their screenshots. */
+const drawAll = process.env.SENDIT_DRAWING === 'full';
+/** What the running test asked for (its `drawing` option), for the contexts it opens itself. */
+let drawingNow: Drawing = 'off';
+
+/**
+ * From every load on, the map hands nothing to WebGL and no window blurs what is under it. In software, as on CI, that is most of what a page
+ * costs, and it holds up everything else on it (#408, #463). All else goes on as ever: the loop, its frames and their count, the camera, every
+ * line and mark as worked out, the names and the gizmo over the map, and all input. It is done to the page from here; the app has no such switch.
+ */
+async function drawNothing(ctx: BrowserContext): Promise<void> {
+  await ctx.addInitScript(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('* { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }');
+    document.adoptedStyleSheets = [sheet];
+    // The app shows the tests `window.sendit` as it starts (main.ts), before its first frame.
+    Object.defineProperty(window, 'sendit', {
+      configurable: true,
+      set(app) {
+        Object.defineProperty(window, 'sendit', { value: app, configurable: true, writable: true, enumerable: true });
+        const { renderer } = app.scene;
+        renderer.render = (scene: { updateMatrixWorld(): void }) => scene.updateMatrixWorld();
+        renderer.initTexture = () => {};
+      },
+    });
+  });
+}
+
 /**
  * A browser context of the test's own (someone else opening a link, another screen), to close when done. Use it instead of
  * `browser.newContext()`, whose pages have the app's default: the glow redraws them all the time, which in software drawing
  * (CI) makes everything beside them several times slower (#443). Only a spec about that default needs a bare one.
+ * Its pages are drawn as the test's own are, unless `drawing` says otherwise.
  */
-export async function openContext(browser: Browser, options?: BrowserContextOptions): Promise<BrowserContext> {
+export async function openContext(browser: Browser, options?: BrowserContextOptions, drawing: Drawing = drawingNow): Promise<BrowserContext> {
   const ctx = await browser.newContext(options);
   await stillOrbits(ctx);
+  if (drawing === 'off') await drawNothing(ctx);
   return ctx;
 }
 
@@ -105,13 +137,17 @@ export async function startWithWindows(ctx: Pick<BrowserContext, 'addInitScript'
   }, open);
 }
 
-export const test = base.extend<{ coreHealthy: void; noPagesLeft: void; orbitGlow: boolean; windows: readonly WindowId[] | null }, { webkitUnloadFilter: void }>({
+export const test = base.extend<{ coreHealthy: void; noPagesLeft: void; orbitGlow: boolean; drawing: Drawing; windows: readonly WindowId[] | null }, { webkitUnloadFilter: void }>({
   /** The app's default for "Animate orbits" instead of off (the spec about it). */
   orbitGlow: [false, { option: true }],
+  /** 'full' for specs about pixels, the map's look, what drawing costs, or when the map draws: they say `test.use({ drawing: 'full' })`. */
+  drawing: [drawAll ? 'full' : 'off', { option: true }],
   /** The windows open at the start, for specs about what is in them; null: a first visit's. */
   windows: [null, { option: true }],
-  context: async ({ context, orbitGlow, windows }, use) => {
+  context: async ({ context, orbitGlow, drawing, windows }, use) => {
+    drawingNow = drawing;
     if (!orbitGlow) await stillOrbits(context);
+    if (drawing === 'off') await drawNothing(context);
     if (windows) await startWithWindows(context, windows);
     await use(context);
   },

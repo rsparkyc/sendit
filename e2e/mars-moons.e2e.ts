@@ -9,6 +9,7 @@ const BASE = 'http://localhost:4173';
 const SHOTS = process.env.MARS_MOONS_SHOTS ?? 'test-results/mars-moons';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'screenshots in Chromium');
+test.use({ drawing: 'full' }); // (how it looks is the subject)
 test.describe.configure({ mode: 'serial' });
 
 async function open(page: Page, hash: string): Promise<void> {

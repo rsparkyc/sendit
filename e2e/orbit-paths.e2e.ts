@@ -10,6 +10,7 @@ const BASE = 'http://localhost:4173';
 const SHOTS = process.env.ORBIT_PATH_SHOTS ?? 'test-results/orbit-paths';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'rendering checks run in Chromium');
+test.use({ drawing: 'full' }); // (how it looks is the subject)
 
 async function openJupiterSaturn(page: Page): Promise<void> {
   await page.goto(`${BASE}/#frame=in:sun&focus=sun&dist=2.2e12`);

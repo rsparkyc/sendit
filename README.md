@@ -1395,6 +1395,21 @@ Linux draw in software too, and there without WebGL antialiasing (`--webgl-antia
 frame. WebKit draws with it everywhere. `SENDIT_SOFTWARE_GL=1` goes back to SwiftShader, e.g. to reproduce a failure that only CI's slow
 frames show. A script that starts its own browser uses the same options: `chromium.launch(chromiumLaunch)`.
 
+### Browser tests without drawing
+
+Drawing in software is most of what a browser test costs on CI, and few tests look at it. So by default the specs run with nothing drawn
+by WebGL and without the blur under the windows (`drawing` in `e2e/test.ts`, which every spec takes its `test` from, so a new spec needs to do nothing).
+
+- **What goes on as ever:** the map's loop and its frames, the camera, every line, place and mark as worked out, the names and the gizmo
+  (elements of the page), the planner's plots, input, the workers and the flight. `e2e/drawing.e2e.ts` compares the two.
+- **What such a test cannot see:** anything wrong in the 3D picture itself (a shader, a texture, a line drawn in the wrong color), the blur, and
+  trouble that only comes of slow frames. Its screenshots, and the traces of a failure, show the page without the map.
+- **A spec about those asks for the drawing:** `test.use({ drawing: 'full' })`, for a file or a `describe`. So do those that read pixels, show
+  how bodies and bands look, count frames or cost, and `smoke.e2e.ts`, which runs the whole app on all three engines, the planner open over the map.
+- **`SENDIT_DRAWING=full`** draws in every spec, e.g. to look at the screenshots.
+
+It is done to the page from the tests. The app has no such mode, so no link or setting can turn it on.
+
 ### Heavy local work: leases
 
 Many agents and worktrees share one Mac, so heavy local commands (Playwright, full vitest runs, builds,

@@ -1,7 +1,6 @@
 /** Exploring on the Tisserand Graph of the Flyby chain tab: a tour made up by clicking, with no destination, then dates for it. */
 import { expect, test, type Locator, type Page } from './test';
 import { atRest, mapView, measure, zoomAt } from './orbit-map';
-import { hide3d } from './view';
 import { toolButton } from './windows';
 
 const SHOTS = 'test-results/planner';
@@ -16,7 +15,6 @@ async function graph(page: Page): Promise<{ pl: Locator; errors: string[] }> {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.setViewportSize({ width: 1440, height: 950 });
-  await hide3d(page);
   await page.goto('http://localhost:4173/');
   await page.waitForFunction(() => (window as any).sendit?.store.get().replayStatus === 'idle', null, { timeout: 120_000 });
   await toolButton(page, 'planner').click();

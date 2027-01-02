@@ -12,6 +12,7 @@
  * REQUIRE_WEBGL=1 (CI's Firefox job) turns a missing WebGL into a failure instead, so a broken Xvfb cannot go green.
  */
 import { expect, openContext, test, type Page } from './test';
+import { countDraws, drawnAndBlurred } from './view';
 import { openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -56,7 +57,8 @@ async function open(page: Page, url = `${BASE}/`): Promise<string[]> {
   return errors;
 }
 
-test.use({ viewport: { width: 1280, height: 800 } });
+// The one spec that every engine runs as players have the app: the map drawn, the blur under the windows.
+test.use({ viewport: { width: 1280, height: 800 }, drawing: 'full' });
 
 test('load: the map starts, or without WebGL the page says why', async ({ page }) => {
   const errors = watch(page);
@@ -101,7 +103,8 @@ test('mission, launch typed, replay, share link in a fresh context', async ({ pa
   expect(e2).toEqual([]);
 });
 
-test('planner: porkchop computed in its worker, a click selects a transfer', async ({ page }) => {
+test('planner: porkchop computed in its worker, a click selects a transfer, with the map drawn and blurred under it', async ({ page }) => {
+  await countDraws(page);
   const errors = await open(page);
   await page.evaluate(() => (window as any).sendit.planner.open('transfer'));
   const pl = page.locator('.planner');
@@ -112,6 +115,9 @@ test('planner: porkchop computed in its worker, a click selects a transfer', asy
   const b = (await c.boundingBox())!;
   await page.mouse.click(b.x + b.width * 0.5, b.y + b.height * 0.5);
   await expect(pl.locator('.pl-readout')).toContainText(/Selected transfer|No transfer/);
+  const seen = await drawnAndBlurred(page);
+  expect(seen.draws, 'drawn by WebGL').toBeGreaterThan(seen.frames);
+  expect(seen.blur).toEqual(['blur(8px)']);
   await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-planner.png` });
   expect(errors).toEqual([]);
 });

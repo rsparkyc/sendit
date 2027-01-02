@@ -3,19 +3,11 @@
 import { readFileSync } from 'node:fs';
 import { atRest, mapView, measure, noteScroll, noteTrouble, noted, scrollersIn, wheelOver, zoomAt, zoomButtons } from './orbit-map';
 import { expect, test, type Page } from './test';
-import { hide3d } from './view';
 import { openWindow } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/moon-tour';
 const PLAN = JSON.parse(readFileSync(new URL('./fixtures/jupiter-arrival.json', import.meta.url), 'utf8')) as unknown;
-
-/**
- * The map draws nothing in 3D here: its labels, dots and marks are elements of the page, and those are what these specs look at. With this
- * flight a frame takes three times what it does on the first page, which a CI runner, drawing in software, does not keep up with even
- * at rest: each click then took ten seconds or more.
- */
-test.beforeEach(({ page }) => hide3d(page));
 
 async function settled(page: Page): Promise<void> {
   await page.waitForFunction(() => {

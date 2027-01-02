@@ -10,7 +10,7 @@ import { openWindow, unfold } from './windows';
 const BASE = 'http://localhost:4173';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'rendering checks run in Chromium');
-test.use({ orbitGlow: true });
+test.use({ orbitGlow: true, drawing: 'full' }); // (the lines' pixels are read)
 
 async function open(page: Page): Promise<void> {
   await page.goto(`${BASE}/`);
