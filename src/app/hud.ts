@@ -6,7 +6,7 @@
  * sits on screen is the layout's business (layout.ts).
  */
 import { KeysDialog } from './keys-dialog';
-import { button, clockButton, el, esc, fillBodySelect, note, noteHtml, section, setSummary, valueRowHtml } from './dom';
+import { button, clockButton, el, esc, fillBodySelect, note, noteHtml, section, setSummary, setText, valueRowHtml } from './dom';
 import { fmtTime, otherTime, predictedNote, timeMode, onTimeMode, setTimeMode, nextTimeMode, TIME_MODE_LABEL } from './timefmt';
 import { frameLabel, frameExplain, type FrameSpec } from './frames';
 import { hasSurfaceFrame } from './orientation';
@@ -19,6 +19,7 @@ import { bestEstimate } from './ahead';
 import type { Editor } from './editor';
 import type { AppState, Store } from './store';
 import { WARP_RATES } from './store';
+import { barPlays, playKey } from './look-through';
 import { formatRate } from './time';
 import { TimeField } from './time-field';
 
@@ -184,16 +185,19 @@ export class Hud {
   }
 
   private render(s: AppState, p: AppState | null): void {
-    if (!p || s.paused !== p.paused || s.now !== p.now || s.plan !== p.plan || s.replay !== p.replay) {
-      this.pauseBtn.textContent = s.paused ? '▶' : '❚❚';
+    // (Where a look-through stopped decides what Space does: the button names the key only while it means the same.)
+    if (!p || s.paused !== p.paused || s.clock !== p.clock || s.now !== p.now || s.plan !== p.plan || s.replay !== p.replay || playKey(s) !== playKey(p)) {
+      const plays = barPlays(s);
       const over = flightOver(s, bestEstimate(s));
-      this.pauseBtn.ariaLabel = !s.paused ? 'Pause (Space)' : over ? 'Play the flight back from the time cursor (Space)' : atIgnition(s) ? `Fire burn ${burnsIgnited(s.plan) + 1} and fly on (Space)` : 'Play: fly on from now (Space)';
-      this.pauseBtn.title = this.pauseBtn.ariaLabel;
-      this.pauseBtn.classList.toggle('active', s.paused);
+      setText(this.pauseBtn, plays ? '❚❚' : '▶');
+      const key = plays || over || playKey(s) === 'fly' ? ' (Space)' : '';
+      const does = plays ? 'Pause' : over ? 'Play the flight back from the time cursor' : atIgnition(s) ? `Fire burn ${burnsIgnited(s.plan) + 1} and fly on` : 'Play: fly on from now';
+      this.pauseBtn.ariaLabel = this.pauseBtn.title = does + key;
+      this.pauseBtn.classList.toggle('active', !plays);
     }
     if (!p || s.warpIndex !== p.warpIndex || s.paused !== p.paused) {
       this.warp.textContent = formatRate(WARP_RATES[s.warpIndex]);
-      this.warp.title = `Time warp: simulated time per real second${s.paused ? ' (paused)' : ''}. Stops at every burn. Shift+J / Shift+K: slower / faster; hold J / K: move the time cursor at this rate`;
+      this.warp.title = `Time warp: simulated time per real second${s.paused ? ' (paused)' : ''}. Flying stops at every burn; the timeline’s play goes at this rate too. Shift+J / Shift+K: slower / faster; hold J / K: move the time cursor at this rate`;
     }
     if (!p || s.focus !== p.focus) this.focusSel.value = String(s.focus);
     if (!p || s.frame !== p.frame) {

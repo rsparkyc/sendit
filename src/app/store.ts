@@ -19,7 +19,12 @@ import type { ManeuverNode } from './nodes';
 export interface ViewState {
   /** The time cursor, where the player looks: TDB seconds from J2000. It can be anywhere in the flight and changes nothing (flight.ts). */
   t: number;
+  /** Neither clock runs. */
   paused: boolean;
+  /** The clock that runs, or ran last: now, which flies the flight, or the time cursor alone (look-through.ts). */
+  clock: 'flight' | 'cursor';
+  /** Where the time cursor was when a look-through stopped (TDB s), for Space to go on with it from there; null after anything else has played. */
+  lookHeld: number | null;
   /** Index into WARP_RATES. */
   warpIndex: number;
   focus: number;

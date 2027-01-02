@@ -266,7 +266,9 @@ html.touch .scrub-ticks .span.burn { pointer-events: none; }
 /* (Its buttons are as tall as the dropdown beside them.) */
 .tl-zoom > .ui-btn.small { min-height: var(--ctl-h); }
 .tl-zoom > select { width: auto; }
-.tl-zoom { display: flex; gap: 3px; align-items: center; }
+.tl-zoom, .tl-play-row, .tl-rate { display: flex; gap: 3px; align-items: center; }
+/* (In a narrow window the scale needs the room: the same rate is at the top.) */
+@media (max-width: 900px) { .tl-rate { display: none; } }
 .scrubber .ui-btn { min-width: 26px; min-height: 26px; }
 .tl-lanes .tl-away { min-height: 22px; } /* (no taller than the ruler: above it are marks) */
 .tl-presets { max-width: 7.5em; }
@@ -613,8 +615,9 @@ html.touch .ascent-detail summary { min-height: 44px; display: flex; align-items
 .tl-end:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 .tl-end::before { content: ''; position: absolute; left: -22px; width: 21px; top: 3px; height: 2px; background: #b9bec7; pointer-events: none; }
 .tl-end.early:not(.dragging)::before { background: repeating-linear-gradient(90deg, #b9bec7 0 2px, transparent 2px 5px); }
-/* Zoomed to a part without the end: the flag does not stand at the scale's edge. */
-.scrubber.end-off .tl-end::before { display: none; }
+/* Zoomed to a part without the end: the flag does not stand at the scale's edge. And a flight that ends early has no line there for the
+   flag to be joined to: in a tall timeline the dots would hang in mid-air. */
+.scrubber.end-off .tl-end::before, .scrubber.tall .tl-end.early:not(.dragging)::before { display: none; }
 .tl-end-grip { width: 5px; height: 18px; background: radial-gradient(circle, #b9bec7 1px, transparent 1.4px) 0 0 / 5px 6px; }
 .tl-end.fixed { cursor: default; border-color: var(--edge); }
 .tl-end.fixed > .tl-end-grip { display: none; }

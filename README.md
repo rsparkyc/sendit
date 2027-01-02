@@ -574,6 +574,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - The *time cursor* (`AppState.t`; the timeline, J, K, presets) looks anywhere along the flight and changes nothing.
     The bar above the timeline says how far it is from now and has "Back to now" (T) and "Rewind to here". New nodes
     go at the cursor, only ahead of now.
+  - *Looking through* (`look-through.ts`, pure) plays the cursor by itself: the play button in the timeline, or Shift+Space. It goes
+    through the flight as flown, past now and on through the projection to the flight's end, where it stops (played again from
+    there, it begins at the start). No burn fires, nothing stops it at an ignition, and now, the plan and the save stay as
+    they are. The end it stops at is the one the timeline shows, never the clock's true one. Only one of the two clocks runs
+    (`AppState.clock` says which, `paused` that neither does), both at the one warp rate; starting one stops the other, and
+    moving the cursor in any other way pauses. Space pauses whichever runs. Flying cannot be taken back, so after a
+    look-through has stopped Space goes on with that as long as the cursor has not been moved (`playKey`); the button at the
+    top always flies. Once the flight is over there is nothing to fly, and that button is the look-through's too.
   - *The past is locked* (`pastChange`, checked on every edit in `editor.ts`): burns that have ignited, separations
     behind now, the launch, start and vehicle once the flight has begun, and an end of flight before now. Names
     can always be changed.
@@ -1042,6 +1050,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   It zooms about the pointer (wheel, pinch) or the playhead (buttons), with fit presets and an overview strip when
   zoomed (drag its box by any part of it, or press beside the box to bring it there). A zoom or a pan stays where it is put: a button at the edge brings the playhead back when it is out of view, and
   the window follows only when the time itself changes. The zoom controls only what the timeline shows.
+  Left of it, beside ⏮, is the cursor's own play button with the warp rate (the look-through, "The flight's clock" above); a window
+  of 900 px or less leaves the rate to the status bar.
   Its top edge (`resizeEdge` in `dom.ts`) is dragged to make it taller, up to a quarter of the browser window; a double click
   on the edge goes back to the usual height, which is also the least, and focused it goes by Arrow Up / Down, Home and End
   (`timeline-height.ts`, pure). The ruler keeps its size: the room goes to the marks, which get larger, and those too close
@@ -1246,7 +1256,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - Viewer pieces: `frames.ts`, `paths.ts`, `scene.ts`, `labels.ts`, `hud.ts`, `camera.ts`, `time.ts`.
 
 Keys (the in-app "Help and shortcuts" dialog, `?`, lists the same, with the map legend and the
-windows): Space plays and pauses the flight, `,` and `.` change warp, J and K move the time cursor, T brings it back to now. With a node selected: W/S prograde, D/A
+windows): Space plays and pauses the flight, Shift+Space looks through it with the time cursor alone, `,` and `.` change warp, J and K move the time cursor, T brings it back to now. With a node selected: W/S prograde, D/A
 normal, E/Q radial (Alt, none, Shift: the small, medium, large step, 0.1, 1, 10 m/s and 1 s, 1 min, 10 min for time), `[` `]` move it in time, Delete
 removes it, Esc clears the selection, N (or Enter) adds a node at the picked trajectory point or else at the time cursor. Ctrl/Cmd Z undoes any plan edit and Shift Ctrl/Cmd Z (or Ctrl Y) redoes it
 (`history.ts`: a drag or a burst of step clicks on one value is one step); the status bar has Undo / Redo buttons.
