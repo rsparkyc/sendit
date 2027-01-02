@@ -85,12 +85,16 @@ test('the legs on the Tisserand Graph are joined in order, and those off the map
 
   // The same chain with a leg 1 that comes close to the Sun, and legs 3 and 4 that escape it at nearly one distance.
   await page.evaluate(() => {
-    const { where } = (window as any).sendit.planner.chainUi, { ids, result } = where.chain;
-    const legs = result.legs.map((l: any, i: number) => {
-      const [, , , ...v] = result.states[i] as number[], k = [0.3, 1, 1.5, 1.5][i];
-      return k === 1 ? l : { ...l, arc: undefined, v1: v.map((x) => x * k) };
-    });
-    where.update(ids, { ...result, legs }, '', 'now');
+    const { where } = (window as any).sendit.planner.chainUi, { ids, result } = where.chain, real = where.update.bind(where);
+    // (The tab works its chain out anew now and then: with these legs each time.)
+    where.update = (ids: string[], r: any, why: string, answer: string) => real(ids, r && {
+      ...r,
+      legs: r.legs.map((l: any, i: number) => {
+        const k = [0.3, 1, 1.5, 1.5][i], v = (r.states[i] as number[]).slice(3, 6);
+        return k === 1 ? l : { ...l, arc: undefined, v1: v.map((x) => x * k) };
+      }),
+    }, why, answer);
+    where.update(ids, result, '', 'now');
   });
   await expect(where.locator('.pl-map-leg')).toHaveCount(4);
   await expect(where.locator('.pl-map-leg[data-off]')).toHaveCount(3);
