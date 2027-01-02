@@ -282,7 +282,7 @@
 /* The top-down map's are over the corner of its picture, which its orbits leave free, at the place the Tisserand Graph's have: the map is small enough there. */
 .pl-strip:not(.big) .pl-map-head { position: absolute; z-index: 1; inset: 0 0 auto auto; box-sizing: border-box; min-height: calc(var(--ctl-h) + 8px); pointer-events: none; }
 .pl-map-head .ui-btn { pointer-events: auto; }
-.pl-strip:not(.big) .pl-map-head .ui-btn:not(:hover) { background: rgb(var(--win-rgb) / 0.88); }
+.pl-map-head > .pl-plot-zoom:last-child { flex: none; margin-left: 0; }
 .pl-where-plot { position: relative; flex: 1 1 0; min-height: 130px; display: flex; }
 .pl-where-pic { position: relative; flex: 1 1 0; outline-offset: -2px; touch-action: none; user-select: none; -webkit-user-select: none; }
 .pl-zoom-box { position: absolute; box-sizing: border-box; border: 1.5px solid #fff; outline: 1px solid #0b0f18; background: rgb(255 255 255 / 0.14); pointer-events: none; }

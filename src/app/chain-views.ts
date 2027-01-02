@@ -97,7 +97,7 @@ export class ChainMap {
       draw: () => this.draw(),
     });
     const { box } = this;
-    this.head = el('div', { className: 'pl-where-head pl-map-head' }, this.axes.buttons, this.big.btn);
+    this.head = el('div', { className: 'pl-where-head pl-map-head' }, this.axes.buttons, el('div', { className: 'pl-plot-zoom' }, this.big.btn));
     this.root.append(this.head, el('div', { className: 'pl-map-plot' }, this.pic, box, this.note, this.axes.hintBox));
     new ResizeObserver(([e]) => this.sized(Math.round(e.contentRect.width), Math.round(e.contentRect.height))).observe(this.pic);
   }

@@ -461,7 +461,7 @@ test('exploring zoomed in: marks come apart, no drag is a step, a click takes wh
         style.textContent = `.planner .pl-where :not(svg, svg *) { ${font} !important; }`;
         root.style.width = `${w}px`;
         const shown = (q: string) => [...root.querySelectorAll<HTMLElement>(q)].filter((e) => e.getClientRects().length).map((e) => ({ name: e.className || e.textContent!, r: e.getBoundingClientRect() }));
-        const zoom = shown('.pl-where .pl-plot-zoom > *'), all = [...zoom, ...shown('.pl-where-head > :not(.pl-plot-zoom), .pl-explore-foot > *, .pl-view-tabs button, .pl-where-pic')], head = root.querySelector('.pl-where-head')!.getBoundingClientRect();
+        const zoom = shown('.pl-where .pl-plot-zoom > *'), all = [...zoom, ...shown('.pl-where-head > :not(.pl-plot-zoom), .pl-explore-foot > *, .pl-view-tabs button, .pl-where-pic')], head = root.querySelector('.pl-where > .pl-where-head')!.getBoundingClientRect();
         if (zoom.length < 1) out.push(`${w} ${font}: no zoom buttons`);
         zoom.forEach(({ name, r }, i) => {
           if (r.left < head.left || r.right > head.right || r.top < head.top || r.bottom > head.bottom) out.push(`${w} ${font}: ${name} leaves its row`);
