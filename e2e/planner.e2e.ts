@@ -1280,8 +1280,8 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
   expect(errors).toEqual([]);
 });
 
-/** The Flyby chain tab with Earth → Venus → Mercury, a passable Venus flyby, and the map of where it can go. */
-async function whereNext(page: Page): Promise<Locator> {
+/** The Flyby chain tab with Earth → Venus → Mercury, a passable Venus flyby, and the map of where it can go. Its plots are waited for, unless the test soon has another chain. */
+async function whereNext(page: Page, plots = true): Promise<Locator> {
   await page.setViewportSize({ width: 1440, height: 950 });
   await fresh(page);
   await toolButton(page, 'planner').click();
@@ -1291,7 +1291,7 @@ async function whereNext(page: Page): Promise<Locator> {
   await setDay(pl, 'Stop 1 date', '2026-11-05');
   await setDay(pl, 'Stop 2 date', '2027-04-19');
   await setDay(pl, 'Stop 3 date', '2027-08-29');
-  await plotsReady(pl);
+  if (plots) await plotsReady(pl);
   return pl;
 }
 
@@ -1839,7 +1839,7 @@ test('flyby chain: the Routes tab finds the way to Jupiter by Venus and the Eart
 });
 
 test('flyby chain: a way to Jupiter taken from the Routes tab before its dates are found: they are looked for as the chain’s', async ({ page }) => {
-  const pl = await whereNext(page);
+  const pl = await whereNext(page, false);
   await pl.evaluate((e) => { Object.assign(e.style, { left: '8px', top: '40px', width: '1310px', height: '865px' }); });
   await viewTab(pl, 'Routes').click();
   await pl.locator('select[title="Where the routes go"]').selectOption('jupiter');
