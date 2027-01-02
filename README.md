@@ -1296,6 +1296,19 @@ rotating frame the sky turns, as it should. Strength presets (`subtle`, `medium`
 `sendit.scene.sky.strength = 'strong'` and then move the camera. Assets: `scripts/make-sky.py`; sources and
 licenses: `src/assets/sky/CREDITS.md`.
 
+**Drawing only when needed** (`src/app/map-loop.ts`, `tick` in `main.ts`). A full frame is drawn when something can have
+changed: the clock running, input, the store, the camera, chunks or a flight arriving, a body's map arriving or fading in.
+Eight seconds after the last sign of use (input, a change, the clock running; `REST_AFTER_MS`, longer than a sweep of the
+Earth's orbit) the orbit animation and the Sun's prominences slow down and fade within 1.5 s, and the map is *at rest*: it
+asks for no animation frames and draws nothing. The next sign of use starts them from where they stopped (their clock stands
+still at rest). Hidden pages do nothing.
+- New code that changes the map from outside the store or an input event (a worker's message, a timer) sets `viewDirty` and
+  calls `wake()`. If it forgets `wake()`, the look the loop takes every 250 ms at rest finds it, at no measurable cost.
+- A change that sets no flag at all is drawn by the heartbeat, once a second while awake and every 10 s at rest. It is a
+  safety net: nothing known depends on it.
+- The bodies' maps draw frames without waking the map (`BodyVisuals.onChange`, `fading`, `due`).
+- `sendit.atRest()` tells; `e2e/map-rest.e2e.ts` and `map-loop.test.ts` check it.
+
 **Orbit animation** (`src/app/orbit-glow.ts`; "Animate orbits" in View, on unless the system asks for reduced
 motion, an explicit choice wins). A head with a crisp front runs along each orbit line in the direction of motion, and
 what it has passed fades slowly; then 3 s without it. Within an orbit it moves evenly in orbital time.
@@ -1314,7 +1327,7 @@ what it has passed fades slowly; then 3 s without it. Within an orbit it moves e
 The constants are at the top of the file. Every vertex carries the time the head gets there, its pace and how long it
 fades, built with the path from its own part of the flight and those before, so a drag keeps the numbers of what it does not change;
 between full frames only a uniform changes and the scene is redrawn (about 60 fps while a head takes under 2.5 s per orbit,
-else 30; nothing while every line pauses). `glowAt` and the shader are the same formula. Browser specs run with it off (`e2e/test.ts`).
+else 30; nothing while every line pauses or the map is at rest, which looks like the pause). `glowAt` and the shader are the same formula. Browser specs run with it off (`e2e/test.ts`).
 
 **Atmosphere and clouds** (`src/app/atmosphere.ts`). Earth has an atmosphere shell 80 km up, drawn
 from inside and additively with an analytic scattering approximation (blue limb on the day side, a warm
@@ -1333,7 +1346,7 @@ the disc on screen (`flareAt`, `detailAt`, roughly 15 to 70 px across). Far away
 map whose strength is the part of the disc no body covers, and a small halo at the Sun's own depth. Close up: limb
 darkening, a thin chromosphere, a corona whose streamers belong to places on the Sun, and prominences, 3D strands
 standing on the surface that go around the limb with the camera. Planets cover all of it. No bloom pass and no image
-assets; the same Sun on every load. The prominences drift slowly by wall time: an idle page redraws them at 15 fps at
+assets; the same Sun on every load. The prominences drift slowly while the map is awake: between full frames they are redrawn at 15 fps at
 most, only while the disc is on screen and over 80 px across, and not under reduced motion (`sunTick` in `main.ts`;
 tests hold the time with `senditSunFx.hold`). `e2e/sun-fx.e2e.ts` checks it and takes screenshots.
 

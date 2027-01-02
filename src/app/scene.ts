@@ -474,6 +474,9 @@ export class SceneView {
   readonly coarseFill = new CoarseFill([this.bandFills, this.cutFills]);
   /** The traveling glow (orbit-glow.ts): one uniform per body line, then the trajectory's. */
   readonly glow: GlowUniform[];
+  /** How strong the glow is, 0 to 1, and the clock of the Sun's prominences, s: both stop while the map rests (map-loop.ts). */
+  readonly glowLevel = { value: 1 };
+  clock = 0;
   /** The glow's own materials over the faint lines, and the one that goes with the color of what is ahead. */
   private readonly litMaterials: THREE.LineBasicMaterial[];
   private readonly farAfterLit: THREE.LineBasicMaterial;
@@ -589,10 +592,10 @@ export class SceneView {
 
   /** Switch the line materials between three.js's own shader and the one with the traveling glow. */
   setGlow(on: boolean): void {
-    this.paths.forEach((l, i) => patchGlow(l.material, on ? this.glow[i] : null));
+    this.paths.forEach((l, i) => patchGlow(l.material, on ? this.glow[i] : null, 'line', this.glowLevel));
     const u = on ? this.glow[this.paths.length] : null;
-    for (const l of [this.trajectory, this.trajectoryPast, this.planned]) patchGlow(l.material, u);
-    for (const m of this.litMaterials) patchGlow(m, u, 'over');
+    for (const l of [this.trajectory, this.trajectoryPast, this.planned]) patchGlow(l.material, u, 'line', this.glowLevel);
+    for (const m of this.litMaterials) patchGlow(m, u, 'over', this.glowLevel);
     for (const l of this.faintLines()) l.overGroup.visible = on;
     this.glowDim = on ? GLOW_DIM : 1;
     this.setTrajectoryDim(this.stale);
@@ -777,7 +780,7 @@ export class SceneView {
   /** Draw the last frame again with the same camera and positions (only the orbits' glow, or the Sun's prominences, have moved). */
   redraw(): void {
     for (const l of this.faintLines()) l.shine(this.glow[this.paths.length]);
-    this.sunFx.setTime(performance.now());
+    this.sunFx.setTime(1000 * this.clock);
     this.renderer.render(this.scene, this.camera);
     this.sunFx.renderOverlay(this.renderer);
   }
