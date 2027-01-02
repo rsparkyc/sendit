@@ -1306,7 +1306,8 @@ still at rest). Hidden pages do nothing.
   (`ANIMATION_MS`), when their next frame is due (`nextAnimation` in `main.ts`); any sign of use gets the very next one.
 - In a window without the focus (`document.hasFocus()`) the map saves power. The animations stop at once, and changes (a
   result, chunks, a new size) are drawn without starting them. A running clock goes on at its rate, in 30 frames a second. Input
-  in such a window (the pointer over it, a drag) has every frame until 1 s after the last of it. `sendit.lowPower()` tells.
+  in such a window (the pointer over it, a drag) has every frame until 1 s after the last of it. `sendit.lowPower()` tells. "Save power when this window is not in use" in the Map window turns
+  it off (`ViewSettings.lowPowerUnfocused`, on unless saved otherwise).
 - New code that changes the map from outside the store or an input event (a worker's message, a timer) sets `viewDirty` and
   calls `wake()`. If it forgets `wake()`, the look the loop takes every 250 ms at rest finds it, at no measurable cost.
 - A change that sets no flag at all is drawn by the heartbeat, once a second while awake and every 10 s at rest. It is a

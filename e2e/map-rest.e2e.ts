@@ -130,6 +130,24 @@ test('without the focus the animations stop at once, changes do not start them, 
   expect(await lowPower(page)).toBe(false);
 });
 
+test('saving power without the focus can be turned off in the Map window, at once, and stays so', async ({ page }) => {
+  await open(page);
+  const map = await openWindow(page, 'map');
+  await map.evaluate((e) => { for (const d of e.querySelectorAll('details')) d.open = true; });
+  const box = map.getByRole('checkbox', { name: 'Save power when this window is not in use' });
+  await expect(box).toBeChecked();
+  await focus(page, false);
+  await expect.poll(() => lowPower(page)).toBe(true);
+  await box.uncheck();
+  await expect.poll(() => lowPower(page)).toBe(false);
+  await page.waitForFunction(() => (window as any).sendit.scene.glowLevel.value === 1);
+  await page.reload();
+  await settled(page);
+  await focus(page, false);
+  await page.waitForTimeout(500);
+  expect(await lowPower(page)).toBe(false);
+});
+
 test('without the focus a running clock keeps its rate, in at most 30 frames a second', async ({ page }) => {
   await open(page);
   await page.evaluate(() => (window as any).sendit.togglePlay());

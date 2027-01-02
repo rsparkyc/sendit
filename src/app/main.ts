@@ -706,6 +706,7 @@ const viewOptions = new ViewOptions(store, viewSettings, () => {
   crossingsDirty = true;
   updateDrawn();
   applyGlow();
+  applyLowPower();
   trajectoryDirty = true; // the drawn span splits the lines ahead and sets the glow's pulses
   orbitPanel?.schedule();
 });
@@ -2430,6 +2431,12 @@ function invalidatePaths(): void {
   for (let i = 0; i < n; i++) scene.setBodyPath(i, null);
   pathState.fill(null);
   trajectoryDirty = true;
+}
+
+/** "Save power when this window is not in use" in the Map window (map-loop.ts). */
+function applyLowPower(): void {
+  loop.savePower = viewSettings.lowPowerUnfocused;
+  wake();
 }
 
 // The glow traveling along the orbit lines (orbit-glow.ts): "Animate orbits" in the Map window.
@@ -4412,6 +4419,7 @@ function nextAnimation(now: number): number {
   return due - now > EARLY_MS ? due : now + ANIMATION_MS;
 }
 applyGlow();
+applyLowPower();
 layout.start();
 // A notice stands in the Mission window: it must not go unseen because that is closed.
 const showNotice = () => { if (store.get().notice && !layout.isOpen('mission')) layout.openWindow('mission', false); };
