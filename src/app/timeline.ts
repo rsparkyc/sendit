@@ -708,11 +708,12 @@ export class Timeline {
     const early = ended ? ((ended.t - w0) / (w1 - w0)) * 100 : NaN;
     this.endedEarly.hidden = !(early >= 0 && early <= 100.001);
     if (ended) setText(this.endedEarly, `Ends early: ${ended.how.toLowerCase()}`);
-    this.endedEarly.style.left = `${early}%`;
     const W = this.width();
     // (It stands before its mark, or after it where that is off the scale's start or on "Now".)
     const wide = (this.endedEarly.textContent!.length * 7 * 100) / W, room = nx < early - 0.1 ? nx + 3000 / W : 0;
-    this.endedEarly.classList.toggle('after', early - wide < room && early + wide < 100);
+    const after = early - wide < room && early + wide < 100;
+    this.endedEarly.classList.toggle('after', after);
+    this.endedEarly.style.left = `${after ? Math.max(early, room) : early}%`; // (clear of "Now" also where that is just before it)
     // Axis.
     const step = axisStep(w0, w1, s.plan.epoch, W);
     const ep = s.plan.epoch;

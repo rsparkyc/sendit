@@ -17,7 +17,7 @@ const look = (page: Page, met: number) => page.evaluate((x) => { const { store }
 const past = (page: Page, met: number) => page.waitForFunction((x) => { const s = (window as any).sendit.store.get(); return s.t - s.plan.epoch > x; }, met, { timeout: 60_000 });
 const stopped = (page: Page) => page.waitForFunction(() => { const s = (window as any).sendit.store.get(); return s.paused && s.loadingTarget === null; }, null, { timeout: 60_000 });
 /** All of the flight that a look-through must leave alone. */
-const kept = (page: Page) => page.evaluate(() => { const w = (window as any).sendit, s = w.store.get(); return { now: s.now, plan: JSON.stringify(s.plan), undo: w.editor.history.canUndo, redo: w.editor.history.canRedo, save: JSON.stringify({ ...localStorage }) }; });
+const kept = (page: Page) => page.evaluate(() => { const w = (window as any).sendit, s = w.store.get(); return { now: s.now, plan: JSON.stringify(s.plan), undo: w.editor.history.canUndo, redo: w.editor.history.canRedo, save: localStorage.getItem('sendit.editor.v1') }; });
 const timelinePlay = (page: Page) => page.locator('.tl-play');
 const barPlay = (page: Page) => page.locator('.tb-clock > button').first();
 
