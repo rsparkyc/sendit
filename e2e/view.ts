@@ -7,7 +7,7 @@
  * if it is drawn (not behind a body), inside the canvas with a margin, and the canvas itself is the top element
  * there (a label's clickable text or a panel would take the click otherwise).
  */
-import { expect, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
 
 /**
  * Wait until the app has drawn `k` more frames. After a change to the store, the camera or the page, one is enough for the map,
@@ -18,20 +18,20 @@ export async function frames(page: Page, k = 2): Promise<void> {
   await page.waitForFunction(([n, kk]) => (window as any).sendit.renders() >= n + kk, [n0, k] as const, { timeout: 60_000 });
 }
 
-/**
- * From the next load on the map draws nothing in 3D, but works out all that it would draw: for specs about a window over it, or about what
- * is worked out, not how it looks. Drawn in software, as on CI, each frame of it holds up everything else on the page. Nor is what is under
- * a window blurred, with nothing there to see: that took WebKit on CI more than half of its time with the planner open (#463).
- */
-export const hide3d = (page: Page): Promise<unknown> => page.addInitScript(() => {
-  const id = setInterval(() => {
-    const scene = (window as any).sendit?.scene?.scene;
-    if (!scene) return;
-    clearInterval(id);
-    scene.visible = false;
-    document.head.append(Object.assign(document.createElement('style'), { textContent: '* { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }' }));
-  }, 20);
+/** Count from the next load on what the page hands to WebGL to draw: the count is `window.webglDraws`. For specs about whether the map is drawn. */
+export const countDraws = (ctx: Pick<BrowserContext, 'addInitScript'>): Promise<unknown> => ctx.addInitScript(() => {
+  (window as any).webglDraws = 0;
+  const gl = WebGL2RenderingContext.prototype as any;
+  for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+    const draw = gl[name];
+    gl[name] = function (this: unknown, ...a: unknown[]) { (window as any).webglDraws++; return draw.apply(this, a); };
+  }
 });
+/** That count, and how the open windows blur what is under them. */
+export const drawnAndBlurred = (page: Page): Promise<{ draws: number; frames: number; blur: string[] }> => page.evaluate(() => ({
+  draws: (window as any).webglDraws, frames: (window as any).sendit.renders(),
+  blur: [...new Set([...document.querySelectorAll('.float-win')].map((e) => { const s = getComputedStyle(e) as any; return s.backdropFilter ?? s.webkitBackdropFilter; }))],
+}));
 
 /** Wait until the camera has stopped moving (focus glides and zoom smoothing take seconds) and that view is drawn. */
 export async function settleCamera(page: Page): Promise<void> {

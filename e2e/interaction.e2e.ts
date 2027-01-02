@@ -354,28 +354,31 @@ test.describe('desktop', () => {
     expect(errors).toEqual([]);
   });
 
-  test('plane discs: procedural, smooth up close and far', async ({ page }) => {
-    await fresh(page);
-    await page.evaluate(() => {
-      const w = (window as any).sendit;
-      w.viewSettings.showEquator = true;
-      w.store.set({ focus: w.bodies.indexOf('earth') });
-      w.camera.elevation = 0.35;
-      w.camera.setDistance(6e7, true);
+  test.describe('drawn', () => {
+    test.use({ drawing: 'full' }); // (their shader, and how they look)
+    test('plane discs: procedural, smooth up close and far', async ({ page }) => {
+      await fresh(page);
+      await page.evaluate(() => {
+        const w = (window as any).sendit;
+        w.viewSettings.showEquator = true;
+        w.store.set({ focus: w.bodies.indexOf('earth') });
+        w.camera.elevation = 0.35;
+        w.camera.setDistance(6e7, true);
+      });
+      await (await reveal(page, '#show-equator')).check();
+      await allWindows(page, false);
+      await frames(page, 3);
+      await page.screenshot({ path: `${SHOTS}/10-disc-far-1280.png` });
+      // Close to the limb, grazing the plane.
+      await page.evaluate(() => { const w = (window as any).sendit; w.camera.elevation = 0.12; w.camera.setDistance(9e6, true); });
+      await frames(page, 3);
+      await page.screenshot({ path: `${SHOTS}/11-disc-limb-1280.png` });
+      // Large disc radius.
+      await page.evaluate(() => { const w = (window as any).sendit; w.viewSettings.discRadius = 40; w.camera.elevation = 0.5; w.camera.setDistance(4e8, true); });
+      await frames(page, 3);
+      await page.screenshot({ path: `${SHOTS}/12-disc-large-1280.png` });
+      expect(errors).toEqual([]);
     });
-    await (await reveal(page, '#show-equator')).check();
-    await allWindows(page, false);
-    await frames(page, 3);
-    await page.screenshot({ path: `${SHOTS}/10-disc-far-1280.png` });
-    // Close to the limb, grazing the plane.
-    await page.evaluate(() => { const w = (window as any).sendit; w.camera.elevation = 0.12; w.camera.setDistance(9e6, true); });
-    await frames(page, 3);
-    await page.screenshot({ path: `${SHOTS}/11-disc-limb-1280.png` });
-    // Large disc radius.
-    await page.evaluate(() => { const w = (window as any).sendit; w.viewSettings.discRadius = 40; w.camera.elevation = 0.5; w.camera.setDistance(4e8, true); });
-    await frames(page, 3);
-    await page.screenshot({ path: `${SHOTS}/12-disc-large-1280.png` });
-    expect(errors).toEqual([]);
   });
 });
 

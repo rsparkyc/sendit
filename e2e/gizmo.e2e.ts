@@ -334,7 +334,7 @@ test.describe.skip('maneuver gizmo, phone', () => { // mobile support dropped
 // no replay was ever posted during the drag. Animation frames are paced at about 7 ms here (Playwright's own run at
 // the display's 60 Hz), on the owner's kind of plan: a launch from a site, two burns, a long flight, an inertial view.
 test.describe('maneuver gizmo, 120 Hz frames', () => {
-  test.use({ viewport: { width: 1280, height: 800 } });
+  test.use({ viewport: { width: 1280, height: 800 }, drawing: 'full' }); // (that frames keep coming, with all there is to draw)
   test('a held handle replays the edited plan before release on a launch-start, two-burn, long flight', async ({ page }) => {
     await page.addInitScript(() => {
       let id = 0;

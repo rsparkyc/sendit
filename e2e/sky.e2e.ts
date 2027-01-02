@@ -3,6 +3,7 @@ import { expect, test } from './test';
 import { settleCamera } from './view';
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox on CI Linux has no WebGL');
+test.use({ drawing: 'full' }); // (the stars' pixels are read)
 
 const STARS = [['Sirius', 101.287, -16.716], ['Vega', 279.235, 38.784], ['Polaris', 37.955, 89.264], ['Antares', 247.352, -26.432]] as const;
 

@@ -13,6 +13,7 @@ const BASE = process.env.PW_BASE_URL ?? 'http://localhost:4173';
 const SHOTS = process.env.TEXTURE_SHOTS ?? 'test-results/textures';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium only (the tier logic is engine-independent; planet-textures.e2e.ts covers WebKit)');
+test.use({ drawing: 'full' }); // (how it looks is the subject)
 
 async function open(page: Page, hash: string): Promise<void> {
   await page.goto(`${BASE}/#${hash}`);

@@ -19,6 +19,7 @@ const BASE = 'http://localhost:4173';
 const SHOTS = process.env.PLANET_SHOTS ?? 'test-results/planets';
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: these flows run in Chromium and WebKit; Firefox has the smaller smoke.e2e.ts (and CI Linux Firefox has no WebGL)');
+test.use({ drawing: 'full' }); // (how it looks is the subject)
 // Serial: the console errors of the first tests are only looked at by the later ones. (Kept whole in one CI shard: scripts/ci-shards.mjs.)
 test.describe.configure({ mode: 'serial' });
 

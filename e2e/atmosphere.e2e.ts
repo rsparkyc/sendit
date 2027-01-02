@@ -12,6 +12,7 @@ const SHOTS = process.env.ATMO_SHOTS ?? 'test-results/atmosphere';
 const R = 6_371_000;
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium only (cosmetic layer; planet-textures.e2e.ts covers WebKit rendering)');
+test.use({ drawing: 'full' }); // (how it looks is the subject)
 
 async function open(page: Page, hash: string): Promise<void> {
   await page.goto(`${BASE}/#${hash}`);

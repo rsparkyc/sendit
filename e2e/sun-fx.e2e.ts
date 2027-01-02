@@ -12,6 +12,7 @@ const SHOTS = process.env.SUN_SHOTS ?? 'test-results/sun-fx';
 const R = 6_371_000;
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium only (cosmetic layer)');
+test.use({ drawing: 'full' }); // (the Sun's pixels are read)
 
 async function open(page: Page): Promise<void> {
   page.on("pageerror", (e) => console.log("PAGEERR", e.message));

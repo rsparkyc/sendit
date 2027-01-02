@@ -10,7 +10,6 @@ import { passText } from '../src/app/chain-views';
 import type { FlybyReport } from '../src/app/planning-layer';
 import { expect, test, type Locator, type Page } from './test';
 import { atRest, mapView, measure, noteScroll, noteTrouble, noted, scrollersIn, wheelOver, zoomAt, zoomButtons } from './orbit-map';
-import { hide3d } from './view';
 import { closeWindow, openWindow, reveal, toolButton } from './windows';
 
 const BASE = 'http://localhost:4173';
@@ -199,9 +198,6 @@ async function transferFlow(page: Page, arrival: string, dates: [string, string,
   const pl = page.locator('.planner');
   await pl.locator('select[title="Arrival body"]').selectOption(arrival);
   const [a, b, c, d] = dates;
-  // (The map is not drawn while the dates are typed: in software each of them waited for it, up to 10 s on a slow runner, #463.)
-  const drawn = (on: boolean) => page.evaluate((on) => { (window as any).sendit.scene.scene.visible = on; }, on);
-  await drawn(false);
   await unfold(pl, 'Dates');
   await setDay(pl, 'Earliest departure', a);
   await setDay(pl, 'Latest departure', b);
@@ -212,7 +208,6 @@ async function transferFlow(page: Page, arrival: string, dates: [string, string,
     await expect(pl.locator('.pl-status')).toContainText('transfers in', { timeout: 60_000 });
   });
   const status = (await pl.locator('.pl-status').textContent())!;
-  await drawn(true);
   await pl.getByRole('button', { name: 'Select minimum' }).click();
   await page.screenshot({ path: `${SHOTS}/${shot}-porkchop.png` });
   await timed('insert departure burn', log, async () => {
@@ -404,7 +399,6 @@ const flightTimes = (d: number[]) => d.slice(1).map((x, i) => x - d[i]);
 /** The Flyby chain tab as it opens. */
 async function openChain(page: Page): Promise<Locator> {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await hide3d(page);
   await fresh(page);
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
@@ -824,7 +818,6 @@ test('flyby chain: a search moves and resizes nothing, from the press to its res
 
 for (const tab of ['transfer', 'chain', 'course', 'moons'] as const) test(`the progress bar has its room in the footer of every tab (${tab}): nothing moves for it, and its Cancel is in view`, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 960 });
-  await hide3d(page);
   await fresh(page);
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');
@@ -1290,7 +1283,6 @@ test('flyby chain: Earth → Venus → Earth → Earth with a resonant return an
 /** The Flyby chain tab with Earth → Venus → Mercury, a passable Venus flyby, and the map of where it can go. Its plots are waited for, unless the test soon has another chain. */
 async function whereNext(page: Page, plots = true): Promise<Locator> {
   await page.setViewportSize({ width: 1440, height: 950 });
-  await hide3d(page);
   await fresh(page);
   await toolButton(page, 'planner').click();
   const pl = page.locator('.planner');

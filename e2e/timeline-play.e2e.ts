@@ -183,30 +183,33 @@ test('once the flight is over both buttons play the cursor; a link made while lo
   await expect(barPlay(page)).toHaveText('▶');
 });
 
-test('the map rests after a look-through, and the row fits a narrow window, short and tall', async ({ page }) => {
-  test.setTimeout(180_000);
-  await open(page);
-  await look(page, 1000);
-  await warp(page, 0);
-  await timelinePlay(page).click();
-  await page.waitForTimeout(11_000); // longer than it takes to come to rest
-  expect(await page.evaluate(() => (window as any).sendit.atRest())).toBe(false);
-  await page.keyboard.press('Space');
-  await page.waitForFunction(() => (window as any).sendit.atRest(), null, { timeout: 60_000 });
-  for (const width of [1440, 1280, 1000, 800]) {
-    await page.setViewportSize({ width, height: 700 });
-    for (const tall of [false, true]) {
-      await page.evaluate((h) => (window as any).sendit.timeline.setHeight(h, true), tall ? 160 : 42);
-      await page.waitForTimeout(200);
-      const r = await page.evaluate(() => {
-        const row = document.querySelector('.scrubber')!.getBoundingClientRect();
-        const parts = [...document.querySelectorAll('.scrubber > :not(.ui-edge), .tl-play-row > *, .tl-rate > *')].filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect());
-        return { out: parts.filter((b) => b.left < row.left || b.right > row.right + 0.5 || b.top < row.top || b.bottom > row.bottom + 0.5).length, track: document.querySelector('.tl-lanes')!.getBoundingClientRect().width, rate: (() => { const w = document.querySelector('.scrubber .warp')!; return w.scrollWidth - w.clientWidth; })() };
-      });
-      expect(r.out, `${width} px`).toBe(0);
-      expect(r.rate).toBeLessThanOrEqual(0);
-      expect(r.track, `${width} px`).toBeGreaterThan(200);
-      await page.locator('.scrubber').screenshot({ path: `${SHOTS}/${width}-${tall ? 'tall' : 'usual'}.png` });
+test.describe('drawn', () => {
+  test.use({ drawing: 'full' }); // (when the map draws is the subject)
+  test('the map rests after a look-through, and the row fits a narrow window, short and tall', async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    await look(page, 1000);
+    await warp(page, 0);
+    await timelinePlay(page).click();
+    await page.waitForTimeout(11_000); // longer than it takes to come to rest
+    expect(await page.evaluate(() => (window as any).sendit.atRest())).toBe(false);
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => (window as any).sendit.atRest(), null, { timeout: 60_000 });
+    for (const width of [1440, 1280, 1000, 800]) {
+      await page.setViewportSize({ width, height: 700 });
+      for (const tall of [false, true]) {
+        await page.evaluate((h) => (window as any).sendit.timeline.setHeight(h, true), tall ? 160 : 42);
+        await page.waitForTimeout(200);
+        const r = await page.evaluate(() => {
+          const row = document.querySelector('.scrubber')!.getBoundingClientRect();
+          const parts = [...document.querySelectorAll('.scrubber > :not(.ui-edge), .tl-play-row > *, .tl-rate > *')].filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect());
+          return { out: parts.filter((b) => b.left < row.left || b.right > row.right + 0.5 || b.top < row.top || b.bottom > row.bottom + 0.5).length, track: document.querySelector('.tl-lanes')!.getBoundingClientRect().width, rate: (() => { const w = document.querySelector('.scrubber .warp')!; return w.scrollWidth - w.clientWidth; })() };
+        });
+        expect(r.out, `${width} px`).toBe(0);
+        expect(r.rate).toBeLessThanOrEqual(0);
+        expect(r.track, `${width} px`).toBeGreaterThan(200);
+        await page.locator('.scrubber').screenshot({ path: `${SHOTS}/${width}-${tall ? 'tall' : 'usual'}.png` });
+      }
     }
-  }
+  });
 });

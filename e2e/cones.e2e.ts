@@ -12,7 +12,7 @@ import { CAMPAIGN } from '../src/mission/campaign';
 import { WORLD_FINGERPRINT } from '../src/mission/world';
 import { flownSolution, solutionPlan } from '../test/helpers/campaign-solutions';
 import { model3Seeds } from '../test/helpers/hash-seeds';
-test.use({ windows: ['burn'] });
+test.use({ windows: ['burn'], drawing: 'full' });
 
 const BASE = 'http://localhost:4173';
 
