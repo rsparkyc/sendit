@@ -46,6 +46,7 @@ describe('binding table', () => {
     expect(matchBinding(key('Backspace', 'Backspace'), node)?.id).toBe('deleteNode');
     expect(matchBinding(key('Backspace', 'Backspace'), none)).toBeNull();
     expect(matchBinding(key('Space', ' '), none)?.id).toBe('togglePlay');
+    expect(matchBinding(key('Space', ' ', { shiftKey: true }), none)?.id).toBe('toggleLook');
     expect(matchBinding(key('Slash', '?', { shiftKey: true }), none)?.id).toBe('help');
     expect(matchBinding(key('Escape', 'Escape'), none)?.id).toBe('clearSelection');
     expect(matchBinding(key('KeyN', 'n'), none)?.id).toBe('addNode');

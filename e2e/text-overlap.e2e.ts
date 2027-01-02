@@ -75,10 +75,10 @@ for (const { name, days, dv, longest } of [
 
 test('Orbit, Δv, Launch, the number fields, the status bar and the timeline: no text is cut off or over another in a narrow place', async ({ page }) => {
   test.setTimeout(240_000);
-  await fly(page, 4383, 4500);
+  await fly(page, 3652.5, 4500);
   await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ t: w.store.get().plan.epoch + 3000 * 86400, paused: true }); });
   // The last label of the scale ends before the box after it.
-  await expect(page.locator('.scrub-axis .ax').last()).toHaveText('4383.0d');
+  await expect(page.locator('.scrub-axis .ax').last()).toHaveText('3652.5d');
   expect(await problems(page.locator('.scrubber'))).toEqual([]);
   await clock(page, 'utc');
   /** Every row of a window, scrolled to, in the narrowest it gets. `rows`: what its rows are, and there must be some of each. */

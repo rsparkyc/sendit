@@ -249,18 +249,21 @@ test.describe('desktop', () => {
     await page.screenshot({ path: `${SHOTS}/12b-distances-radius.png` });
   });
 
-  test('Saturn overlays: axis and ring-plane disc', async ({ page }) => {
-    await fresh(page);
-    await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('saturn'), frame: { kind: 'inertial', center: w.bodies.indexOf('saturn') } }); });
-    await (await reveal(page, '#show-equator')).check();
-    await (await reveal(page, '#show-axis')).check();
-    await page.evaluate(() => { const c = (window as any).sendit.camera; c.elevation = 0.35; c.setDistance(4e8, true); });
-    await page.waitForTimeout(3000);
-    await page.screenshot({ path: `${SHOTS}/7-saturn-overlays.png` });
-    // Persisted with the view state.
-    await page.reload();
-    await settled(page);
-    expect(await page.locator('#show-equator').isChecked()).toBe(true);
+  test.describe('drawn', () => {
+    test.use({ drawing: 'full' }); // (how it looks is the subject)
+    test('Saturn overlays: axis and ring-plane disc', async ({ page }) => {
+      await fresh(page);
+      await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('saturn'), frame: { kind: 'inertial', center: w.bodies.indexOf('saturn') } }); });
+      await (await reveal(page, '#show-equator')).check();
+      await (await reveal(page, '#show-axis')).check();
+      await page.evaluate(() => { const c = (window as any).sendit.camera; c.elevation = 0.35; c.setDistance(4e8, true); });
+      await page.waitForTimeout(3000);
+      await page.screenshot({ path: `${SHOTS}/7-saturn-overlays.png` });
+      // Persisted with the view state.
+      await page.reload();
+      await settled(page);
+      expect(await page.locator('#show-equator').isChecked()).toBe(true);
+    });
   });
 
   test('node step buttons: three step sizes each way and zero', async ({ page }) => {
@@ -361,19 +364,22 @@ test.describe('desktop', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
-  test('low Earth orbit: faint revolutions do not hide the planet (before / after)', async ({ page }) => {
-    await fresh(page);
-    await setFlightLength(page, '10');
-    await settled(page);
-    await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('earth'), t: w.store.get().plan.epoch + 5 * 86400, paused: true }); w.camera.elevation = 0.5; w.camera.setDistance(2.6e7, true); });
-    await page.waitForTimeout(3000);
-    await page.evaluate(() => (window as any).sendit.scene.setFaintAccumulate(true));
-    await page.evaluate(() => (window as any).sendit.camera.setDistance(2.6e7 * 1.0001, true));
-    await page.waitForTimeout(600);
-    await page.screenshot({ path: `${SHOTS}/11a-leo-before-accumulating.png` });
-    await page.evaluate(() => (window as any).sendit.scene.setFaintAccumulate(false));
-    await page.evaluate(() => (window as any).sendit.camera.setDistance(2.6e7, true));
-    await page.waitForTimeout(600);
-    await page.screenshot({ path: `${SHOTS}/11b-leo-after-stencil.png` });
+  test.describe('drawn', () => {
+    test.use({ drawing: 'full' }); // (how it looks is the subject)
+    test('low Earth orbit: faint revolutions do not hide the planet (before / after)', async ({ page }) => {
+      await fresh(page);
+      await setFlightLength(page, '10');
+      await settled(page);
+      await page.evaluate(() => { const w = (window as any).sendit; w.store.set({ focus: w.bodies.indexOf('earth'), t: w.store.get().plan.epoch + 5 * 86400, paused: true }); w.camera.elevation = 0.5; w.camera.setDistance(2.6e7, true); });
+      await page.waitForTimeout(3000);
+      await page.evaluate(() => (window as any).sendit.scene.setFaintAccumulate(true));
+      await page.evaluate(() => (window as any).sendit.camera.setDistance(2.6e7 * 1.0001, true));
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: `${SHOTS}/11a-leo-before-accumulating.png` });
+      await page.evaluate(() => (window as any).sendit.scene.setFaintAccumulate(false));
+      await page.evaluate(() => (window as any).sendit.camera.setDistance(2.6e7, true));
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: `${SHOTS}/11b-leo-after-stencil.png` });
+    });
   });
 });

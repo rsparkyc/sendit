@@ -547,7 +547,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   | Orbit | every number about the orbit at the time cursor |
   | Target | a planet, a moon or a virtual orbit of your own to compare the orbit with: at launch and at the cursor |
   | Results | how the flight ends, evidence, Δv, share link; events; leaderboard |
-  | Map | focus and frame, then folds: distances and times, flight path, orbit lines, nodes and Lagrange points, axes and planes, positions in the frame, date, performance |
+  | View | focus and frame, then folds: flight path, orbit lines, nodes and Lagrange points, axes and planes, positions in the frame, date |
+  | Settings | what goes for the whole app (`settings-ui.ts`): animated orbits, distances as altitude or radius, the time display, the leaderboard's identity key (`identity-key.ts`); performance in a fold |
 
   A window opens where it covers neither the body in focus nor another window while there is room (`float-geom.ts`
   `placeRect`), until the player moves it. What is open, where, and the folds (`folds.ts`) are remembered; "Tidy up"
@@ -574,6 +575,14 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - The *time cursor* (`AppState.t`; the timeline, J, K, presets) looks anywhere along the flight and changes nothing.
     The bar above the timeline says how far it is from now and has "Back to now" (T) and "Rewind to here". New nodes
     go at the cursor, only ahead of now.
+  - *Looking through* (`look-through.ts`, pure) plays the cursor by itself: the play button in the timeline, or Shift+Space. It goes
+    through the flight as flown, past now and on through the projection to the flight's end, where it stops (played again from
+    there, it begins at the start). No burn fires, nothing stops it at an ignition, and now, the plan and the save stay as
+    they are. The end it stops at is the one the timeline shows, never the clock's true one. Only one of the two clocks runs
+    (`AppState.clock` says which, `paused` that neither does), both at the one warp rate; starting one stops the other, and
+    moving the cursor in any other way pauses. Space pauses whichever runs. Flying cannot be taken back, so after a
+    look-through has stopped Space goes on with that as long as the cursor has not been moved (`playKey`); the button at the
+    top always flies. Once the flight is over there is nothing to fly, and that button is the look-through's too.
   - *The past is locked* (`pastChange`, checked on every edit in `editor.ts`): burns that have ignited, separations
     behind now, the launch, start and vehicle once the flight has begun, and an end of flight before now. Names
     can always be changed.
@@ -676,7 +685,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     name (`meetsAims`). If it does not, burns have been added or changed since, and Correct course says that it can't be worked out.
   - *Flown* once in a worker of its own (`profile-keeper.ts`, `profile-worker.ts`, `profile-flight.ts`), which ends with it; the path
     sent to the page has 8,000 points at most.
-  - *On the map* (`profile-map.ts`; Map window, "Flight path" has the switch): a thin gray line under the flight's own, a ring at
+  - *On the map* (`profile-map.ts`; View window, "Flight path" has the switch): a thin gray line under the flight's own, a ring at
     each planned pass ahead, and a thin line from it to the pass expected now, whose label says how far off plan it is. The next pass, the one
     picked and those of the body in view are named. Each pass is placed relative to its body at its own time, so being late does not
     look like missing; in the frame of what the body goes around too, where the way between the two shadows below is what being late looks
@@ -1022,7 +1031,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   `docs/mission-format.md`) plus Sandbox; a mission fixes the
   spacecraft and start rules (`checkPlanConformance`); a loaded plan that does not conform
   opens in Sandbox with a notice.
-- **View settings** (`view-settings.ts`, `view-ui.ts`, persisted): how much is drawn after the last burn
+- **View settings** (`view-settings.ts`, persisted as one; `view-ui.ts` is the View window, `settings-ui.ts` the Settings window): how much is drawn after the last burn
   (auto: to the end of an escape, three revolutions of a closed orbit with the rest faint; or 1 / 3
   revolutions, a chosen time, everything; display only, the replay and its digest are untouched), ascending /
   descending nodes (`plane-nodes.ts`, pure: sign changes of the out-of-plane coordinate on the replayed
@@ -1042,6 +1051,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   It zooms about the pointer (wheel, pinch) or the playhead (buttons), with fit presets and an overview strip when
   zoomed (drag its box by any part of it, or press beside the box to bring it there). A zoom or a pan stays where it is put: a button at the edge brings the playhead back when it is out of view, and
   the window follows only when the time itself changes. The zoom controls only what the timeline shows.
+  Left of it, beside ⏮, is the cursor's own play button with the warp rate (the look-through, "The flight's clock" above); a window
+  of 900 px or less leaves the rate to the status bar.
   Its top edge (`resizeEdge` in `dom.ts`) is dragged to make it taller, up to a quarter of the browser window; a double click
   on the edge goes back to the usual height, which is also the least, and focused it goes by Arrow Up / Down, Home and End
   (`timeline-height.ts`, pure). The ruler keeps its size: the room goes to the marks, which get larger, and those too close
@@ -1079,7 +1090,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   and the free-orbit start preview come from the same code (`orbitAbout`, `osculating`).
 - **Time display** (`timefmt.ts`, persisted with the view settings): every point in time is shown as
   mission elapsed time (T+ from liftoff or the plan start), UTC (past the last IERS Bulletin C it is a prediction,
-  which its tooltip says) or TDB, chosen in the Map window or by tapping the time under the timeline or in the status bar
+  which its tooltip says) or TDB, chosen in the Settings window or by tapping the time under the timeline or in the status bar
   (MET ↔ UTC). In the Burns window's list a click goes T+ → countdown to ignition → UTC instead (`burn-countdown.ts`): the
   countdown is that list's own form, from the flight's now, over T+ everywhere else; changing the time display ends it.
   Durations are never converted. Exceptions: the status bar's second line and the node editor's
@@ -1097,7 +1108,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   With precision `clock` the same field sets a time of day alone (the Sun-synchronous preset's node, in local solar
   time): hours and minutes that go round at midnight, no calendar, whatever clock the app shows.
 - **Setting a length of time** (`duration-field.ts` DurationField, on the same `part-field.ts`; `duration-parts.ts`,
-  pure): the flight length (at the end of the timeline, above) and the time drawn after the last burn (Map window). It reads `10d 04h 30m` and is stepped by its parts as a time is. A number typed alone is days;
+  pure): the flight length (at the end of the timeline, above) and the time drawn after the last burn (View window). It reads `10d 04h 30m` and is stepped by its parts as a time is. A number typed alone is days;
   `parseDuration`'s forms ("2d 4h", "36h", "01:30:00") read too. At its least or its most it stops and says so, and
   what is too fine to be shown is kept.
 - **Setting a number** (`number-field.ts` NumberField, on the same `part-field.ts`; `number-parts.ts`, pure): azimuth,
@@ -1160,7 +1171,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   - "At launch" is the angle between the launch plane (`launchPlane`, as in the Launch window) and the target's orbital
     plane at orbit insertion. It comes from the plan, so it follows liftoff and azimuth before the new flight is there.
   - The passes are the replay's own events; the AN / DN times are the crossings marked on the map. With a target the
-    markers are against its plane; the plane chosen in the Map window is then the Orbit window's alone.
+    markers are against its plane; the plane chosen in the View window is then the Orbit window's alone.
 - **Virtual orbit** (#265): one orbit of the player's own as the target, made and shaped on the map. Display only.
   - *What it is* (`virtual-orbit.ts`, pure): a body, that body's pole when it was made (kept with it), periapsis and
     apoapsis radius, inclination, ascending node, argument of periapsis, and the true anomaly of its craft at an epoch.
@@ -1246,7 +1257,7 @@ The main page is the game's core loop: an editable mission plan, replayed live.
 - Viewer pieces: `frames.ts`, `paths.ts`, `scene.ts`, `labels.ts`, `hud.ts`, `camera.ts`, `time.ts`.
 
 Keys (the in-app "Help and shortcuts" dialog, `?`, lists the same, with the map legend and the
-windows): Space plays and pauses the flight, `,` and `.` change warp, J and K move the time cursor, T brings it back to now. With a node selected: W/S prograde, D/A
+windows): Space plays and pauses the flight, Shift+Space looks through it with the time cursor alone, `,` and `.` change warp, J and K move the time cursor, T brings it back to now. With a node selected: W/S prograde, D/A
 normal, E/Q radial (Alt, none, Shift: the small, medium, large step, 0.1, 1, 10 m/s and 1 s, 1 min, 10 min for time), `[` `]` move it in time, Delete
 removes it, Esc clears the selection, N (or Enter) adds a node at the picked trajectory point or else at the time cursor. Ctrl/Cmd Z undoes any plan edit and Shift Ctrl/Cmd Z (or Ctrl Y) redoes it
 (`history.ts`: a drag or a burst of step clicks on one value is one step); the status bar has Undo / Redo buttons.
@@ -1327,7 +1338,7 @@ still at rest). Hidden pages do nothing.
 - The bodies' maps draw frames without waking the map (`BodyVisuals.onChange`, `fading`, `due`).
 - `sendit.atRest()` tells; `e2e/map-rest.e2e.ts` and `map-loop.test.ts` check it.
 
-**Orbit animation** (`src/app/orbit-glow.ts`; "Animate orbits" in View, on unless the system asks for reduced
+**Orbit animation** (`src/app/orbit-glow.ts`; "Animate orbits" in Settings, on unless the system asks for reduced
 motion, an explicit choice wins). A head with a crisp front runs along each orbit line in the direction of motion, and
 what it has passed fades slowly; then 3 s without it. Within an orbit it moves evenly in orbital time.
 - *A body's orbit* is swept from the body once around (a line that doesn't close: from its start to its end), the tail
@@ -1669,6 +1680,9 @@ mission layer's conformance rules plus server limits), re-flies it with the real
 scores it with the mission layer's quantised keys, bit for bit as the browser does. API shapes:
 `src/leaderboard/api.ts`. Browser client: `src/leaderboard/client.ts`; import it dynamically when
 needed.
+
+A player is whoever holds the identity key, a secret the browser makes and keeps when the leaderboard first needs it.
+The Settings window shows, copies and imports it (`src/app/identity-key.ts`); the leaderboard's dialog links there.
 
 Three Lambda functions. `submit` and `read` run one Node bundle (`server/leaderboard/`, no
 physics in it): `submit` validates the request, applies rate limits and the name filter, keeps

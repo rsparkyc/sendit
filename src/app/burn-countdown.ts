@@ -26,7 +26,7 @@ export function onBurnCountdown(l: () => void): () => void {
 }
 onTimeMode(() => setBurnCountdown(false));
 
-/** What a click on a time in the list does (TDB, chosen in the Map window, goes back to T+). */
+/** What a click on a time in the list does (TDB, chosen in the Settings window, goes back to T+). */
 export function nextListTime(): void {
   if (on) setTimeMode('utc');
   else if (timeMode() === 'met') setBurnCountdown(true);

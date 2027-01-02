@@ -147,7 +147,7 @@ function states(make: (label: string, name: string) => Field<AnyField>, wrong: s
 
 const mostLength = { limits: () => [60, 400 * DAY] as const, most: () => 'this mission’s maximum' };
 
-/** Which clock the times are shown on, as the Map window sets it for the whole app. */
+/** Which clock the times are shown on, as the Settings window sets it for the whole app. */
 function clockChoice(): HTMLElement {
   const modes: TimeMode[] = ['met', 'utc', 'tdb'];
   const buttons = modes.map((m) => {
@@ -195,7 +195,7 @@ function times(): HTMLElement[] {
       use: 'Every point in time. It follows the clock the app shows; showing a time never changes it.',
       notes: ['precision: second, tenth, day or clock (a time of day).', 'met: may be shown as T+; its clock’s name then switches the clock.', 'The button at the end opens the calendar.'],
       lines: [
-        { caption: 'The app’s clock (Map window)', body: group(clockChoice()), holds: mode.root },
+        { caption: 'The app’s clock (Settings window)', body: group(clockChoice()), holds: mode.root },
         { caption: 'To the second, always a date', body: second.f.root, holds: second.holds },
         { caption: 'To the tenth, T+ or a date', body: met.f.root, holds: met.holds },
         { caption: 'A day', body: day.f.root, holds: day.holds },
@@ -335,12 +335,13 @@ function buttons(): HTMLElement[] {
   return [item({
     name: 'Button', code: 'button(text, onClick, \'primary\', { title, ariaLabel }) · src/app/dom.ts, .ui-btn',
     use: 'Buttons are dark, and light when they are on. The bold one with a brighter edge does what the window is for; a part of a window has at most one.',
-    notes: ['aria-pressed: "true" is on, "false" is off. Light means on, never “press me”.', 'primary: the main action.', 'small: beside a field, in a table or a title bar; small tight: in a narrow row with others.', 'icon: quiet, for a sign alone. Give it an aria-label and a title.', 'icon grip: what something is dragged by. It takes the arrow keys too.', 'buttonHtml: the same as a string, for a panel that writes itself anew.'],
+    notes: ['aria-pressed: "true" is on, "false" is off. Light means on, never “press me”.', 'primary: the main action.', 'small: beside a field, in a table or a title bar; small tight: in a narrow row with others.', 'icon: quiet, for a sign alone. Give it an aria-label and a title.', 'icon grip: what something is dragged by. It takes the arrow keys too.', 'link: in a line of text, to go to another place in the app.', 'buttonHtml: the same as a string, for a panel that writes itself anew.'],
     lines: [
       { caption: 'Primary and normal', body: group(press('Insert burn', 'primary'), press('Refine')), holds: last.root },
       { caption: 'Small', body: group(press('Small primary', 'primary small'), press('Small', 'small'), press('Tight', 'small tight'), press('Small, disabled', 'small', true)) },
       { caption: 'Icon, and a grip', body: group(cross, grip) },
       { caption: 'In a text, made as HTML', body: asText },
+      { caption: 'A link to another window', body: note('hint', ['It is kept in this browser. ', press('Show it in Settings', 'link')]) },
       { caption: 'On, off, and beside them a primary and a normal one', body: group(toggle, second, press('Insert burn', 'primary'), press('Refine')), holds: toggled.root },
       { caption: 'Disabled', body: group(press('Insert burn', 'primary', true), press('Refine', '', true), offOn, press('✕', 'icon', true)) },
     ],

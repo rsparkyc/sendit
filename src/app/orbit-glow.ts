@@ -1,5 +1,5 @@
 /**
- * The optional glow that travels along the drawn orbit lines ("Animate orbits", Map window). Display only.
+ * The optional glow that travels along the drawn orbit lines ("Animate orbits", Settings window). Display only.
  *
  * A head with a crisp front runs along each line in the direction of motion, and what it has passed fades slowly.
  *  - A body's orbit: one sweep from the body around, the tail a quarter of a lap, then a pause. A sweep lasts the real

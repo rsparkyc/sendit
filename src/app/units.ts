@@ -1,7 +1,7 @@
 /**
  * One distance convention for every distance to a body the UI shows: altitude
  * above the surface (default, what the map and KSP use) or radius from the
- * body's center, chosen in View and persisted. Every number carries its word
+ * body's center, chosen in Settings and persisted. Every number carries its word
  * ("alt" or "radius") so it cannot be misread. The Sun is always a distance
  * from its center (km, or AU when large): its "surface" is no useful reference.
  *

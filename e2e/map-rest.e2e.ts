@@ -112,10 +112,12 @@ test('a running clock keeps the map awake, and pausing lets it rest', async ({ p
   await still(page, 2000);
 });
 
-test('open windows do not keep the map awake: the Map window\'s performance text, the planner', async ({ page }) => {
+test('open windows do not keep the map awake: Settings with its performance text, the planner', async ({ page }) => {
   await open(page);
-  const map = await openWindow(page, 'map');
-  await map.evaluate((e) => { for (const d of e.querySelectorAll('details')) d.open = true; });
+  for (const id of ['map', 'settings'] as const) {
+    await (await openWindow(page, id)).evaluate((e) => { for (const d of e.querySelectorAll('details')) d.open = true; });
+  }
+  await expect(page.locator('.perf')).toContainText('fps');
   const pl = await openWindow(page, 'planner');
   await pl.getByRole('tab', { name: 'Flyby chain' }).click();
   await pl.getByRole('tab', { name: 'Tisserand Graph', exact: true }).click();

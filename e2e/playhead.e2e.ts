@@ -105,8 +105,9 @@ test('taken off its middle it does not jump; a press elsewhere brings it there; 
   await page.mouse.move(x + 46, r.y, { steps: 4 });
   expect(Math.abs((await xOf(page, (await state(page)).t)) - (x + 40))).toBeLessThan(1);
   await page.mouse.up();
-  await page.mouse.click(r.x + r.w * 0.25, r.y);
-  expect(Math.abs((await xOf(page, (await state(page)).t)) - (r.x + r.w * 0.25))).toBeLessThan(1);
+  // (Well away from the grip, which would be taken where it stands.)
+  await page.mouse.click(r.x + r.w * 0.5, r.y);
+  expect(Math.abs((await xOf(page, (await state(page)).t)) - (r.x + r.w * 0.5))).toBeLessThan(1);
   await atItsTime(page, 'pressed');
   // Zoomed in, a drag past the edge leaves the window alone.
   await page.getByRole('button', { name: 'Zoom the timeline in (about the cursor)' }).click();

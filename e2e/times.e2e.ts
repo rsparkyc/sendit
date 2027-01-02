@@ -49,7 +49,7 @@ async function fresh(page: Page, mission: string): Promise<void> {
 }
 
 async function setMode(page: Page, m: Mode): Promise<void> {
-  // A click toggles MET and UTC only; TDB is chosen in View. Set it directly.
+  // A click toggles MET and UTC only; TDB is chosen in Settings. Set it directly.
   await page.evaluate((x) => (window as any).sendit.setTimeMode(x), m);
   await page.waitForTimeout(200);
   await frames(page, 1);
@@ -374,6 +374,8 @@ test('a burn\'s time is its ignition: the list, the Time field, the timeline and
   const now = () => page.evaluate(() => { const s = (window as any).sendit.store.get(); return { plan: s.plan, burn: s.plan.burns[0] as { start: number; duration: number } }; });
   expect(encodePlan((await now()).plan)).toEqual(encodePlan(plan));
 
+  // (Zoomed in on the burn: on a scale of two days its mark can be one with its neighbors, depending on the fonts.)
+  await page.evaluate(() => { const w = (window as any).sendit, { epoch } = w.store.get().plan; w.timeline.setWindow([epoch + 3000, epoch + 12000]); });
   await page.evaluate(() => (window as any).sendit.store.set({ selectedNode: 0 }));
   const win = await openWindow(page, 'burn');
   const field = page.locator('input[aria-label="Ignition time"]');

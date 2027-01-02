@@ -69,7 +69,7 @@ export const LEGEND: Rows = [
 export const FLYING: Rows = [
   ['1. Plan', 'Add the burns your mission needs: by hand (pick a point on the path, “Add node here”, pull its handles) or with the Transfer planner, which also does chains of flybys. The blue line is where they take you if they go exactly as planned; the band around it is where you may end up'],
   ['2. Fly', 'Press play. Now moves on, the path behind it turns green and can no longer be changed. The clock stops at every burn: look at it once more, then fire it'],
-  ['3. Wait for tracking', 'A burn never goes exactly as planned, and nobody knows at once how it went. As time passes, tracking finds out and the band narrows: hours near Earth, days far out. Moving the time cursor only looks ahead; it tells you nothing new'],
+  ['3. Wait for tracking', 'A burn never goes exactly as planned, and nobody knows at once how it went. As time passes, tracking finds out and the band narrows: hours near Earth, days far out. Moving the time cursor, or playing it with the play button in the timeline, only looks ahead; it flies nothing and tells you nothing new'],
   ['4. Correct', '“Correct course…” works out one correction from what is known now: what it costs, how far off the pass can still be after it, and what waiting would change. Early is cheap but inaccurate, late is accurate but dear. Often one early and one late is right'],
   ['5. Again', 'After a flyby the next leg is yours to correct too. A flight that went wrong can be rewound: burns fired again get new errors'],
 ];
@@ -83,7 +83,7 @@ export const PANELS: Rows = [
   ['Burn → Frame', 'A new node starts in the frame you are looking in; change it here. “Earth orbit (non-rotating)”: prograde is along the orbit, however the map is drawn. “Earth surface (rotating)”: along the path over the ground, as the view “Rotating with a body\'s surface” draws it. “Stop relative to ground” then fills in the burn that ends standing still over it: at 35,786 km above the equator, that is geostationary orbit'],
   ['Separations', 'Flight actions like burns: “Separation at cursor”, or “separate after” a burn. Burns after a separation are fired by the next stage'],
   ['Orbit', 'The orbit at the time cursor about the dominant (or a pinned) body: osculating elements, i.e. the two-body orbit matching this instant, which drift in an N-body flight; the replay\'s real next apsis alongside. The status bar shows the same orbit'],
-  ['Time display', 'Mission elapsed time (T+), UTC or TDB, in Map or by tapping the time under the timeline / in the status bar; every point in time follows it. A burn’s time is when it ignites; its node, on the map, is at the middle of the burn. In the list of the Burns window a click on a time also offers a countdown to each burn: T+ → countdown → UTC. The transfer planner keeps calendar dates, with T+ alongside'],
+  ['Time display', 'Mission elapsed time (T+), UTC or TDB, in Settings or by tapping the time under the timeline / in the status bar; every point in time follows it. A burn’s time is when it ignites; its node, on the map, is at the middle of the burn. In the list of the Burns window a click on a time also offers a countdown to each burn: T+ → countdown → UTC. The transfer planner keeps calendar dates, with T+ alongside'],
 ];
 
 const SEP = new Set(['or', '·', 'none']);

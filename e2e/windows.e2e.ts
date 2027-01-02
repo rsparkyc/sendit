@@ -8,12 +8,13 @@
  * by the version with tabs are ignored. Screenshots go to test-results/windows/.
  */
 import { expect, test, type Page } from './test';
+import { mostHeight, USUAL } from '../src/app/timeline-height';
 import { clickableTrajectoryPoint, frames, settleCamera } from './view';
 import { openWindow, toolButton, unfold, windowOf, type WindowId } from './windows';
 
 const BASE = 'http://localhost:4173';
 const SHOTS = 'test-results/windows';
-const ALL: readonly WindowId[] = ['mission', 'launch', 'vehicle', 'burn', 'planner', 'readouts', 'orbit', 'target', 'results', 'map'];
+const ALL: readonly WindowId[] = ['mission', 'launch', 'vehicle', 'burn', 'planner', 'readouts', 'orbit', 'target', 'results', 'map', 'settings'];
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'layout checks run in Chromium');
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -52,9 +53,9 @@ for (const [width, height] of [[1600, 1000], [1280, 720]]) {
     console.log(`${width}x${height}: ${visible} controls`);
     expect(visible).toBeLessThan(50); // (204 with tabs and a dock)
     expect(await page.locator('.toolbar [data-window]').evaluateAll((all) => all.map((b) => (b as HTMLElement).dataset.window))).toEqual([...ALL]);
-    // The toolbar fits above the bottom bars; every button says what it is for.
+    // The toolbar fits above the bottom bars, also with the timeline at its tallest (timeline-height.ts); every button says what it is for.
     const bar = (await page.locator('.toolbar').boundingBox())!, foot = (await page.locator('.bottom').boundingBox())!;
-    expect(bar.y + bar.height).toBeLessThan(foot.y);
+    expect(bar.y + bar.height).toBeLessThan(foot.y - (mostHeight(height) - USUAL));
     expect(await page.locator('.toolbar button').evaluateAll((all) => all.every((b) => !!(b as HTMLElement).title && b.scrollWidth <= b.clientWidth))).toBe(true);
     // Each window opens inside the free map, clear of the body in focus, of the two there and with nothing cut off sideways.
     const disc = await page.evaluate(() => (window as any).sendit.bodyDisc('earth'));
@@ -139,7 +140,7 @@ test('drag, resize, opacity, fold up; all of it is there after a reload; Tidy up
   // A second one, folded to its title bar; a third, closed; a fold inside a window.
   const map = await openWindow(page, 'map');
   await unfold(map, 'Orbit lines');
-  await map.getByRole('button', { name: 'Collapse the Map window' }).click();
+  await map.getByRole('button', { name: 'Collapse the View window' }).click();
   await expect(map.locator('.fw-body')).toBeHidden();
   await windowOf(page, 'mission').locator('.fw-close').click();
   const before = await box(page, 'orbit');

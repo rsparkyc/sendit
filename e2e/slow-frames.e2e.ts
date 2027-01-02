@@ -12,7 +12,7 @@ const SLOW = 300;
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: CI Linux Firefox has no WebGL');
 
-test.use({ windows: ['map'], drawing: 'full' }); // the Performance section is in it
+test.use({ windows: ['settings'], drawing: 'full' }); // the Performance section is in it
 
 test('frames slower than 200 ms are measured, and the still page keeps their rate', async ({ page }) => {
   await page.addInitScript((ms) => {

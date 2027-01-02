@@ -1,7 +1,7 @@
 /** Opening the app's windows (src/app/tools.ts) the way a player does: by their buttons in the toolbar. */
 import { expect, type Locator, type Page } from '@playwright/test';
 
-export type WindowId = 'mission' | 'launch' | 'vehicle' | 'burn' | 'planner' | 'readouts' | 'orbit' | 'target' | 'results' | 'map';
+export type WindowId = 'mission' | 'launch' | 'vehicle' | 'burn' | 'planner' | 'readouts' | 'orbit' | 'target' | 'results' | 'map' | 'settings';
 
 export const toolButton = (page: Page, id: WindowId): Locator => page.locator(`.toolbar [data-window="${id}"]`);
 export const windowOf = (page: Page, id: WindowId): Locator => page.locator(`.float-win[data-panel="${id}"]`);
@@ -50,6 +50,7 @@ const HOME: readonly [RegExp, WindowId][] = [
   [/S\d |[Ss]pacecraft|vehicle/, 'vehicle'],
   [/azimuth|inclination|Launch site|flight starts|orbit is about|altitude, km|parking/, 'launch'],
   [/mission-select/, 'mission'],
+  [/dist-sel|time-sel|#animate-/, 'settings'],
   [/frame-kind|-sel\b|#show-/, 'map'],
 ];
 
