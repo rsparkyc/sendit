@@ -13,6 +13,9 @@ const STOPS = [['earth', '2027-12-05'], ['venus', '2028-06-12'], ['earth', '2029
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Firefox: the planner is tested in Chromium and WebKit');
 
+/** Midnight UTC of a day, s from J2000 on the clock of the planner's times. */
+const TDB = (day: string) => (Date.parse(day) - Date.UTC(2000, 0, 1, 12)) / 1000 + 69.184;
+
 const settled = (page: Page) => page.waitForFunction(() => {
   const s = (window as any).sendit?.store.get();
   return s && s.replay && s.replay.plan === s.plan && s.replayStatus === 'idle' && s.replay.preview === null;
@@ -20,8 +23,6 @@ const settled = (page: Page) => page.waitForFunction(() => {
 
 /** The chain with its dates typed in order, and the positions there from the start, or only after `late` of the dates. */
 async function typed(page: Page, late: number | null): Promise<{ shown: string[]; times: number[] }> {
-  // (Anew each time: the planner would be open already.)
-  if (page.url() !== 'about:blank') await page.evaluate(() => localStorage.clear());
   await page.goto(`${BASE}/`);
   await settled(page);
   await holdPositions(page);
@@ -58,16 +59,16 @@ async function typed(page: Page, late: number | null): Promise<{ shown: string[]
   };
 }
 
-// All typed before any positions came, or all but the last.
-for (const late of [6, 5]) test(`flyby chain: dates typed while planet positions load are the dates it flies on (positions after ${late} stops)`, async ({ page }) => {
+// With the positions there from the start; and all typed before any came, or all but the last.
+for (const late of [null, 6, 5]) test(`flyby chain: dates typed while planet positions load are the dates it flies on (positions ${late === null ? 'from the start' : `after ${late} stops`})`, async ({ page }) => {
   test.setTimeout(180_000);
   await hide3d(page);
   await installPositionsHold(page);
-  const usual = await typed(page, null);
-  for (const [i, [, day]] of STOPS.entries()) if (day) expect(usual.shown[i]).toBe(day);
-  const slow = await typed(page, late);
-  expect(slow.shown).toEqual(usual.shown);
-  for (const [i, t] of slow.times.entries()) expect(Math.abs(t - usual.times[i]), `stop ${i + 1}`).toBeLessThan(1);
+  const { shown, times } = await typed(page, late);
+  // The same however late they came: each date as typed, and the return where the positions put it.
+  const back = await page.evaluate(() => { const c = (window as any).sendit.planner.chainUi; return c.returns(true).after(2, c.stops[2].t) as number; });
+  expect(shown).toEqual(STOPS.map(([, day]) => day || '2031-02-20'));
+  for (const [i, [, day]] of STOPS.entries()) expect(Math.abs(times[i] - (day ? TDB(day) : back)), `stop ${i + 1}, s off`).toBeLessThan(1);
 });
 
 /**
