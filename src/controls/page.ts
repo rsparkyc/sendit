@@ -3,7 +3,7 @@
  * what it holds. What the fields hold is in this file's closures; nothing is kept.
  */
 import { ask, showShareLink } from '../app/ask-dialog';
-import { button, buttonHtml, checkbox, checkRow, clockButton, el, entryButton, fact, fillBodySelect, fold, foldNote, note, section, setSummary, setText, slider, sliderRow, tabStrip, tag, valueRow } from '../app/dom';
+import { button, buttonHtml, checkbox, checkRow, clockButton, el, entryButton, fact, fillBodySelect, fold, foldNote, note, resizeEdge, section, setSummary, setText, slider, sliderRow, tabStrip, tag, valueRow } from '../app/dom';
 import { DurationField } from '../app/duration-field';
 import { keptFold, panelFold } from '../app/folds';
 import { aboveZero, NumberField, type NumberFieldOptions } from '../app/number-field';
@@ -543,6 +543,32 @@ function texts(): HTMLElement[] {
   ];
 }
 
+/** A bar with an edge that makes it taller. */
+function edge(): HTMLElement {
+  const h = held('px'), bar = el('div', { className: 'panel', textContent: 'A docked bar' });
+  Object.assign(bar.style, { boxSizing: 'border-box', padding: '8px 10px', border: '1px solid var(--edge)' });
+  let height = 42;
+  const set = (x: number) => {
+    height = x;
+    bar.style.height = `${x}px`;
+    h.set(Math.round(x));
+  };
+  let was = height;
+  const { root, sync } = resizeEdge({
+    label: 'Height of the bar', title: 'Drag to make the bar taller; double-click for its usual height', height: () => height, limits: () => [42, 120],
+    set: (x, done) => { set(x); if (done) was = x; }, giveUp: () => set(was), reset: () => set(was = 42),
+  });
+  bar.append(root);
+  set(height);
+  sync();
+  return item({
+    name: 'Edge of a bar', code: 'resizeEdge({ … }) · src/app/dom.ts, .ui-edge',
+    use: 'Makes a bar docked at the bottom taller: the timeline. A window over the map has edges of its own.',
+    notes: ['Drag it: up is taller. Escape gives the drag up.', 'Double-click: back to the usual height.', 'Arrow Up / Down go by 10 px, with Shift by 40; Home and End go to the limits.'],
+    lines: [{ caption: 'Drag its top edge', body: bar, holds: h.root }],
+  });
+}
+
 function folds(): HTMLElement[] {
   const open = (f: HTMLDetailsElement) => {
     const h = held('open');
@@ -684,7 +710,7 @@ function windows(): HTMLElement[] {
     about('Window', 'Every panel over the map. Drag the title bar; resize by the edges and the corner. Opacity, collapse and the grip show while the pointer is in it.',
       'layout.addWindow(key, label, body, { size, fit, side, tools }) · src/app/layout.ts, and a button in src/app/tools.ts',
       ['fit: as tall as what is in it.', 'side: worked in on the left, read on the right.', 'tools: controls of its own in the title bar.']),
-    frame)];
+    frame), edge()];
 }
 
 function variables(): HTMLElement[] {

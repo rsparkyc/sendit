@@ -227,6 +227,12 @@ input.ui-check:disabled { opacity: 0.4; cursor: default; }
 .ui-check-row:has(:disabled) { cursor: default; }
 html.touch .ui-check-row { min-height: 44px; }
 /* The one slider (dom.ts `slider`): a track and a light thumb, drawn the same in every browser, which each has its own names for them. */
+/* The top edge of a docked bar, dragged to make it taller (dom.ts `resizeEdge`): a cursor like a window's edge, and a line under the pointer. The bar is `position: relative`. */
+.ui-edge { position: absolute; left: 0; right: 0; top: -5px; height: 8px; z-index: 5; cursor: ns-resize; touch-action: none; }
+.ui-edge::after { content: ''; position: absolute; left: 6px; right: 6px; top: 3px; height: 2px; border-radius: 1px; background: var(--edge-strong); opacity: 0; transition: opacity 0.12s; }
+.ui-edge:is(:hover, .dragging)::after { opacity: 1; }
+.ui-edge:focus { outline: none; }
+.ui-edge:focus-visible::after { opacity: 1; background: var(--text); }
 input.ui-range { --thumb: 14px; --track: 4px; appearance: none; -webkit-appearance: none; flex: 1; width: 100%; min-width: 0; height: 22px; min-height: 0; margin: 0; padding: 0; background: none; border: 0; cursor: pointer; touch-action: none; }
 input.ui-range.small { --thumb: 10px; --track: 3px; flex: none; }
 .ui-range::-webkit-slider-runnable-track { height: var(--track); background: var(--surface-3); border-radius: 2px; }

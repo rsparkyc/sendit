@@ -1043,6 +1043,11 @@ The main page is the game's core loop: an editable mission plan, replayed live.
   It zooms about the pointer (wheel, pinch) or the playhead (buttons), with fit presets and an overview strip when
   zoomed (drag its box by any part of it, or press beside the box to bring it there). A zoom or a pan stays where it is put: a button at the edge brings the playhead back when it is out of view, and
   the window follows only when the time itself changes. The zoom controls only what the timeline shows.
+  Its top edge (`resizeEdge` in `dom.ts`) is dragged to make it taller, up to a quarter of the browser window; a double click
+  on the edge goes back to the usual height, which is also the least, and focused it goes by Arrow Up / Down, Home and End
+  (`timeline-height.ts`, pure). The ruler keeps its size: the room goes to the marks, which get larger, and those too close
+  together for one row spread over rows above it instead of merging into one. The height is one setting for every flight
+  (`sendit.timeline.height.v1`); a small browser window shows less of it and keeps the setting.
 - **The flight length** (`flight-end.ts`, `flight-end-drag.ts`, pure): the plan's duration (replayed and scored) is set
   at the end of the flight, by the flag "Ends 10d 00h 00m" at the right of the timeline. Drag it back to shorten the
   flight: the scale stands still. Held past the edge the flight grows, faster the farther out, and the scale with it.
