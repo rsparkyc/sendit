@@ -248,6 +248,17 @@ export class PlotAxes {
     this.schedule();
   }
 
+  /** The picture has another size: what is shown, and every step back, in axes for that (`to`). */
+  refit(to: (v: PlotView) => PlotView): void {
+    if (!this.view || !this.goal) return;
+    this.cancel();
+    const { view, goal } = this;
+    this.goal = to(goal);
+    this.view = view === goal ? this.goal : to(view);
+    this.history.refit(to);
+    this.syncButtons();
+  }
+
   /** Move the axes, if they have to, so that a place is well inside them. It is no step of its own to go back. */
   reveal(p: PlotPoint, direct = false): void {
     if (!this.goal || this.frozen) return;

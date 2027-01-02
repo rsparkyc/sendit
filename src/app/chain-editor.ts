@@ -224,9 +224,9 @@ export class ChainEditor {
   private readonly strip = el('div', { className: 'pl-strip' });
   /** The tabs of the three views in one place. */
   private readonly views: TabStrip<InPlace>;
-  private readonly map = new ChainMap();
-  /** The Tisserand Graph is enlarged: it stays so while another view, which never is, is looked at. */
-  private enlarged = false;
+  private readonly map = new ChainMap((on) => this.enlarge('map', on));
+  /** The views that are enlarged, each by its own button: what one is for says nothing of the other, and the routes, a list, never are. */
+  private readonly large = new Set<InPlace>();
   /** The map, what scrolls under it, and the results. (Not there yet while the tab is put together.) */
   private readonly room?: MapRoom;
   private readonly where: PassMap;
@@ -349,11 +349,7 @@ export class ChainEditor {
       add: (stop, ratio, crank) => this.addReturn(stop, ratio, crank),
       go: (stop, id) => this.addNext(stop, id),
       plan: (leg, orbit) => this.planLeg(leg, orbit),
-      enlarge: (on) => {
-        this.enlarged = on;
-        this.room?.enlarge(on);
-        this.draw();
-      },
+      enlarge: (on) => this.enlarge('where', on),
     });
     this.routes = new RouteList({
       view,
@@ -938,7 +934,15 @@ export class ChainEditor {
   /** What is in the map's place now: the top-down map, suggested routes, or where the next pass can go. */
   private inPlace(what: InPlace): void {
     this.strip.classList.toggle('where', what !== 'map');
-    this.room?.enlarge(what === 'where' && this.enlarged);
+    this.room?.enlarge(this.large.has(what));
+    this.draw();
+  }
+
+  /** The view in the map's place, which is `what`, as large as the tab, or no longer. */
+  private enlarge(what: InPlace, on: boolean): void {
+    if (on) this.large.add(what);
+    else this.large.delete(what);
+    this.room?.enlarge(on);
     this.draw();
   }
 

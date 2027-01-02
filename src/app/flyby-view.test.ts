@@ -362,6 +362,33 @@ describe('chain map of a flight', () => {
     expect(near).not.toContain('1–4');
   });
 
+  it('separates stops that shared a label when the map is larger, with the text as large as before', () => {
+    const large = labels(chainSvg(p, { w: 2400, h: 1600 }));
+    expect(large).toEqual(expect.arrayContaining(['1. Earth', '2. Venus', '3. Earth', '4. Venus', '5. Pluto']));
+    expect(large).not.toContain('1–4');
+  });
+
+  it('puts no label under the buttons in its corner', () => {
+    const to = (corner?: { w: number; h: number }) => [...chainSvg({ ...p, states: [...states.slice(0, 4), at(39, 42)] }, { w: 400, h: 400, view: { x: [-30 * AU, 30 * AU], y: [-28 * AU, 32 * AU] }, corner }).matchAll(/<text x="([\d.]+)" y="([\d.]+)" class="lbl">5\. Pluto/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    const box = { w: 110, h: 60 };
+    const under = ([x, y]: number[]) => x + 8 * 6.7 > 400 - box.w && y - 13 < box.h;
+    expect(to().some(under)).toBe(true);
+    expect(to(box).some(under)).toBe(false);
+  });
+
+  it('draws a leg that comes from far out without corners by the Sun', () => {
+    // From Saturn's distance nearly straight in, past the Sun and out again.
+    const r = 9.5 * AU, a = 5 * AU, v = Math.sqrt(MU_SUN * (2 / r - 1 / a));
+    const s = [r, 0, 0, 0, v, 0], period = 2 * Math.PI * Math.sqrt(a ** 3 / MU_SUN);
+    const legs = [{ from: 'saturn', to: 'saturn', t0: 0, t1: 0.9 * period, v1: [0, v, 0], revs: 0, resonant: null }];
+    const { legs: [pts], steps: [steps] } = chainScene({ seq: ['saturn', 'saturn'], names: ['Saturn', 'Saturn'], times: [0, 0.9 * period], states: [s, s], result: { legs, flybys: [] } as unknown as Parameters<typeof chainSvg>[0]['result'], muSun: MU_SUN });
+    // (Seen from above, in the plane of the orbit but for the ecliptic's tilt.)
+    const most = (c: typeof pts) => Math.max(...c.slice(1).map(([x, y], i) => turnAngle([x, y, 0], [...c[i], 0])));
+    expect(most(steps)).toBeGreaterThan(20 / 57.3);
+    expect(most(pts)).toBeLessThan(3.5 / 57.3);
+    expect(pts.length).toBeLessThan(400);
+  });
+
   it('does not draw a leg that is no single arc, and says so', () => {
     const svg = chainSvg({ ...p, gaps: [null, 'not one arc: 900 m/s was burned on the way', null, null] }, { w: 400, h: 400, view: { x: [-2 * AU, 2 * AU], y: [-2 * AU, 2 * AU] } });
     expect([...svg.matchAll(/data-leg="(\d)"/g)].map((m) => m[1])).toEqual(['1', '3', '4']);

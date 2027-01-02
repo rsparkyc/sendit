@@ -1582,6 +1582,127 @@ test('flyby chain: the Tisserand Graph enlarged takes no room from the routes or
   expect(errors).toEqual([]);
 });
 
+test('flyby chain: the top-down map enlarged is drawn anew as large as the tab, zoomed or not, and each view has its own size', async ({ page }) => {
+  const pl = await whereNext(page);
+  const main = pl.locator('.pl-chain-main'), strip = pl.locator('.pl-strip'), pic = pl.locator('.pl-map-pic'), svg = pl.locator('svg.pl-chain-map');
+  const enlarge = pl.getByRole('button', { name: 'Enlarge', exact: true }), smaller = pl.getByRole('button', { name: 'Smaller', exact: true });
+  const out = pl.locator('.pl-map').getByRole('button', { name: 'Zoom out' }), reset = pl.locator('.pl-map').getByRole('button', { name: 'Reset zoom' });
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const rest = () => page.waitForFunction(() => { const { axes } = (window as any).sendit.planner.chainUi.map; return !axes.gliding && !axes.gesture; });
+  /** The axes: how much is seen along the shorter side, and the middle, AU. */
+  const seen = () => page.evaluate(() => {
+    const { x, y } = (window as any).sendit.planner.chainUi.map.axes.view, AU = 1.495978707e11;
+    return [Math.min(x[1] - x[0], y[1] - y[0]) / AU, (x[0] + x[1]) / 2 / AU, (y[0] + y[1]) / 2 / AU].map((v) => Math.round(v * 1e3) / 1e3);
+  });
+  /** It is drawn for the size it has, in text as large as ever, with no label cut off, on another or under a button. */
+  const sharp = async (at: string) => {
+    await rest();
+    await frames();
+    expect(await pl.locator('.pl-map').evaluate((root) => {
+      const wrong: string[] = [], map = root.querySelector('svg.pl-chain-map')!, all = root.querySelector('.pl-map-pic')!.getBoundingClientRect(), r = map.getBoundingClientRect();
+      if (Math.abs(r.width - all.width) > 1 || Math.abs(r.height - all.height) > 1) wrong.push(`the drawing is ${r.width} × ${r.height} in ${all.width} × ${all.height}`);
+      if (map.getAttribute('viewBox') !== `0 0 ${map.getAttribute('width')} ${map.getAttribute('height')}`) wrong.push('it is scaled');
+      const meet = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4;
+      const texts = [...map.querySelectorAll('text')], buttons = [...root.querySelectorAll('button')].filter((b) => b.offsetWidth);
+      for (const t of texts) {
+        const q = t.getBoundingClientRect();
+        if (getComputedStyle(t).fontSize !== '11px') wrong.push(`${t.textContent} is ${getComputedStyle(t).fontSize}`);
+        if (q.left < all.left || q.right > all.right || q.top < all.top - 1 || q.bottom > all.bottom + 1) wrong.push(`${t.textContent} is cut off`);
+        for (const b of buttons) if (meet(q, b.getBoundingClientRect())) wrong.push(`${t.textContent} is under ${b.ariaLabel}`);
+      }
+      return wrong;
+    }), at).toEqual([]);
+  };
+  // Beside the results, one column, and a very low window.
+  for (const [width, height] of [[1310, 865], [460, 740], [340, 420]]) {
+    const at = `${width} × ${height}`;
+    await pl.evaluate((e, [w, h]) => { Object.assign(e.style, { left: '8px', top: '40px', width: `${w}px`, height: `${h}px` }); }, [width, height]);
+    await sharp(`${at}, small`);
+    // The button is where the Tisserand Graph has it.
+    const button = await box(enlarge);
+    await viewTab(pl, 'Tisserand Graph').click();
+    await frames();
+    const other = await box(enlarge);
+    expect(Math.abs(other.x - button.x) + Math.abs(other.y - button.y), at).toBeLessThan(3);
+    await viewTab(pl, 'Chain').click();
+    await frames();
+    const usual = [await box(strip), await box(pic), await box(pl.locator('.pl-chain-result'))], whole = await seen();
+
+    // As large as the tab, all of the chain in it, and the rest under it.
+    await enlarge.click();
+    await sharp(`${at}, large`);
+    const [m, s, p] = [await box(main), await box(strip), await box(pic)];
+    expect(Math.abs(s.y - m.y), at).toBeLessThan(1);
+    if (height > 700) expect(s.height, at).toBeGreaterThan(m.height - 60);
+    expect(Math.min(p.width, p.height), at).toBeGreaterThan(Math.min(usual[1].width, usual[1].height) * 1.3);
+    expect(await seen(), at).toEqual(whole);
+    await expect(svg.locator('.pl-enc')).toHaveCount(3);
+    expect(await scrollersIn(main), at).toEqual([]);
+    await page.screenshot({ path: `${SHOTS}/4r-chain-large-${width}x${height}.png` });
+
+    // Zoomed by the wheel with its key, about the pointer; small and large again it is the same place, as closely.
+    const from = [p.x + p.width * 0.45, p.y + Math.min(p.height, m.height) * 0.45] as const;
+    await page.mouse.move(...from);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -100);
+    await page.keyboard.up('Control');
+    await expect(reset).toBeVisible();
+    await sharp(`${at}, large and zoomed`);
+    const close = await seen();
+    expect(close[0], at).toBeLessThan(whole[0] * 0.6);
+    await page.screenshot({ path: `${SHOTS}/4r-chain-large-zoomed-${width}x${height}.png` });
+    await smaller.click();
+    await sharp(`${at}, small and zoomed`);
+    expect(await seen(), at).toEqual(close);
+    await expect(out).toBeVisible();
+    // A box drawn on it is a step of its own, and the steps back are right in the other size.
+    const q = await box(pic);
+    await page.mouse.move(q.x + q.width * 0.3, q.y + q.height * 0.35);
+    await page.mouse.down();
+    await page.mouse.move(q.x + q.width * 0.6, q.y + q.height * 0.7, { steps: 4 });
+    await page.mouse.up();
+    await rest();
+    expect((await seen())[0], at).toBeLessThan(close[0]);
+    await enlarge.click();
+    await out.click();
+    await rest();
+    expect(await seen(), at).toEqual(close);
+    await reset.click();
+    await sharp(`${at}, large again`);
+    expect(await seen(), at).toEqual(whole);
+    await expect(reset).toBeHidden();
+
+    // A plain wheel over it goes on to the rest.
+    await wheelOver(main, m.height - 60);
+    await expect(pl.locator('.pl-stop').first(), at).toBeInViewport();
+    await wheelOver(main, -1e5);
+
+    // Each view has its own size: this one large, the routes never, the graph when it is asked to.
+    await viewTab(pl, 'Routes').click();
+    await expect(pl.locator('.pl-strip.big')).toHaveCount(0);
+    await expect(smaller).toHaveCount(0);
+    await viewTab(pl, 'Tisserand Graph').click();
+    await expect(pl.locator('.pl-strip.big')).toHaveCount(0);
+    await enlarge.click();
+    await frames();
+    const graph = await box(strip);
+    await viewTab(pl, 'Chain').click();
+    await frames();
+    expect(await box(pic), at).toEqual(p);
+    await smaller.click();
+    await sharp(`${at}, small again`);
+    expect([await box(strip), await box(pic), await box(pl.locator('.pl-chain-result'))], at).toEqual(usual);
+    expect(await seen(), at).toEqual(whole);
+    await viewTab(pl, 'Tisserand Graph').click();
+    await frames();
+    expect(await box(strip), at).toEqual(graph);
+    await smaller.click();
+    await viewTab(pl, 'Chain').click();
+  }
+  expect(errors).toEqual([]);
+});
+
 test('flyby chain: the lines of all planets on one map; where two cross is a leg, planned with the v∞ of both', async ({ page }) => {
   const pl = await whereNext(page);
   await pl.locator('select[title="At the last stop"]').selectOption('circular');

@@ -776,7 +776,8 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     - Nothing is worked out before the tab is opened. Then the page asks for the planet positions around the stops first, so that the map, the Tisserand Graph and the tables do not wait for those of the plots, and it
       evaluates the chain itself: the planner's worker would need a copy of the positions for all of it.
   - The panel at the top left has three views, with a tab for each over them: Chain (the top-down map), Routes and Tisserand Graph.
-    "Enlarge" is for the Tisserand Graph only: another view has its usual size, and the Tisserand Graph is as large as it was on the way back. Enlarged, the tabs share a line with its own controls (in a narrow window those are right under them),
+    "Enlarge" makes the Chain map or the Tisserand Graph as large as the tab; "Smaller" takes that back. Each remembers its own size while another view is looked at, as they are for different things: one may be wanted large and the other beside the results.
+    Routes, a list, always has its usual size. Enlarged, the tabs share a line with the map's own controls (in a narrow window those are right under them),
     and it scrolls away with the rest of the tab, which is under it: the stops, the plots and the results.
   - The Tisserand Graph tab, over the pinned map (`PassMap` in `pass-map.ts`, math in `src/planning/tisserand.ts`)
     puts a map of orbits in its place: closest to the Sun across, farthest up. Every planet from Mercury to Pluto has its
@@ -940,8 +941,10 @@ The main page is the game's core loop: an editable mission plan, replayed live.
     the same frame as the plots, so they follow a drag. Their scales go in steps (`steadyExtent`), so a planet keeps its
     size while its pass moves; a very distant pass is off the picture and says so. While planet positions load they
     show the earlier dates dimmed.
-    It zooms as the plots do (the same `PlotAxes`: drag a box, ⌘ or Ctrl + scroll, Zoom out and Reset zoom), up to 60 times: on a map with Pluto on it the planets near the Sun are a few pixels apart.
-    Four or more dots that close together have one label, their numbers ("1–11"); zoomed in, each has its name.
+    It zooms as the plots do (the same `PlotAxes`: drag a box, ⌘ or Ctrl + scroll, Zoom out and Reset zoom, which are signs here as on the Tisserand Graph), up to 60 times: on a map with Pluto on it the planets near the Sun are a few pixels apart.
+    Four or more dots that close together have one label, their numbers ("1–11"); zoomed in, or with the map enlarged and room enough, each has its name.
+    It is drawn anew at every size, with text as large as before. Zoomed, another size (enlarged, smaller again, the window dragged) shows the same place as closely, by the map's shorter side (`resizedView`), and so do the steps back.
+    Its buttons are at the place the Tisserand Graph's have: over the corner of the small picture, which the orbits leave empty and the labels keep clear of, and on the line of the tabs when it is enlarged.
   - A close-up is in the pass's own plane (the one of v∞ in and out), to scale, turned so that the planet's motion about the
     Sun (or whatever the chain goes around) is up, and seen from the side that has the Sun on the left (`passFrame`). So passes
     can be compared: a closest approach in the upper half is ahead of the planet and takes speed off, one in the lower half is

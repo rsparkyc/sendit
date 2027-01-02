@@ -11,7 +11,7 @@ import { keptFold } from './folds';
 import { fmtFlybyChange, fmtFlybyDv } from './numfmt';
 import { foldNote } from './planner-widgets';
 import type { ChainResult, FlybyReport } from './planning-layer';
-import { sameView, type PlotView } from './plot-zoom';
+import { resizedView, sameView, type PlotLimits, type PlotView } from './plot-zoom';
 import { PlotAxes } from './porkchop-plot';
 import { fmtDay } from './timefmt';
 import { fromSurface } from './units';
@@ -52,7 +52,10 @@ export function drawer(e: HTMLElement): (svg: string) => void {
 /** How many times closer than the whole map it can be zoomed: from Pluto's orbit to the Earth's. */
 const CLOSEST = 60;
 
-/** The top-down map of the whole chain, as big as the page lets it be. */
+/**
+ * The top-down map of the whole chain, as big as the page lets it be. Its buttons are over the top right corner of the picture, which an orbit
+ * leaves empty; enlarged they have a line of their own with the tabs, as the Tisserand Graph's (planner.css).
+ */
 export class ChainMap {
   private readonly pic = el('div', { className: 'pl-map-pic' });
   private readonly note = note('hint', '', 'pl-map-note', { role: 'status' });
@@ -63,22 +66,28 @@ export class ChainMap {
   /** Bodies the scale is for, and the scale: it moves in steps, so a drag does not make the map breathe. */
   private scale: { of: string; ext: number } | null = null;
   private size = { w: 0, h: 0 };
+  /** The last size it had while it was shown: the axes are for that. */
+  private had: { w: number; h: number } | null = null;
+  private readonly big: ReturnType<typeof enlarger>;
+  private readonly head: HTMLElement;
+  /** What the buttons cover of the picture, px: while there is nothing to take back, and zoomed. */
+  private covers = { usual: 0, zoomed: 0, h: 0 };
   /** The box being drawn. */
   private readonly box = el('div', { className: 'pl-zoom-box', hidden: true });
   /** Zoomed and moved as the plots are, m in the plane looked down on. */
   readonly axes: PlotAxes;
-  /** The bodies and the whole map the axes are for. */
+  /** The bodies the axes are for, and the whole map. */
   private home = '';
   private whole: PlotView = { x: [-1, 1], y: [-1, 1] };
 
-  constructor() {
+  /** `enlarge`: it is to be as large as the tab, or no longer. */
+  constructor(enlarge: (on: boolean) => void) {
     this.root = el('div', { className: 'pl-map' });
+    this.big = enlarger(enlarge);
     this.axes = new PlotAxes(this.root, this.pic, {
+      signs: true,
       area: () => ({ x: 0, y: 0, ...this.size }),
-      limits: () => {
-        const axis = ([lo, hi]: PlotView['x']) => ({ lo, hi, min: (hi - lo) / CLOSEST, max: hi - lo });
-        return { x: axis(this.whole.x), y: axis(this.whole.y) };
-      },
+      limits: () => this.axesLimits(),
       shape: ({ x, y }) => {
         const { w, h } = this.size;
         const k = Math.max((x[1] - x[0]) / w, (y[1] - y[0]) / h) / 2;
@@ -88,11 +97,38 @@ export class ChainMap {
       draw: () => this.draw(),
     });
     const { box } = this;
-    this.root.append(this.pic, box, this.note, this.axes.hintBox, this.axes.buttons);
-    new ResizeObserver(([e]) => {
-      this.size = { w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) };
-      this.draw();
-    }).observe(this.pic);
+    this.head = el('div', { className: 'pl-where-head pl-map-head' }, this.axes.buttons, this.big.btn);
+    this.root.append(this.head, el('div', { className: 'pl-map-plot' }, this.pic, box, this.note, this.axes.hintBox));
+    new ResizeObserver(([e]) => this.sized(Math.round(e.contentRect.width), Math.round(e.contentRect.height))).observe(this.pic);
+  }
+
+  /** Another size: zoomed, it shows the same place as closely (resizedView), and so do the steps back. */
+  private sized(w: number, h: number): void {
+    this.size = { w, h };
+    // (0: another view is shown.)
+    if (w === 0 || h === 0) return;
+    this.big.sign(w < 320);
+    const { head, big: { btn }, had, whole } = this;
+    const over = !this.big.on;
+    this.covers = { usual: over ? btn.offsetWidth + 8 : 0, zoomed: over ? head.offsetWidth : 0, h: over ? head.offsetHeight : 0 };
+    this.had = this.size;
+    if (had && this.scale && (had.w !== w || had.h !== h)) {
+      this.whole = this.wholeAt(this.scale.ext);
+      const limits = this.axesLimits();
+      this.axes.refit((v) => (sameView(v, whole) ? this.whole : resizedView(v, had, this.size, limits)));
+    }
+    this.draw();
+  }
+
+  private wholeAt(ext: number): PlotView {
+    const { w, h } = this.size;
+    const k = ext / Math.min(w, h);
+    return { x: [-k * w, k * w], y: [-k * h, k * h] };
+  }
+
+  private axesLimits(): PlotLimits {
+    const axis = ([lo, hi]: PlotView['x']) => ({ lo, hi, min: (hi - lo) / CLOSEST, max: hi - lo });
+    return { x: axis(this.whole.x), y: axis(this.whole.y) };
   }
 
   /** The chain at the dates shown; null: not known (`why`), and what is drawn is an earlier one. */
@@ -112,17 +148,16 @@ export class ChainMap {
     const of = p.seq.join();
     const ext = chainExtent(scene, this.scale?.of === of && active >= 0 ? this.scale.ext : null);
     this.scale = { of, ext };
-    const k = ext / Math.min(w, h);
-    this.whole = { x: [-k * w, k * w], y: [-k * h, k * h] };
+    this.whole = this.wholeAt(ext);
     // (Zoomed it stays where it is while dates change.)
-    const home = `${of} ${w} ${h}`;
-    if (!this.axes.zoomed || home !== this.home) {
-      this.home = home;
+    if (!this.axes.zoomed || of !== this.home) {
+      this.home = of;
       const { goal } = this.axes;
       if (!goal || !sameView(goal, this.whole) || this.axes.zoomed) this.axes.setHome(this.whole);
     }
-    const { view, box } = this.axes;
-    this.write(chainSvg(p, { w, h, ext, active, ...(view && !sameView(view, this.whole) ? { view } : {}) }, scene));
+    const { view, box, zoomed } = this.axes;
+    const corner = { w: zoomed ? this.covers.zoomed : this.covers.usual, h: this.covers.h };
+    this.write(chainSvg(p, { w, h, ext, active, corner, ...(view && !sameView(view, this.whole) ? { view } : {}) }, scene));
     this.box.hidden = !box;
     if (box) Object.assign(this.box.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
   }
